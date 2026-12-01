@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { randomToken, sha256 } from '#shared/crypto.ts';
-import { parseCsv, csvRow } from '#shared/csv.ts';
+import { parseCsv } from '#shared/csv.ts';
+import { csvHeader, csvLine, jsonlLine } from '#shared/exportrows.ts';
 import { telemetrySchemaDef, ENVELOPE_KEYS, type TelemetrySchema } from '#shared/telemetry.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { requireUser } from './auth.ts';
@@ -257,18 +258,9 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const { ev, db } = await scope(req);
     async function* lines() {
       const cursor = db`
-        SELECT d.device_key, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test, r.payload
+        SELECT d.device_key, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test, r.payload, r.payload_text
         FROM telemetry_raw r JOIN devices d ON d.id = r.device_id ORDER BY r.measured_at, r.id`.cursor(500);
-      for await (const rows of cursor) {
-        let chunk = '';
-        for (const r of rows) {
-          chunk += JSON.stringify({
-            envelope: { event: ev.slug, device_id: r.device_key, message_id: r.message_id, measured_at: r.measured_at, received_at: r.received_at, schema_version: r.schema_version, is_test: r.is_test },
-            payload: r.payload,
-          }) + '\n';
-        }
-        yield chunk;
-      }
+      for await (const rows of cursor) yield rows.map((r: any) => jsonlLine(ev.slug, r)).join('');
     }
     reply.header('content-type', 'application/x-ndjson; charset=utf-8');
     reply.header('content-disposition', `attachment; filename="${ev.slug}-telemetry.jsonl"`);
@@ -279,25 +271,41 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const { ev, db } = await scope(req);
     const schema = await latestSchema(db);
     const fields = schema?.definition.fields.map((f) => f.name) ?? [];
-    const known = new Set([...fields, ...ENVELOPE_KEYS]);
     async function* lines() {
-      yield csvRow(['event', 'device_id', 'message_id', 'measured_at', 'received_at', 'schema_version', 'is_test', ...fields, 'extra_json']);
+      yield csvHeader(fields);
       const cursor = db`
         SELECT d.device_key, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test, r.payload
         FROM telemetry_raw r JOIN devices d ON d.id = r.device_id ORDER BY r.measured_at, r.id`.cursor(500);
-      for await (const rows of cursor) {
-        let chunk = '';
-        for (const r of rows) {
-          const p = r.payload as Record<string, unknown>;
-          const extra = Object.fromEntries(Object.entries(p).filter(([k]) => !known.has(k)));
-          chunk += csvRow([ev.slug, r.device_key, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test,
-            ...fields.map((f) => p[f]), Object.keys(extra).length ? extra : '']);
-        }
-        yield chunk;
-      }
+      for await (const rows of cursor) yield rows.map((r: any) => csvLine(ev.slug, fields, r)).join('');
     }
     reply.header('content-type', 'text/csv; charset=utf-8');
     reply.header('content-disposition', `attachment; filename="${ev.slug}-telemetry.csv"`);
     return reply.send(Readable.from(lines()));
   });
+
+  /** Measured positions as a GeoJSON FeatureCollection (streamed). */
+  app.get('/api/events/:id/export.geojson', async (req, reply) => {
+    const { ev, db } = await scope(req);
+    reply.header('content-type', 'application/geo+json; charset=utf-8');
+    reply.header('content-disposition', `attachment; filename="${ev.slug}-locations.geojson"`);
+    return reply.send(Readable.from(locationsGeoJson(db, ev.slug)));
+  });
 }
+
+export async function* locationsGeoJson(db: any, slug: string): AsyncGenerator<string> {
+  yield '{"type":"FeatureCollection","features":[\n';
+  let first = true;
+  const cursor = db`
+    SELECT d.device_key, r.message_id, r.measured_at, r.is_test, r.lat, r.lon
+    FROM telemetry_raw r JOIN devices d ON d.id = r.device_id WHERE r.lat IS NOT NULL ORDER BY r.measured_at, r.id`.cursor(1000);
+  for await (const rows of cursor) {
+    let chunk = '';
+    for (const r of rows) {
+      chunk += `${first ? '' : ',\n'}${JSON.stringify({ type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] }, properties: { event: slug, device_id: r.device_key, message_id: r.message_id, measured_at: new Date(r.measured_at).toISOString(), is_test: r.is_test } })}`;
+      first = false;
+    }
+    yield chunk;
+  }
+  yield '\n]}\n';
+}
+

@@ -98,6 +98,16 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 6. Preview and download (owner-only)
 7. Automated tests that decode the PDF text
 
+## S8: Complete event archive (owner-selected, 2026-12-01)
+
+1. One zip with the §17 layout: README, manifest, report, config, schema and history, devices, groups, telemetry (JSONL, CSV, Excel, Parquet, GeoJSON), geofences, alerts, annotations, analytics, charts, rejected-payload diagnostics
+2. Original payload representation preserved; credentials excluded
+3. Manifest with per-file SHA-256, sizes, rows, completeness cross-checks and notes
+4. Streamed generation (bounded memory) by the event worker beside ingestion; event-owned chunk storage
+5. Owner-only download, 24 h expiry, retention of 2, size quota, deletion with the event
+6. Individual GeoJSON export
+7. Automated tests that unzip and verify; measurement on 50k and 120k messages
+
 ## Stretch (owner picks the order)
 
-LoRaWAN adapters; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+LoRaWAN adapters; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

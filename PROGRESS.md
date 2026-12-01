@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback, S6 analytics and S7 PDF reports complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks. See `docs/HANDOFF-S5-PLAYBACK.md`, `docs/HANDOFF-S6-ANALYTICS.md`, `docs/HANDOFF-S7-REPORTS.md`.
+**Current milestone:** S8 (complete event archive) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks. See `docs/HANDOFF-S8-ARCHIVE.md`.
 
 ## Log
 
@@ -66,6 +66,11 @@
 - Reports rendered by the event worker with pdfkit and svg-to-pdfkit (event migration 0005), stored in the event DB (latest 5), served owner-only inline or as a download. Reports tab. ADR 0014.
 - Visual review of rendered pages found two layout bugs, both fixed: footer-induced extra pages (21 down to 7) and stepped table headers. Chart axes now use the event's time zone.
 - Tests: 109/109 Vitest (5 new), 3/3 Playwright (generates a report and fetches the PDF).
+
+### 2026-12-01: S8 complete event archive (PR s8-event-archive)
+- Event worker streams the §17 archive (JSONL with original payloads, CSV, Excel, Parquet, GeoJSON, config, schemas, devices, geofences, alerts, annotations, analytics, report, charts, diagnostics, README, manifest with SHA-256) into 1 MiB chunks in the event DB, on its own pool beside processing. Owner download for 24 h, keep 2, 512 MiB quota. ADR 0015.
+- Original payload text stored at ingestion (event migration 0006). New individual GeoJSON export.
+- Measured 50k and 120k messages: 20 s and 24 s, worker peak 86 and 94 MiB.
 
 ## Disk
 

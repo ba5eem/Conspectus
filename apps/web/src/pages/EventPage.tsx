@@ -378,6 +378,8 @@ function DataTab({ ev }: { ev: any }) {
         <p className="muted small">Exports are generated on demand and never stored on the server.</p>
         <p><a className="button" href={`/api/events/${ev.id}/export.jsonl`}>Raw JSONL (original payloads + envelope)</a></p>
         <p><a className="button ghost" href={`/api/events/${ev.id}/export.csv`}>CSV (schema columns + extra_json)</a></p>
+        <p><a className="button ghost" href={`/api/events/${ev.id}/export.geojson`}>GeoJSON (measured positions)</a></p>
+        <ArchivePanel ev={ev} />
         <h3>Event address</h3>
         <p className="small"><a href={ev.eventUrl}>{ev.eventUrl}</a> <span className="muted">(device endpoints below live on this host; it opens this dashboard for you)</span></p>
         <h3>Send telemetry</h3>
@@ -441,6 +443,37 @@ function Receipt({ ev }: { ev: any }) {
         <tbody>{r.steps.map((s: any, i: number) => <tr key={i}><td className="small">{s.step}</td><td><code className="small">{s.resource}</code></td><td>{s.verified ? '✓' : '✗'}</td><td className="small">{fmt(s.at)}</td></tr>)}</tbody></table>
       <h4>Retained</h4><ul className="small">{r.retained.map((x: string) => <li key={x}>{x}</li>)}</ul>
       <h4>Notes</h4><ul className="small muted">{r.notes.map((x: string) => <li key={x}>{x}</li>)}</ul>
+    </div>
+  );
+}
+
+/** Complete event archive (ADR 0015): everything in open formats, built by the event worker. */
+function ArchivePanel({ ev }: { ev: any }) {
+  const [list, setList] = useState<any[]>([]);
+  const [msg, setMsg] = useState('');
+  const load = () => api.get(`/api/events/${ev.id}/archives`).then((r) => setList(r.archives), (e) => setMsg(errorText(e)));
+  const busy = list.some((a) => a.status === 'pending' || a.status === 'running');
+  useEffect(() => { load(); }, [ev.id]);
+  useEffect(() => { if (!busy) return; const t = setInterval(load, 1000); return () => clearInterval(t); }, [busy]);
+  const request = async () => { try { await api.post(`/api/events/${ev.id}/archives`, {}); setMsg(''); load(); } catch (e) { setMsg(errorText(e)); } };
+  return (
+    <div className="archive">
+      <h3>Complete event archive</h3>
+      <p className="muted small">One zip with every accepted message (JSONL with original payloads, CSV, Excel, Parquet, GeoJSON), devices, schemas, geofences, alerts, annotations, analytics, the PDF report, charts, rejected-payload diagnostics and a manifest with SHA-256 checksums. Built by this event's worker; downloadable for 24 hours.</p>
+      <p><button data-testid="request-archive" onClick={request} disabled={busy}>{busy ? 'Building…' : 'Build archive'}</button></p>
+      {msg && <p className="error small">{msg}</p>}
+      <ul className="recent" data-testid="archives">
+        {list.map((a) => (
+          <li key={a.id} className="small report-row">
+            <span>#{a.id} · {new Date(a.requestedAt).toLocaleString()}</span>
+            {a.status === 'done' ? (
+              <span className="right">{(a.bytes / 1048576).toFixed(a.bytes > 10485760 ? 0 : 2)} MB · {a.fileCount} files · expires {new Date(a.expiresAt).toLocaleString()} ·{' '}
+                <a href={`/api/events/${ev.id}/archives/${a.id}.zip`}>Download</a><br /><code className="muted" title="SHA-256 of the zip">{a.sha256.slice(0, 16)}…</code></span>
+            ) : a.status === 'failed' || a.status === 'expired' ? <span className="muted right">{a.status}{a.error ? `: ${a.error}` : ''}</span>
+              : <span className="muted right">{a.status}{a.progress ? ` · ${a.progress}` : ''}…</span>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

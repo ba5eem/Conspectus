@@ -20,6 +20,8 @@ Direct dependencies and runtime images. Transitive npm dependencies are pinned i
 | Traefik (reverse proxy image, unmodified) | MIT |
 | pdfkit (PDF rendering in the event worker) | MIT |
 | svg-to-pdfkit (SVG charts into PDF) | MIT |
+| yazl (streaming zip for archives and Excel) | MIT |
+| hyparquet-writer, hyparquet (Parquet write; read in tests) | MIT |
 
 ## npm (build, dev and frontend bundle)
 

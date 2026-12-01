@@ -39,8 +39,8 @@ function fmtTime(iso: string | null | undefined, tz: string): string {
 const dur = (s: number | null | undefined) => (s === null || s === undefined ? '-' : s < 90 ? `${fmtNum(s, 1)} s` : s < 5400 ? `${fmtNum(s / 60, 1)} min` : `${fmtNum(s / 3600, 1)} h`);
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '-' : `${(v * 100).toFixed(1)} %`);
 
-export async function renderReport(sql: Sql, params: ReportParams): Promise<{ pdf: Buffer; pages: number }> {
-  const a: AnalyticsResult = await computeAnalytics(sql, params);
+export async function renderReport(sql: Sql, params: ReportParams, precomputed?: AnalyticsResult): Promise<{ pdf: Buffer; pages: number }> {
+  const a: AnalyticsResult = precomputed ?? await computeAnalytics(sql, params);
   const ev = params.event;
   const tz = ev.timezone || 'UTC';
   const T = params.includeTest;

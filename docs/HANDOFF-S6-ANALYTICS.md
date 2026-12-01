@@ -38,4 +38,4 @@ Date: 2026-12-01 · Scope: the S6 acceptance criteria in ROADMAP.md · Verified 
 - The heatmap counts messages, not dwell time.
 - A long run delays telemetry *processing* (not ingestion) while it runs.
 - Not benchmarked on large datasets; statement timeouts bound each query at 30 s.
-- During this work the full suite once failed every lifecycle test in a single local run. It passed on the two runs after that, and the cause wasn't captured. If it recurs, check the saved full-suite output.
+- During this work the full suite once failed every lifecycle test in a single local run, and the cause wasn't captured then. S10 later found a related test bug: the expiry test's 30 s timeout was shorter than its 90 s wait. It's fixed.

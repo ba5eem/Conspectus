@@ -284,5 +284,5 @@ describe('full event lifecycle (provision → ingest → teardown)', () => {
     for (const [kind, name] of [['container', n.db], ['container', n.worker], ['network', n.network], ['volume', n.volume]] as const) {
       expect(await dockerExists(kind, name)).toBe(false);
     }
-  });
+  }, 150_000); // provisioning + a 20 s event window + teardown can exceed the 30 s default on a busy host
 });

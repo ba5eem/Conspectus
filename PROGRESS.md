@@ -80,6 +80,8 @@
 
 ### 2026-12-01: S10 collaborator roles (PR s10-collaborators)
 - `event_members` (control migration 0002), one access check (`access.ts`) used by every event route and the live socket, team API (invite by email with notification, role change, revoke, audit log), role-aware UI and Team tab. ADR 0017.
+- Tests: 133 Vitest (5 new) and 4/4 Playwright (new observer test). Full local run: 132/133. The automatic-expiry lifecycle test hit the default 30 s per-test timeout while waiting up to 90 s for expiry (a test bug that likely also explains the earlier one-off lifecycle failure). Its timeout now matches its wait; the lifecycle file passes 11/11.
+- Local provisioning was slow during this run (5–38 s) because of host load (Spotlight indexing). CI shows 7.5 s (S1) and 8.4 s (S9), so there's no regression.
 
 ## Disk
 

@@ -241,6 +241,7 @@ function SchemaTab({ ev }: { ev: any }) {
         </label>
       </div>
       {canEdit(ev) ? <><button onClick={save}>Save new schema version</button> {msg && <span className="small">{msg}</span>}</> : <p className="muted small">Read-only (observer).</p>}
+      {canEdit(ev) && <SaveTemplate ev={ev} />}
     </div>
   );
 }
@@ -711,6 +712,23 @@ function GroupsPanel({ ev, devices, onChange }: { ev: any; devices: any[]; onCha
       )}
       {edit && <form className="row" onSubmit={create}><input placeholder="New group name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} data-testid="group-name" /><button className="small-btn" disabled={!name.trim()}>Add group</button></form>}
       {msg && <p className="error small">{msg}</p>}
+    </div>
+  );
+}
+
+/** Save this event's setup as a reusable template (ADR 0023). */
+function SaveTemplate({ ev }: { ev: any }) {
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  async function save() {
+    try { const r = await api.post(`/api/events/${ev.id}/save-template`, { name }); setMsg(`Saved "${r.template.name}": ${r.template.contents.fields} fields, ${r.template.contents.groups} groups, ${r.template.contents.geofences} geofences, ${r.template.contents.rules} rules.`); setName(''); } catch (e) { setMsg(errorText(e)); }
+  }
+  return (
+    <div className="card form" data-testid="save-template">
+      <h3>Save as template</h3>
+      <p className="muted small">Reuse this event's schema, groups, geofences, alert rules and map view for future events. Devices, data and credentials are not included.</p>
+      <div className="row"><input placeholder="Template name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /><button className="small-btn" disabled={!name.trim()} onClick={save}>Save template</button></div>
+      {msg && <p className="small">{msg}</p>}
     </div>
   );
 }

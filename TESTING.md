@@ -75,7 +75,7 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 ### M1 test inventory
 
-`docker compose run --rm test`: **164 tests in 30 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
+`docker compose run --rm test`: **168 tests in 31 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|
@@ -109,7 +109,8 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 | `unit/demo.test.ts` | Demo scenarios valid, bounded, continuous, deterministic |
 | `integration/demo.test.ts` | Demo off by default; real event provisioned and fed through ingestion; anonymous state, meta and tracks; no tokens; read-only; researcher capacity unaffected; system account suspended; disabling destroys |
 | `integration/groups.test.ts` | Device groups: CSV grouping, CRUD and validation, group- and device-targeted rules, analytics aggregates, observer read-only, delete cascade |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 9 browser tests (incl. observer view, anonymous public page, platform admin, status page and feedback, live demo, device groups): landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, LoRaWAN integration creation, device detail panel with warning highlight |
+| `integration/templates.test.ts` | Templates: built-ins, applied after provisioning, save and recreate (groups, group rules; device rules excluded), privacy, unknown IDs, deletion |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 10 browser tests (incl. observer view, anonymous public page, platform admin, status page and feedback, live demo, device groups, templates): landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, LoRaWAN integration creation, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

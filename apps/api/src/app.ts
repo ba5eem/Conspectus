@@ -26,6 +26,8 @@ import { registerStatus, startStatusSampler } from './routes/status.ts';
 import { registerFeedback } from './routes/feedback.ts';
 import { registerDemo, startDemoManager } from './demo.ts';
 import { registerGroups } from './routes/groups.ts';
+import { registerTemplates } from './routes/templates.ts';
+import { startTemplateApplier } from './blueprint.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
 import { setIngestObserver } from './ingest-core.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
@@ -116,6 +118,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerEvents(app, ctx);
   registerResearch(app, ctx);
   registerGroups(app, ctx);
+  registerTemplates(app, ctx);
+  let stopTemplates: (() => void) | null = null;
+  app.addHook('onReady', async () => { stopTemplates = startTemplateApplier(ctx, app.log); });
   registerHistory(app, ctx);
   registerAnalytics(app, ctx);
   registerReports(app, ctx);
@@ -160,6 +165,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     proxies.stop();
     stopSampler?.();
     stopDemo?.();
+    stopTemplates?.();
     if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();
     await ctx.sql.end({ timeout: 2 });

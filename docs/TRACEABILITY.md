@@ -205,3 +205,12 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 3 | Rules targeting devices, groups or all | `alert_rules.target_*`, worker filter | groups.test "alert rules target…" | ✅ |
 | 4 | Device and group comparisons | analytics `groups`, Analytics table | groups.test "analytics aggregate groups" | ✅ |
 | 5 | Group summaries in reports and archive | `report.ts`, `archive.ts` | covered by report and archive suites | ✅ |
+
+## S16: Event templates
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Built-in starter templates | `packages/shared/src/templates.ts` (from demo scenarios) | templates.test "lists four…", "a built-in template sets up…" | ✅ |
+| 2 | Save an event's setup as a template | `routes/templates.ts`, `blueprint.ts` `snapshotBlueprint` | templates.test "saves an event as a template…" | ✅ |
+| 3 | Create an event from a template | `POST /api/events` `templateId`, applier after provisioning | templates.test; e2e template picker | ✅ |
+| 4 | Privacy and validation | owner-only templates, 404 for others | templates.test "templates are private…" | ✅ |

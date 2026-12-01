@@ -75,7 +75,7 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 ### M1 test inventory
 
-`docker compose run --rm test`: **150 tests in 26 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
+`docker compose run --rm test`: **154 tests in 27 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|

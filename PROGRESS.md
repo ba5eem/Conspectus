@@ -95,6 +95,7 @@
 
 ### 2026-12-01: S13 status page and feedback (PR s13-status-feedback)
 - Control migration 0005 (`status_samples`, `feedback`). Per-minute sampler, public `/api/status` and `/status`, operator status notice; feedback dialog with consented diagnostics preview, strict server allowlist, operator email for bugs, admin triage and audit. ADR 0020.
+- Tests: 154 Vitest (4 new), 7/7 Playwright. The full local run passed 153/154. Provisioning took 83 s under host load (load average about 6), so the expiry test's 15 s event expired before it went live. That test's window is now 60 s; CI verifies.
 
 ## Disk
 

@@ -195,3 +195,13 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 3 | Live telemetry, maps, geofences, alerts, statistics, analytics, playback | demo viewer, `/api/demo/*` | demo.test state, meta, tracks; e2e replay | ✅ |
 | 4 | Isolated from researchers; synthetic; quotas; abuse prevention; no per-visitor stacks | `is_demo` events (migration 0006), admission excludes demo, fixed device counts and rates, rate-limited read-only API | demo.test capacity, read-only, no tokens | ✅ |
 | 5 | Genuine ingestion with predictable consumption | `apps/api/src/demo.ts` through `ingestMessages` | demo.test "runs a real isolated event…" | ✅ |
+
+## S15: Device groups
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Device groups and membership (incl. CSV) | migration `0008_groups.sql`, `routes/groups.ts`, CSV `group` column | groups.test "CSV upload…", "create, rename…" | ✅ |
+| 2 | Group filtering on the map and in playback | `EventPage.tsx` (map chips, colours), `Playback.tsx` | e2e groups | ✅ |
+| 3 | Rules targeting devices, groups or all | `alert_rules.target_*`, worker filter | groups.test "alert rules target…" | ✅ |
+| 4 | Device and group comparisons | analytics `groups`, Analytics table | groups.test "analytics aggregate groups" | ✅ |
+| 5 | Group summaries in reports and archive | `report.ts`, `archive.ts` | covered by report and archive suites | ✅ |

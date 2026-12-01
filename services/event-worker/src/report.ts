@@ -152,6 +152,12 @@ export async function renderReport(sql: Sql, params: ReportParams, precomputed?:
     { h: 'Device', w: 1.6 }, { h: 'Msgs', w: 0.8, align: 'right' }, { h: 'Median int.', w: 1, align: 'right' }, { h: 'Availability', w: 1, align: 'right' },
     { h: 'Gaps', w: 0.7, align: 'right' }, { h: 'Est. missing', w: 1, align: 'right' }, { h: 'Delay p95', w: 0.9, align: 'right' }, { h: 'Distance', w: 1, align: 'right' },
   ], a.devices.map((d) => [d.deviceId, String(d.messages), dur(d.interval.median), pct(d.availability), String(d.gaps.count), d.estimatedMissing === null ? 'n/a' : String(d.estimatedMissing), dur(d.delay.p95), d.distanceMeters === null ? '-' : d.distanceMeters >= 1000 ? `${fmtNum(d.distanceMeters / 1000)} km` : `${fmtNum(d.distanceMeters, 0)} m`]));
+  if (a.groups?.length) {
+    h2('Device groups');
+    table([{ h: 'Group', w: 1.6 }, { h: 'Devices', w: 0.7, align: 'right' }, { h: 'Messages', w: 0.9, align: 'right' }, { h: 'Mean availability', w: 1.2, align: 'right' }, { h: 'Distance', w: 1, align: 'right' }, { h: 'Outliers', w: 0.8, align: 'right' }],
+      a.groups.map((g) => [g.name, String(g.devices.length), String(g.messages), pct(g.meanAvailability), g.distanceMeters === null ? '-' : g.distanceMeters >= 1000 ? `${fmtNum(g.distanceMeters / 1000)} km` : `${fmtNum(g.distanceMeters, 0)} m`, String(g.outliers)]));
+    p('A device in several groups counts in each. Group means are weighted by each device\'s sample count.', { muted: true, size: 7.5 });
+  }
   h2('Availability by device');
   const avail = a.devices.slice(0, 30);
   svg(hbars({ theme: PRINT_THEME, label: 'Availability', max: 1, width: 520, items: avail.map((d) => ({ label: d.deviceId, value: d.availability ?? 0, display: pct(d.availability) })) }), width, Math.max(avail.length * 20 + 4, 24) * (width / 520));

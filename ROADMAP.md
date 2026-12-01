@@ -134,6 +134,12 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 - **S13 Status page and feedback:** public `/status` from per-minute self-measurement (no internal details) with operator notices; consented, field-limited in-app feedback (bug, feature, usability) with operator triage, email for bugs, audit; tests.
 - **S14 Public demo:** Launch live demo; four synthetic scenarios as shared isolated stacks on the genuine ingestion pipeline (one per scenario, not per visitor), outside researcher capacity, operator-enabled (default off); read-only, rate-limited viewer with map, trails, replay, alerts, statistics and analytics; tests.
 
+## S15–S17: Researcher features (owner-selected, 2026-12-01)
+
+- **S15 Device groups:** overlapping coloured groups; CSV `group` column; map and playback filters; rules targeting a group or device; group analytics, report table, archive; tests.
+- **S16 Event templates** (planned)
+- **S17 Installable app (PWA)** (planned)
+
 ## Stretch (owner picks the order)
 
-event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+admin dashboard; status page; feedback; IP allowlists; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

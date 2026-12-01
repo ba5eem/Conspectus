@@ -180,3 +180,10 @@ ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .
 .demo-banner { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid var(--accent); border-radius: var(--radius); padding: .5rem .8rem; margin-bottom: .75rem; font-size: .88rem; display: flex; align-items: center; gap: .5rem; }
 .playback-banner { display: flex; align-items: center; gap: .5rem; }
 .demo-cta { font-size: 1.05rem; padding: .7rem 1.2rem; }
+
+/* Device groups (ADR 0022) */
+.group-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }
+.chip { display: inline-flex; align-items: center; gap: .3rem; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: .15rem .6rem; font-size: .8rem; }
+.chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; }
+.swatch-input { width: 26px; height: 20px; padding: 0; border: 0; background: none; }

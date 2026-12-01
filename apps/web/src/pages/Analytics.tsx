@@ -97,6 +97,20 @@ export function AnalyticsTab({ ev }: { ev: any }) {
             <Svg testId="availability-chart" svg={hbars({ theme: CSS_THEME, label: 'Availability by device', max: 1, items: r.devices.map((d) => ({ label: d.deviceId, value: d.availability ?? 0, display: pct(d.availability) })) })} />
           </div>
 
+          {(r.groups?.length ?? 0) > 0 && (
+            <div className="card">
+              <h3>Groups</h3>
+              <div className="table-scroll"><table className="kv data-table small" data-testid="analytics-groups">
+                <thead><tr><th>Group</th><th>Devices</th><th>Messages</th><th>Mean availability</th><th>Distance</th><th>Outliers</th>{fieldsList.slice(0, 4).map((f) => <th key={f.name}>{f.label} (mean)</th>)}</tr></thead>
+                <tbody>{r.groups!.map((g) => (
+                  <tr key={g.id}><th><span className="swatch" style={{ background: g.color }} /> {g.name}</th><td>{g.devices.length}</td><td>{g.messages}</td><td>{pct(g.meanAvailability)}</td>
+                    <td>{g.distanceMeters === null ? '—' : g.distanceMeters >= 1000 ? `${fmtNum(g.distanceMeters / 1000)} km` : `${fmtNum(g.distanceMeters, 0)} m`}</td><td>{g.outliers}</td>
+                    {fieldsList.slice(0, 4).map((f) => <td key={f.name}>{fmtNum(g.fieldMeans[f.name])}</td>)}</tr>
+                ))}</tbody>
+              </table></div>
+            </div>
+          )}
+
           {fieldsList.length > 0 && (
             <div className="card">
               <div className="row"><h3>Telemetry fields</h3>

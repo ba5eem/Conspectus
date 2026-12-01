@@ -104,12 +104,16 @@ function MapTab({ ev }: { ev: any }) {
     } catch (e) { setError(errorText(e)); }
   }
 
+  const [groupFilter, setGroupFilter] = useState<string | null>(null);
+  const groups: any[] = state?.groups ?? [];
+  const colorOf = (d: any) => groups.find((g) => d.groupIds?.includes(g.id))?.color;
+  const shown = (state?.devices ?? []).filter((d: any) => !groupFilter || d.groupIds?.includes(groupFilter)).map((d: any) => ({ ...d, color: colorOf(d) }));
   const dev = state?.devices.find((d: any) => d.deviceId === selected);
   const units = Object.fromEntries((schema?.fields ?? []).map((f: any) => [f.name, f]));
   return (
     <div className="cop">
       <div className="map-wrap">
-        <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={state?.devices ?? []} geofences={fences} selected={selected}
+        <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={shown} geofences={fences} selected={selected}
           onSelect={setSelected} drawing={drawing} draft={draft} onDraftPoint={(p) => setDraft((d) => [...d, p])} />
         {canEdit(ev) && <div className="map-tools card">
           {!drawing ? <button className="small-btn" onClick={() => { setDrawing(true); setDraft([]); }}>Draw geofence</button> : (
@@ -127,6 +131,12 @@ function MapTab({ ev }: { ev: any }) {
         <p className="muted small live-status" data-testid="live-status" data-mode={mode}>
           <span className={`dot ${mode}`} /> {mode === 'live' ? 'Live: updates pushed' : mode === 'polling' ? 'Reconnecting: refreshing every 2 s' : 'Connecting…'}
         </p>
+        {groups.length > 0 && (
+          <div className="group-chips" data-testid="group-filter">
+            <button className={`chip ${groupFilter === null ? 'on' : ''}`} onClick={() => setGroupFilter(null)}>All</button>
+            {groups.map((g) => <button key={g.id} className={`chip ${groupFilter === g.id ? 'on' : ''}`} onClick={() => setGroupFilter(groupFilter === g.id ? null : g.id)}><span className="swatch" style={{ background: g.color }} />{g.name}</button>)}
+          </div>
+        )}
         <div className="stats">
           <div><strong>{state?.devices.length ?? 0}</strong><span>devices</span></div>
           <div><strong>{state?.counts.accepted ?? 0}</strong><span>accepted</span></div>
@@ -151,7 +161,7 @@ function MapTab({ ev }: { ev: any }) {
           </div>
         ) : (
           <div className="list compact">
-            {(state?.devices ?? []).map((d: any) => (
+            {shown.map((d: any) => (
               <button key={d.deviceId} className="device-row" onClick={() => setSelected(d.deviceId)}>
                 <span className={`dot ${d.online ? 'on' : ''}`} /> {d.deviceId}<span className="muted small right">{relative(d.lastReceivedAt)}</span>
               </button>
@@ -239,7 +249,7 @@ function DevicesTab({ ev }: { ev: any }) {
   const [devices, setDevices] = useState<any[]>([]);
   const [issued, setIssued] = useState<{ deviceId: string; token: string }[]>([]);
   const [form, setForm] = useState({ deviceId: '', name: '', lat: '', lon: '', devEui: '' });
-  const [csv, setCsv] = useState('device_id,name,description,latitude,longitude,dev_eui\n');
+  const [csv, setCsv] = useState('device_id,name,description,latitude,longitude,dev_eui,group\n');
   const [msg, setMsg] = useState('');
   const load = () => api.get(`/api/events/${ev.id}/devices`).then((r) => setDevices(r.devices));
   useEffect(() => { load(); }, [ev.id]);
@@ -281,11 +291,12 @@ function DevicesTab({ ev }: { ev: any }) {
             <button className="small-btn" onClick={download}>Download JSON (works with the simulator)</button>
           </div>
         )}
+        <GroupsPanel ev={ev} devices={devices} onChange={load} />
         <table className="grid card">
           <thead><tr><th>Device</th><th>Token</th><th>Location</th><th>Status</th><th /></tr></thead>
           <tbody>{devices.map((d) => (
             <tr key={d.deviceId}>
-              <td><strong>{d.deviceId}</strong><div className="muted small">{d.name}{d.devEui && <> · DevEUI <code>{d.devEui}</code></>}</div></td>
+              <td><strong>{d.deviceId}</strong><div className="muted small">{d.name}{d.devEui && <> · DevEUI <code>{d.devEui}</code></>}{d.groups?.length > 0 && <> · {d.groups.join(', ')}</>}</div></td>
               <td><code>{d.tokenPrefix}…</code></td>
               <td className="small">{d.location ? `${d.location.lat}, ${d.location.lon}` : '—'}</td>
               <td>{d.revokedAt ? <span className="badge state-failed">revoked</span> : <span className="badge state-active">active</span>}</td>
@@ -328,12 +339,16 @@ function AlertsTab({ ev }: { ev: any }) {
   const [fences, setFences] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [fields, setFields] = useState<string[]>([]);
-  const [form, setForm] = useState({ name: '', field: '', op: '>', threshold: '' });
+  const [form, setForm] = useState({ name: '', field: '', op: '>', threshold: '', target: '' });
   const [msg, setMsg] = useState('');
+  const [groups, setGroups] = useState<any[]>([]);
+  const [deviceKeys, setDeviceKeys] = useState<string[]>([]);
   const load = () => {
     api.get(`/api/events/${ev.id}/rules`).then((r) => setRules(r.rules));
     api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
     api.get(`/api/events/${ev.id}/alerts`).then((r) => setAlerts(r.alerts));
+    api.get(`/api/events/${ev.id}/groups`).then((r) => setGroups(r.groups), () => {});
+    api.get(`/api/events/${ev.id}/devices`).then((r) => setDeviceKeys(r.devices.map((d: any) => d.deviceId)), () => {});
   };
   useEffect(() => {
     load();
@@ -341,7 +356,9 @@ function AlertsTab({ ev }: { ev: any }) {
   }, [ev.id]);
   async function addRule(e: React.FormEvent) {
     e.preventDefault();
-    try { await api.post(`/api/events/${ev.id}/rules`, { ...form, threshold: Number(form.threshold) }); setMsg(''); load(); } catch (err) { setMsg(errorText(err)); }
+    const { target, ...rest } = form;
+    const t = target.startsWith('g:') ? { groupId: target.slice(2) } : target.startsWith('d:') ? { deviceId: target.slice(2) } : {};
+    try { await api.post(`/api/events/${ev.id}/rules`, { ...rest, threshold: Number(form.threshold), ...t }); setMsg(''); load(); } catch (err) { setMsg(errorText(err)); }
   }
   return (
     <div className="grid-2">
@@ -353,13 +370,18 @@ function AlertsTab({ ev }: { ev: any }) {
       <div>
         {canEdit(ev) && <form className="card form" onSubmit={addRule}>
           <h3>Threshold rules</h3>
-          <ul className="small">{rules.map((r) => <li key={r.id}>{r.name}: <code>{r.field} {r.op} {r.threshold}</code> <button type="button" className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/rules/${r.id}`); load(); }}>×</button></li>)}</ul>
+          <ul className="small">{rules.map((r) => <li key={r.id}>{r.name}: <code>{r.field} {r.op} {r.threshold}</code> <span className="muted">{r.target?.group ? `group ${r.target.group}` : r.target?.deviceId ? `device ${r.target.deviceId}` : 'all devices'}</span> <button type="button" className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/rules/${r.id}`); load(); }}>×</button></li>)}</ul>
           <div className="row">
             <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Overheat" /></label>
             <label>Field<select required value={form.field} onChange={(e) => setForm({ ...form, field: e.target.value })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></label>
             <label>Op<select value={form.op} onChange={(e) => setForm({ ...form, op: e.target.value })}>{['>', '>=', '<', '<='].map((o) => <option key={o}>{o}</option>)}</select></label>
             <label>Value<input required type="number" step="any" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} /></label>
           </div>
+          <label>Applies to<select value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} data-testid="rule-target">
+            <option value="">All devices</option>
+            {groups.length > 0 && <optgroup label="Groups">{groups.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup>}
+            {deviceKeys.length > 0 && <optgroup label="Devices">{deviceKeys.map((d) => <option key={d} value={`d:${d}`}>{d}</option>)}</optgroup>}
+          </select></label>
           <button>Add rule</button>{msg && <p className="error small">{msg}</p>}
         </form>}
         <div className="card">
@@ -649,6 +671,46 @@ function AccessSettings({ ev, onSaved }: { ev: any; onSaved: () => void }) {
         <button data-testid="save-access" onClick={save}>Save visibility and restrictions</button>
         {msg && <p className="small" data-testid="access-msg">{msg}</p>}
       </div>
+    </div>
+  );
+}
+
+/** Device groups (ADR 0022): create, colour, membership, delete. */
+function GroupsPanel({ ev, devices, onChange }: { ev: any; devices: any[]; onChange: () => void }) {
+  const [groups, setGroups] = useState<any[]>([]);
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [members, setMembers] = useState<string[]>([]);
+  const [msg, setMsg] = useState('');
+  const load = () => api.get(`/api/events/${ev.id}/groups`).then((r) => setGroups(r.groups), (e) => setMsg(errorText(e)));
+  useEffect(() => { load(); }, [ev.id]);
+  const edit = canEdit(ev);
+  const create = async (e: React.FormEvent) => { e.preventDefault(); try { await api.post(`/api/events/${ev.id}/groups`, { name }); setName(''); load(); onChange(); } catch (err) { setMsg(errorText(err)); } };
+  const save = async () => { try { await api.put(`/api/events/${ev.id}/groups/${editing}/devices`, { deviceIds: members }); setEditing(null); load(); onChange(); } catch (err) { setMsg(errorText(err)); } };
+  const del = async (id: string) => { try { await api.del(`/api/events/${ev.id}/groups/${id}`); load(); onChange(); } catch (err) { setMsg(errorText(err)); } };
+  const recolor = async (id: string, color: string) => { try { await api.patch(`/api/events/${ev.id}/groups/${id}`, { color }); load(); onChange(); } catch (err) { setMsg(errorText(err)); } };
+  return (
+    <div className="card" data-testid="groups">
+      <h3>Groups</h3>
+      {groups.length === 0 && <p className="muted small">No groups yet. Groups let you filter the map and playback, target alert rules and compare devices in analytics and reports.</p>}
+      <ul className="recent small">{groups.map((g) => (
+        <li key={g.id} className="report-row">
+          {edit ? <input type="color" value={g.color} onChange={(e) => recolor(g.id, e.target.value)} aria-label={`Colour of ${g.name}`} className="swatch-input" /> : <span className="swatch" style={{ background: g.color }} />}
+          <strong>{g.name}</strong> <span className="muted">{g.devices.length} device(s){g.devices.length ? `: ${g.devices.slice(0, 6).join(', ')}${g.devices.length > 6 ? '…' : ''}` : ''}</span>
+          {edit && <span className="right"><button className="ghost small-btn" onClick={() => { setEditing(g.id); setMembers(g.devices); }}>Members</button> <button className="ghost small-btn" onClick={() => del(g.id)}>Delete</button></span>}
+        </li>
+      ))}</ul>
+      {editing && (
+        <div className="card">
+          <p className="small"><strong>Members of {groups.find((g) => g.id === editing)?.name}</strong></p>
+          <div className="row wrap small">{devices.map((d: any) => (
+            <label key={d.deviceId} className="check"><input type="checkbox" checked={members.includes(d.deviceId)} onChange={(e) => setMembers((m) => (e.target.checked ? [...m, d.deviceId] : m.filter((x) => x !== d.deviceId)))} /> {d.deviceId}</label>
+          ))}</div>
+          <button className="small-btn" onClick={save} data-testid="save-members">Save members</button> <button className="ghost small-btn" onClick={() => setEditing(null)}>Cancel</button>
+        </div>
+      )}
+      {edit && <form className="row" onSubmit={create}><input placeholder="New group name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} data-testid="group-name" /><button className="small-btn" disabled={!name.trim()}>Add group</button></form>}
+      {msg && <p className="error small">{msg}</p>}
     </div>
   );
 }

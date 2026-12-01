@@ -35,6 +35,7 @@ export function PlaybackTab({ ev }: { ev: any }) {
   const [values, setValues] = useState<any[]>([]);
   const [schema, setSchema] = useState<any>(null);
   const [noteText, setNoteText] = useState('');
+  const [groupsList, setGroupsList] = useState<any[]>([]);
   const [error, setError] = useState('');
   const tRef = useRef(t);
   tRef.current = t;
@@ -51,6 +52,7 @@ export function PlaybackTab({ ev }: { ev: any }) {
     }, (e) => setError(errorText(e)));
     api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences)).catch(() => {});
     api.get(`/api/events/${ev.id}/schema`).then((r) => setSchema(r.schema?.definition ?? null)).catch(() => {});
+    api.get(`/api/events/${ev.id}/groups`).then((r) => setGroupsList(r.groups)).catch(() => {});
   }, [ev.id, includeTest]);
 
   const visible = useMemo(() => (summary?.devices ?? []).map((d: any) => d.deviceId).filter((d: string) => !hidden.has(d)), [summary, hidden]);
@@ -162,6 +164,12 @@ export function PlaybackTab({ ev }: { ev: any }) {
               {tracks?.sampled && <> Tracks are <strong>sampled</strong> for display (every {Math.max(...tracks.devices.map((d: any) => d.stride))}th point at most); values below are exact.</>}</p>
           </div>
 
+          {groupsList.length > 0 && (
+            <div className="group-chips" data-testid="playback-groups">
+              <button className={`chip ${hidden.size === 0 ? 'on' : ''}`} onClick={() => setHidden(new Set())}>All</button>
+              {groupsList.map((g: any) => <button key={g.id} className="chip" onClick={() => setHidden(new Set((summary.devices as any[]).map((d) => d.deviceId).filter((id: string) => !g.devices.includes(id))))}><span className="swatch" style={{ background: g.color }} />{g.name}</button>)}
+            </div>
+          )}
           <h4>Devices at this time</h4>
           <table className="kv compare small" data-testid="playback-values"><thead><tr><th>Device</th><th>Last measured</th>{numericFields.map((f: any) => <th key={f.name}>{f.label ?? f.name}</th>)}</tr></thead><tbody>
             {(summary.devices as any[]).map((d) => {

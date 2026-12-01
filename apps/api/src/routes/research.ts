@@ -35,8 +35,10 @@ export async function latestSchema(db: any): Promise<{ version: number; definiti
 export async function loadState(ev: any, db: any) {
   const rows = await db`
     SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon,
-           s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count
+           s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count,
+           (SELECT coalesce(array_agg(m.group_id::text), '{}') FROM device_group_members m WHERE m.device_id = d.id) AS group_ids
     FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key`;
+  const groups = await db`SELECT id, name, color FROM device_groups ORDER BY name`;
   const [counts] = await db`SELECT
     (SELECT count(*)::int FROM telemetry_raw) AS accepted,
     (SELECT count(*)::int FROM telemetry_raw WHERE processed_at IS NULL) AS pending,
@@ -55,8 +57,10 @@ export async function loadState(ev: any, db: any) {
         lastMeasuredAt: r.measured_at, lastReceivedAt: r.received_at, values: r.values ?? {},
         messageCount: Number(r.message_count ?? 0), lateCount: Number(r.late_count ?? 0),
         online: r.received_at ? now - new Date(r.received_at).getTime() < 5 * 60_000 : false,
+        groupIds: r.group_ids,
       };
     }),
+    groups: groups.map((g: any) => ({ id: g.id, name: g.name, color: g.color })),
   };
 }
 
@@ -104,11 +108,15 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/events/:id/devices', async (req) => {
     const { db, role } = await scope(req);
-    const rows = await db`SELECT device_key, name, description, token_prefix, manual_lat, manual_lon, revoked_at, created_at, dev_eui FROM devices ORDER BY device_key`;
+    const rows = await db`
+      SELECT d.device_key, d.name, d.description, d.token_prefix, d.manual_lat, d.manual_lon, d.revoked_at, d.created_at, d.dev_eui,
+             coalesce(array_agg(g.name ORDER BY g.name) FILTER (WHERE g.id IS NOT NULL), '{}') AS groups
+      FROM devices d LEFT JOIN device_group_members m ON m.device_id = d.id LEFT JOIN device_groups g ON g.id = m.group_id
+      GROUP BY d.id ORDER BY d.device_key`;
     return {
       devices: rows.map((r: any) => ({
         deviceId: r.device_key, name: r.name, description: r.description, tokenPrefix: role === 'observer' ? null : r.token_prefix,
-        location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at, devEui: r.dev_eui,
+        location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at, devEui: r.dev_eui, groups: r.groups,
       })),
     };
   });
@@ -120,7 +128,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     return { device: created, note: 'Store this token now; it is shown only once.' };
   });
 
-  /** CSV columns: device_id,name,description,latitude,longitude,dev_eui (header required; dev_eui optional). */
+  /** CSV columns: device_id,name,description,latitude,longitude,dev_eui,group (header required; dev_eui and group optional; group: names separated by ';'). */
   app.post('/api/events/:id/devices/csv', async (req, reply) => {
     const { db } = await scope(req);
     const text = typeof req.body === 'string' ? req.body : parseBody(z.object({ csv: z.string() }), req.body).csv;
@@ -140,9 +148,15 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
         deviceId: cell('device_id'), name: cell('name'), description: cell('description'),
         latitude: num('latitude'), longitude: num('longitude'), devEui: cell('dev_eui') || undefined,
       });
+      const groupNames = cell('group').split(';').map((x) => x.trim()).filter(Boolean);
       if (!parsed.success) { errors.push({ line: i + 1, error: parsed.error.issues.map((x) => x.message).join('; ') }); continue; }
       try {
         created.push(await insertDevice(db, parsed.data));
+        for (const gname of groupNames.slice(0, 10)) {
+          if (gname.length > 60) continue;
+          const [g] = await db`INSERT INTO device_groups (name) VALUES (${gname}) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id`;
+          await db`INSERT INTO device_group_members (group_id, device_id) SELECT ${g.id}, id FROM devices WHERE device_key = ${parsed.data.deviceId} ON CONFLICT DO NOTHING`;
+        }
       } catch (e) {
         errors.push({ line: i + 1, error: (e as Error).message });
       }
@@ -232,10 +246,17 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/),
     op: z.enum(['>', '>=', '<', '<=']),
     threshold: z.number(),
-  });
+    /** Target (ADR 0022): one device, one group, or neither for all devices. */
+    deviceId: z.string().regex(DEVICE_KEY_RE).optional(),
+    groupId: z.string().uuid().optional(),
+  }).refine((r) => !(r.deviceId && r.groupId), 'target either a device or a group, not both');
   app.get('/api/events/:id/rules', async (req) => {
     const { db } = await scope(req);
-    return { rules: await db`SELECT id, name, field, op, threshold, active FROM alert_rules ORDER BY created_at` };
+    const rules = await db`
+      SELECT r.id, r.name, r.field, r.op, r.threshold, r.active, d.device_key AS target_device, g.id AS target_group_id, g.name AS target_group
+      FROM alert_rules r LEFT JOIN devices d ON d.id = r.target_device_id LEFT JOIN device_groups g ON g.id = r.target_group_id ORDER BY r.created_at`;
+    return { rules: rules.map((r: any) => ({ id: r.id, name: r.name, field: r.field, op: r.op, threshold: r.threshold, active: r.active,
+      target: r.target_device ? { deviceId: r.target_device } : r.target_group_id ? { groupId: r.target_group_id, group: r.target_group } : null })) };
   });
   app.post('/api/events/:id/rules', async (req, reply) => {
     const { db } = await scope(req);
@@ -243,7 +264,15 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const schema = await latestSchema(db);
     const f = schema?.definition.fields.find((x) => x.name === b.field);
     if (!f || (f.type !== 'number' && f.type !== 'integer')) throw new HttpError(400, 'invalid_field', `"${b.field}" is not a numeric field in the current schema`);
-    const [row] = await db`INSERT INTO alert_rules (name, field, op, threshold) VALUES (${b.name}, ${b.field}, ${b.op}, ${b.threshold})
+    let deviceUuid: string | null = null;
+    if (b.deviceId) {
+      const [d] = await db`SELECT id FROM devices WHERE device_key = ${b.deviceId}`;
+      if (!d) throw new HttpError(400, 'unknown_device', `no device ${b.deviceId}`);
+      deviceUuid = d.id;
+    }
+    if (b.groupId && !(await db`SELECT 1 FROM device_groups WHERE id = ${b.groupId}`).length) throw new HttpError(400, 'unknown_group', 'no such group');
+    const [row] = await db`INSERT INTO alert_rules (name, field, op, threshold, target_device_id, target_group_id)
+      VALUES (${b.name}, ${b.field}, ${b.op}, ${b.threshold}, ${deviceUuid}, ${b.groupId ?? null})
       RETURNING id, name, field, op, threshold, active`;
     reply.code(201);
     return { rule: row };

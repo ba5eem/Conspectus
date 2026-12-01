@@ -1,0 +1,68 @@
+import { expect, test } from '@playwright/test';
+import { API, client, destroyAll, ingest, login, readCode, waitForState } from '../helpers.ts';
+
+/** Browser tests for M1 items 1 (sign-in UI), 7 (live map + device detail) and 12 (landing page). */
+
+test('landing page is branded and links to sign-in', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle('Conspectus');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Observe. Analyze. Discover.');
+  await expect(page.getByText('Isolated by design')).toBeVisible();
+  await page.getByRole('link', { name: 'Start a research event' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test('passwordless sign-in through the UI', async ({ page }) => {
+  const email = `e2e-ui-${Date.now()}@example.test`;
+  await page.goto('/login');
+  await page.getByPlaceholder('you@university.edu').fill(email);
+  const t = Date.now();
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await page.getByPlaceholder('123456').fill(await readCode(email, t));
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Your research events' })).toBeVisible();
+  await expect(page.getByText(email)).toBeVisible();
+});
+
+test('live map shows devices, updates, and opens the device detail panel', async ({ page, context }) => {
+  const cookie = await login('e2e-map@example.test');
+  const c = client(cookie);
+  await destroyAll(c);
+  const center = { lat: 10.3105, lon: 123.9784 };
+  const r = await c.post('/api/events', {
+    name: 'E2E map', slug: `e2e-map-${Date.now().toString(36)}`, startsAt: new Date(Date.now() + 2000),
+    endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, mapCenter: { ...center, zoom: 14 },
+  });
+  expect(r.status).toBe(201);
+  const ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+  try {
+    await c.put(`/api/events/${ev.id}/schema`, {
+      fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temperature', type: 'number', unit: '°C', warningMax: 40 }],
+      mapping: { latitude: 'lat', longitude: 'lon' },
+    });
+    const dev = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'drone-e2e', name: 'E2E drone' })).body.device;
+
+    const [name, value] = cookie.split('=');
+    await context.addCookies([{ name, value, url: API }]);
+    await page.goto(`/app/events/${ev.id}`);
+    await expect(page.locator('.maplibregl-canvas')).toBeVisible();
+    const box = await page.locator('[data-testid="map"]').boundingBox();
+    expect(box!.height).toBeGreaterThan(300);
+
+    // Live update: telemetry ingested after the page loaded appears through polling.
+    const sent = await ingest(ev.slug, dev.token, { message_id: 'e2e-1', timestamp: new Date().toISOString(), lat: center.lat, lon: center.lon, temperature: 42.5 });
+    expect(sent.body.accepted).toBe(1);
+    await expect(page.locator('.stats')).toContainText('1accepted', { timeout: 15_000 });
+
+    await page.getByRole('button', { name: /drone-e2e/ }).click();
+    const detail = page.getByTestId('device-detail');
+    await expect(detail).toContainText('drone-e2e');
+    await expect(detail).toContainText('42.5 °C');
+    await expect(detail).toContainText('10.31050, 123.97840');
+    await expect(detail.locator('tr.warn')).toContainText('temperature');
+    await page.screenshot({ path: 'test-results/event-map.png' });
+  } finally {
+    await destroyAll(c);
+  }
+});

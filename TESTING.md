@@ -6,6 +6,7 @@ All tests run in Docker. Vitest runs inside the `test` service, which talks to t
 docker compose run --rm test                          # everything (starts the stack it depends on)
 docker compose run --rm --no-deps test npm run test:unit   # unit only
 docker compose run --rm --no-deps test npm run typecheck   # tsc
+docker compose --profile e2e run --rm e2e             # browser tests (Playwright, ~2.8 GB image, on demand)
 ```
 
 | Layer | Location | Notes |
@@ -35,6 +36,42 @@ Local numbers from the dev Mac (Apple Silicon, Docker Desktop limited to 4 GB). 
 
 Images: `conspectus/app:dev` 331 MB; `conspectus/postgis:dev` 702 MB.
 
-### Per-event overhead, provisioning and teardown time
+### Per-event overhead, provisioning and teardown time (M1, 2026-12-01)
 
-Recorded in M1 (see below).
+Source: `tests/integration/lifecycle.test.ts` prints a `MEASUREMENTS` line on every run, and `scripts/demo-lifecycle.ts`. Values from 4 local runs:
+
+| Metric | Measured | Notes |
+|---|---|---|
+| Provisioning (orchestrator, `provision_ms`) | 3.8–6.8 s | Network + volume + PostGIS initdb + healthy + worker migrations + healthy + API attach |
+| Provisioning (wall clock from API request) | 4.1–7.2 s | Includes the orchestrator wake-up |
+| Teardown (orchestrator, `teardown_ms`) | 0.3–2.9 s | Remove worker, DB container, volume, network; verify each with 404; purge Redis |
+| Teardown (wall clock from API request) | 0.5–3.8 s | |
+| Event DB container memory | ~112 MiB (limit 192 MiB) | `shared_buffers=32MB`, `max_connections=20`, PostGIS loaded; after ingest |
+| Event worker memory | 28–34 MiB (limit 128 MiB) | |
+| **Per-event total** | **~145 MiB** | |
+| Control plane under test load | ~270 MiB | api 48, orchestrator 42, postgres 83, valkey 33, mailpit 33 MiB |
+
+Capacity check for the 4 GB production target: 2 events × ~145 MiB plus ~270 MiB control plane is about 560 MiB measured. The worst case at the configured limits is 2 × 320 MiB plus about 830 MiB, roughly 1.5 GiB. Dedicated per-event containers fit, so the shared-PostGIS fallback isn't needed (ADR 0007).
+
+### M1 test inventory
+
+`docker compose run --rm test`: **48 tests in 9 files, all passing** (about 95 s locally).
+
+| File | Covers |
+|---|---|
+| `unit/config.test.ts` | Slug rules, reserved slugs |
+| `unit/telemetry.test.ts` | Schema definitions, semantic mapping, message validation, lifecycle windows, AES-GCM, CSV |
+| `unit/specs.test.ts` | Orchestration boundary: allowlisted images, no privileged/host mounts/host network, cap drop, internal networks, name validation |
+| `integration/health.test.ts` | Stack health, Mailpit |
+| `integration/auth.test.ts` | Email-code flow via Mailpit, single use, lockout, rate limit, logout |
+| `integration/events.test.ts` | Validation, admission control (max 2 overlapping), slug reuse, destroying an unprovisioned event |
+| `integration/lifecycle.test.ts` | Real provisioning, schema versions, devices (manual/CSV/revoke), ingestion semantics, out-of-order, geofence and threshold alerts, simulator, JSONL/CSV export, memory, manual destroy with verified removal, no re-provisioning, automatic expiry destroy |
+| `integration/isolation.test.ts` | Cross-user API access, cross-event tokens, separate containers/volumes/credentials, no network path from event A to event B or the control plane, independent teardown |
+| `integration/web.test.ts` | SPA bundle (landing page, MapLibre + OpenFreeMap), SPA route fallback |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update by polling, device detail panel with warning highlight |
+
+### Not covered by automated tests (honest gaps)
+
+- Browser tests run in headless Chromium with SwiftShader WebGL. Map tiles load from OpenFreeMap over the internet, and the tests don't depend on tile content.
+- Code expiry (10 min) isn't exercised in real time; it's enforced by the `expires_at > now()` query.
+- Recovery after an orchestrator crash mid-provision depends on lease expiry (3 min). The code path exists, but no automated test kills the orchestrator mid-run.

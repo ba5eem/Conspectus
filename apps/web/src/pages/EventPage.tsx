@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, errorText, fmt, navigate, relative } from '../api';
+import { MapView } from '../MapView';
+import { StateBadge } from './Dashboard';
+
+const LIVE = ['preflight', 'active', 'post_event'];
+const TABS = ['Map', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Settings'] as const;
+type Tab = (typeof TABS)[number];
+
+export function EventPage({ id }: { id: string }) {
+  const [ev, setEv] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<Tab>('Map');
+  const load = useCallback(() => api.get(`/api/events/${id}`).then((r) => setEv(r.event), (e) => setError(errorText(e))), [id]);
+  useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [load]);
+
+  if (error && !ev) return <p className="error">{error}</p>;
+  if (!ev) return <p className="muted">Loading…</p>;
+  const live = LIVE.includes(ev.state);
+
+  return (
+    <div>
+      <div className="event-head">
+        <div>
+          <a className="muted small" href="/app" onClick={(e) => { e.preventDefault(); navigate('/app'); }}>← All events</a>
+          <h1>{ev.name} <StateBadge state={ev.state} /></h1>
+          <p className="muted small">{ev.slug} · {ev.timezone}{ev.description ? ` · ${ev.description}` : ''}</p>
+        </div>
+        <Timeline ev={ev} />
+      </div>
+      {ev.state === 'failed' && <p className="error">Provisioning failed: {ev.lastError}</p>}
+      {['scheduled', 'provisioning'].includes(ev.state) && (
+        <div className="card notice">
+          {ev.state === 'scheduled' ? <>The isolated environment will be provisioned at <strong>{fmt(ev.provisionAt, ev.timezone)}</strong> ({relative(ev.provisionAt)}), when preflight begins.</>
+            : <>Provisioning the event's dedicated database, worker, network and volume…</>}
+        </div>
+      )}
+      {['destroying', 'destroyed'].includes(ev.state) ? <Receipt ev={ev} /> : live ? (
+        <>
+          <div className="tabs">{TABS.map((t) => <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
+          {tab === 'Map' && <MapTab ev={ev} />}
+          {tab === 'Schema' && <SchemaTab ev={ev} />}
+          {tab === 'Devices' && <DevicesTab ev={ev} />}
+          {tab === 'Alerts & rules' && <AlertsTab ev={ev} />}
+          {tab === 'Data' && <DataTab ev={ev} />}
+          {tab === 'Settings' && <DangerZone ev={ev} onDone={load} />}
+        </>
+      ) : null}
+      {['scheduled', 'failed'].includes(ev.state) && <DangerZone ev={ev} onDone={load} />}
+    </div>
+  );
+}
+
+function Timeline({ ev }: { ev: any }) {
+  const items = [['Preflight', ev.provisionAt], ['Start', ev.startsAt], ['End', ev.endsAt], ['Expires', ev.expiresAt]];
+  return (
+    <div className="timeline">
+      {items.map(([l, d]) => (
+        <div key={l} className={new Date(d).getTime() <= Date.now() ? 'past' : ''}><span className="small muted">{l}</span><strong className="small">{fmt(d, ev.timezone)}</strong><span className="small muted">{relative(d)}</span></div>
+      ))}
+    </div>
+  );
+}
+
+function MapTab({ ev }: { ev: any }) {
+  const [state, setState] = useState<any>(null);
+  const [fences, setFences] = useState<any[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [schema, setSchema] = useState<any>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [recent, setRecent] = useState<any[]>([]);
+  const [drawing, setDrawing] = useState(false);
+  const [draft, setDraft] = useState<[number, number][]>([]);
+  const [fenceName, setFenceName] = useState('');
+  const [error, setError] = useState('');
+
+  const refresh = useCallback(async () => {
+    try {
+      const [s, a] = await Promise.all([api.get(`/api/events/${ev.id}/state`), api.get(`/api/events/${ev.id}/alerts`)]);
+      setState(s); setAlerts(a.alerts);
+    } catch (e) { setError(errorText(e)); }
+  }, [ev.id]);
+  const loadFences = () => api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
+  useEffect(() => {
+    refresh(); loadFences();
+    api.get(`/api/events/${ev.id}/schema`).then((r) => setSchema(r.schema?.definition ?? null));
+    const t = setInterval(refresh, 2000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  useEffect(() => {
+    if (!selected) return;
+    const f = () => api.get(`/api/events/${ev.id}/telemetry?device=${encodeURIComponent(selected)}&limit=10`).then((r) => setRecent(r.messages));
+    f(); const t = setInterval(f, 3000); return () => clearInterval(t);
+  }, [selected, state?.counts?.accepted]);
+
+  async function saveFence() {
+    try {
+      await api.post(`/api/events/${ev.id}/geofences`, { name: fenceName || `Geofence ${fences.length + 1}`, coordinates: draft });
+      setDraft([]); setDrawing(false); setFenceName(''); loadFences();
+    } catch (e) { setError(errorText(e)); }
+  }
+
+  const dev = state?.devices.find((d: any) => d.deviceId === selected);
+  const units = Object.fromEntries((schema?.fields ?? []).map((f: any) => [f.name, f]));
+  return (
+    <div className="cop">
+      <div className="map-wrap">
+        <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={state?.devices ?? []} geofences={fences} selected={selected}
+          onSelect={setSelected} drawing={drawing} draft={draft} onDraftPoint={(p) => setDraft((d) => [...d, p])} />
+        <div className="map-tools card">
+          {!drawing ? <button className="small-btn" onClick={() => { setDrawing(true); setDraft([]); }}>Draw geofence</button> : (
+            <>
+              <span className="small">Click the map to add points ({draft.length})</span>
+              <input className="small-input" placeholder="Name" value={fenceName} onChange={(e) => setFenceName(e.target.value)} />
+              <button className="small-btn" disabled={draft.length < 3} onClick={saveFence}>Save</button>
+              <button className="small-btn ghost" onClick={() => { setDrawing(false); setDraft([]); }}>Cancel</button>
+            </>
+          )}
+        </div>
+      </div>
+      <aside className="side">
+        {error && <p className="error small">{error}</p>}
+        <div className="stats">
+          <div><strong>{state?.devices.length ?? 0}</strong><span>devices</span></div>
+          <div><strong>{state?.counts.accepted ?? 0}</strong><span>accepted</span></div>
+          <div><strong>{state?.counts.rejected ?? 0}</strong><span>rejected</span></div>
+          <div><strong>{state?.counts.alerts ?? 0}</strong><span>alerts</span></div>
+        </div>
+        {dev ? (
+          <div className="card detail" data-testid="device-detail">
+            <div className="detail-head"><h3>{dev.deviceId}</h3><button className="ghost small-btn" onClick={() => setSelected(null)}>×</button></div>
+            <p className="muted small">{dev.name || 'Unnamed device'} · {dev.revoked ? 'revoked' : dev.online ? 'online' : 'offline'} · last measured {relative(dev.lastMeasuredAt)}</p>
+            {dev.position && <p className="small">📍 {dev.position.lat.toFixed(5)}, {dev.position.lon.toFixed(5)} <span className="muted">({dev.position.source})</span></p>}
+            <table className="kv"><tbody>
+              {Object.entries(dev.values).filter(([k]) => !['message_id', 'device_id', 'timestamp'].includes(k)).map(([k, v]) => {
+                const f: any = units[k];
+                const warn = f && typeof v === 'number' && ((f.warningMax !== undefined && v > f.warningMax) || (f.warningMin !== undefined && v < f.warningMin));
+                return <tr key={k} className={warn ? 'warn' : ''}><th>{f?.label ?? k}</th><td>{String(v)}{f?.unit ? ` ${f.unit}` : ''}</td></tr>;
+              })}
+            </tbody></table>
+            <p className="small muted">{dev.messageCount} messages · {dev.lateCount} late arrivals</p>
+            <h4>Recent messages</h4>
+            <ul className="recent">{recent.map((m) => <li key={m.messageId} className="small"><code>{m.messageId}</code> {fmt(m.measuredAt)} {m.isTest && <span className="badge">test</span>}</li>)}</ul>
+          </div>
+        ) : (
+          <div className="list compact">
+            {(state?.devices ?? []).map((d: any) => (
+              <button key={d.deviceId} className="device-row" onClick={() => setSelected(d.deviceId)}>
+                <span className={`dot ${d.online ? 'on' : ''}`} /> {d.deviceId}<span className="muted small right">{relative(d.lastReceivedAt)}</span>
+              </button>
+            ))}
+            {state && state.devices.length === 0 && <p className="muted small">No devices yet. Register them on the Devices tab.</p>}
+          </div>
+        )}
+        <h4>Alerts</h4>
+        <ul className="alerts">
+          {alerts.slice(0, 15).map((a) => <li key={a.id} className={`alert ${a.kind}`}><span className="small">{a.message}</span><span className="muted small">{fmt(a.measuredAt)}</span></li>)}
+          {alerts.length === 0 && <li className="muted small">No alerts yet.</li>}
+        </ul>
+      </aside>
+    </div>
+  );
+}
+
+const FIELD_TYPES = ['number', 'integer', 'string', 'boolean', 'timestamp', 'json'];
+const SEMANTIC = ['latitude', 'longitude', 'altitude', 'battery', 'speed', 'heading', 'signal'];
+const TEMPLATE = {
+  fields: [
+    { name: 'latitude', type: 'number', required: true, unit: '°' }, { name: 'longitude', type: 'number', required: true, unit: '°' },
+    { name: 'altitude', type: 'number', unit: 'm' }, { name: 'battery', type: 'number', min: 0, max: 100, unit: '%' },
+    { name: 'speed', type: 'number', unit: 'm/s' }, { name: 'temperature', type: 'number', unit: '°C', warningMax: 40 },
+    { name: 'flight_mode', type: 'string', enum: ['AUTO', 'LOITER', 'MANUAL'] }, { name: 'armed', type: 'boolean' },
+  ],
+  mapping: { latitude: 'latitude', longitude: 'longitude', altitude: 'altitude', battery: 'battery', speed: 'speed' },
+  additionalFields: 'keep',
+};
+
+function SchemaTab({ ev }: { ev: any }) {
+  const [def, setDef] = useState<any>({ fields: [], mapping: {}, additionalFields: 'keep' });
+  const [version, setVersion] = useState<number | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { api.get(`/api/events/${ev.id}/schema`).then((r) => { if (r.schema) { setDef(r.schema.definition); setVersion(r.schema.version); } }); }, [ev.id]);
+  const upd = (i: number, k: string, v: any) => setDef((d: any) => ({ ...d, fields: d.fields.map((f: any, j: number) => (j === i ? { ...f, [k]: v === '' ? undefined : v } : f)) }));
+  async function save() {
+    try {
+      const r = await api.put(`/api/events/${ev.id}/schema`, def);
+      setVersion(r.schema.version); setMsg(`Saved as version ${r.schema.version}. Earlier data keeps its original schema version.`);
+    } catch (e) { setMsg(errorText(e)); }
+  }
+  const numeric = def.fields.filter((f: any) => f.type === 'number' || f.type === 'integer');
+  return (
+    <div className="card">
+      <div className="detail-head"><h3>Telemetry schema {version !== null && <span className="muted small">v{version}</span>}</h3>
+        <button className="ghost small-btn" onClick={() => setDef(TEMPLATE)}>Use drone template</button></div>
+      <p className="muted small">Define the fields your devices send. Envelope keys <code>message_id</code>, <code>device_id</code> and <code>timestamp</code> are always required by ingestion.</p>
+      <table className="grid">
+        <thead><tr><th>Field</th><th>Type</th><th>Unit</th><th>Req.</th><th>Min</th><th>Max</th><th>Enum (comma)</th><th>Warn &gt;</th><th /></tr></thead>
+        <tbody>{def.fields.map((f: any, i: number) => (
+          <tr key={i}>
+            <td><input value={f.name} onChange={(e) => upd(i, 'name', e.target.value)} /></td>
+            <td><select value={f.type} onChange={(e) => upd(i, 'type', e.target.value)}>{FIELD_TYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
+            <td><input value={f.unit ?? ''} onChange={(e) => upd(i, 'unit', e.target.value)} /></td>
+            <td><input type="checkbox" checked={!!f.required} onChange={(e) => upd(i, 'required', e.target.checked)} /></td>
+            <td><input type="number" value={f.min ?? ''} onChange={(e) => upd(i, 'min', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+            <td><input type="number" value={f.max ?? ''} onChange={(e) => upd(i, 'max', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+            <td><input value={(f.enum ?? []).join(',')} onChange={(e) => upd(i, 'enum', e.target.value ? e.target.value.split(',').map((s) => s.trim()) : '')} /></td>
+            <td><input type="number" value={f.warningMax ?? ''} onChange={(e) => upd(i, 'warningMax', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+            <td><button className="ghost small-btn" onClick={() => setDef((d: any) => ({ ...d, fields: d.fields.filter((_: any, j: number) => j !== i) }))}>×</button></td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <button className="ghost small-btn" onClick={() => setDef((d: any) => ({ ...d, fields: [...d.fields, { name: '', type: 'number' }] }))}>+ Add field</button>
+      <h4>Semantic mapping</h4>
+      <div className="row wrap">
+        {SEMANTIC.map((k) => (
+          <label key={k} className="small">{k}
+            <select value={def.mapping?.[k] ?? ''} onChange={(e) => setDef((d: any) => ({ ...d, mapping: { ...d.mapping, [k]: e.target.value || undefined } }))}>
+              <option value="">—</option>{numeric.map((f: any) => <option key={f.name}>{f.name}</option>)}
+            </select>
+          </label>
+        ))}
+        <label className="small">Unknown fields
+          <select value={def.additionalFields} onChange={(e) => setDef((d: any) => ({ ...d, additionalFields: e.target.value }))}><option value="keep">keep</option><option value="reject">reject</option></select>
+        </label>
+      </div>
+      <button onClick={save}>Save new schema version</button> {msg && <span className="small">{msg}</span>}
+    </div>
+  );
+}
+
+function DevicesTab({ ev }: { ev: any }) {
+  const [devices, setDevices] = useState<any[]>([]);
+  const [issued, setIssued] = useState<{ deviceId: string; token: string }[]>([]);
+  const [form, setForm] = useState({ deviceId: '', name: '', lat: '', lon: '' });
+  const [csv, setCsv] = useState('device_id,name,description,latitude,longitude\n');
+  const [msg, setMsg] = useState('');
+  const load = () => api.get(`/api/events/${ev.id}/devices`).then((r) => setDevices(r.devices));
+  useEffect(() => { load(); }, [ev.id]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const r = await api.post(`/api/events/${ev.id}/devices`, {
+        deviceId: form.deviceId, name: form.name,
+        ...(form.lat && form.lon ? { latitude: Number(form.lat), longitude: Number(form.lon) } : {}),
+      });
+      setIssued([r.device]); setForm({ deviceId: '', name: '', lat: '', lon: '' }); setMsg(''); load();
+    } catch (err) { setMsg(errorText(err)); }
+  }
+  async function upload() {
+    try {
+      const r = await api.post(`/api/events/${ev.id}/devices/csv`, csv);
+      setIssued(r.created); setMsg(r.errors.length ? `Skipped: ${r.errors.map((x: any) => `line ${x.line}: ${x.error}`).join('; ')}` : ''); load();
+    } catch (err) { setMsg(errorText(err)); }
+  }
+  const act = async (id: string, what: 'revoke' | 'rotate') => {
+    const r = await api.post(`/api/events/${ev.id}/devices/${encodeURIComponent(id)}/${what}`);
+    if (what === 'rotate') setIssued([r.device]);
+    load();
+  };
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(issued, null, 2)], { type: 'application/json' }));
+    Object.assign(document.createElement('a'), { href: url, download: `${ev.slug}-device-tokens.json` }).click();
+  };
+
+  return (
+    <div className="grid-2">
+      <div>
+        {issued.length > 0 && (
+          <div className="card notice">
+            <strong>New device tokens — copy them now, they are shown only once.</strong>
+            <table className="kv"><tbody>{issued.map((d) => <tr key={d.deviceId}><th>{d.deviceId}</th><td><code className="token">{d.token}</code></td></tr>)}</tbody></table>
+            <button className="small-btn" onClick={download}>Download JSON (works with the simulator)</button>
+          </div>
+        )}
+        <table className="grid card">
+          <thead><tr><th>Device</th><th>Token</th><th>Location</th><th>Status</th><th /></tr></thead>
+          <tbody>{devices.map((d) => (
+            <tr key={d.deviceId}>
+              <td><strong>{d.deviceId}</strong><div className="muted small">{d.name}</div></td>
+              <td><code>{d.tokenPrefix}…</code></td>
+              <td className="small">{d.location ? `${d.location.lat}, ${d.location.lon}` : '—'}</td>
+              <td>{d.revokedAt ? <span className="badge state-failed">revoked</span> : <span className="badge state-active">active</span>}</td>
+              <td className="nowrap">
+                {!d.revokedAt && <button className="ghost small-btn" onClick={() => act(d.deviceId, 'revoke')}>Revoke</button>}
+                <button className="ghost small-btn" onClick={() => act(d.deviceId, 'rotate')}>{d.revokedAt ? 'Reissue' : 'Rotate'}</button>
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <div>
+        <form className="card form" onSubmit={add}>
+          <h3>Register a device</h3>
+          <div className="row">
+            <label>Device ID<input required value={form.deviceId} onChange={(e) => setForm({ ...form, deviceId: e.target.value })} placeholder="drone-001" /></label>
+            <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          </div>
+          <div className="row">
+            <label>Fixed lat (optional)<input value={form.lat} onChange={(e) => setForm({ ...form, lat: e.target.value })} /></label>
+            <label>Fixed lon<input value={form.lon} onChange={(e) => setForm({ ...form, lon: e.target.value })} /></label>
+          </div>
+          <button>Register</button>
+        </form>
+        <div className="card form">
+          <h3>Bulk register from CSV</h3>
+          <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} />
+          <textarea rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} className="mono" />
+          <button onClick={upload}>Upload CSV</button>
+          {msg && <p className="error small">{msg}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AlertsTab({ ev }: { ev: any }) {
+  const [rules, setRules] = useState<any[]>([]);
+  const [fences, setFences] = useState<any[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [fields, setFields] = useState<string[]>([]);
+  const [form, setForm] = useState({ name: '', field: '', op: '>', threshold: '' });
+  const [msg, setMsg] = useState('');
+  const load = () => {
+    api.get(`/api/events/${ev.id}/rules`).then((r) => setRules(r.rules));
+    api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
+    api.get(`/api/events/${ev.id}/alerts`).then((r) => setAlerts(r.alerts));
+  };
+  useEffect(() => {
+    load();
+    api.get(`/api/events/${ev.id}/schema`).then((r) => setFields((r.schema?.definition.fields ?? []).filter((f: any) => f.type === 'number' || f.type === 'integer').map((f: any) => f.name)));
+  }, [ev.id]);
+  async function addRule(e: React.FormEvent) {
+    e.preventDefault();
+    try { await api.post(`/api/events/${ev.id}/rules`, { ...form, threshold: Number(form.threshold) }); setMsg(''); load(); } catch (err) { setMsg(errorText(err)); }
+  }
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <h3>Alert history</h3>
+        <ul className="alerts">{alerts.map((a) => <li key={a.id} className={`alert ${a.kind}`}><span className="small"><span className="badge">{a.kind.replace('_', ' ')}</span> {a.message}</span><span className="muted small">{fmt(a.measuredAt)}</span></li>)}
+          {alerts.length === 0 && <li className="muted small">No alerts yet.</li>}</ul>
+      </div>
+      <div>
+        <form className="card form" onSubmit={addRule}>
+          <h3>Threshold rules</h3>
+          <ul className="small">{rules.map((r) => <li key={r.id}>{r.name}: <code>{r.field} {r.op} {r.threshold}</code> <button type="button" className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/rules/${r.id}`); load(); }}>×</button></li>)}</ul>
+          <div className="row">
+            <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Overheat" /></label>
+            <label>Field<select required value={form.field} onChange={(e) => setForm({ ...form, field: e.target.value })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></label>
+            <label>Op<select value={form.op} onChange={(e) => setForm({ ...form, op: e.target.value })}>{['>', '>=', '<', '<='].map((o) => <option key={o}>{o}</option>)}</select></label>
+            <label>Value<input required type="number" step="any" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} /></label>
+          </div>
+          <button>Add rule</button>{msg && <p className="error small">{msg}</p>}
+        </form>
+        <div className="card">
+          <h3>Geofences</h3>
+          <p className="muted small">Draw polygons on the Map tab. Devices entering or leaving raise alerts.</p>
+          <ul className="small">{fences.map((g) => <li key={g.id}>{g.name} <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/geofences/${g.id}`); load(); }}>×</button></li>)}</ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DataTab({ ev }: { ev: any }) {
+  const [rejected, setRejected] = useState<any[]>([]);
+  useEffect(() => { api.get(`/api/events/${ev.id}/rejected`).then((r) => setRejected(r.rejected)); }, [ev.id]);
+  const curl = `curl -X POST ${ev.ingestUrl} \\
+  -H "Authorization: Bearer <device token>" \\
+  -H "Content-Type: application/json" \\
+  -d '{"message_id":"drone-001-0001","device_id":"drone-001","timestamp":"${new Date().toISOString()}","latitude":${ev.mapCenter.lat},"longitude":${ev.mapCenter.lon},"battery":78}'`;
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <h3>Export research data</h3>
+        <p className="muted small">Exports are generated on demand and never stored on the server.</p>
+        <p><a className="button" href={`/api/events/${ev.id}/export.jsonl`}>Raw JSONL (original payloads + envelope)</a></p>
+        <p><a className="button ghost" href={`/api/events/${ev.id}/export.csv`}>CSV (schema columns + extra_json)</a></p>
+        <h3>Send telemetry</h3>
+        <p className="muted small">HTTPS REST. A 200 response with <code>accepted</code> means the message is durably stored. Re-sending the same <code>message_id</code> is safe (reported as <code>duplicate</code>). Batch up to 500 with <code>{'{"messages": [...]}'}</code>.</p>
+        <pre className="mono small">{curl}</pre>
+        <p className="muted small">Simulator: <code>docker compose --profile sim run --rm simulator --event {ev.slug} --device drone-001:&lt;token&gt;</code></p>
+      </div>
+      <div className="card">
+        <h3>Rejected messages <span className="muted small">(latest 100)</span></h3>
+        <ul className="recent">{rejected.map((r) => <li key={r.id} className="small"><span className="error">{(r.errors as string[]).join('; ')}</span><br /><code>{JSON.stringify(r.payload).slice(0, 160)}</code></li>)}
+          {rejected.length === 0 && <li className="muted small">None.</li>}</ul>
+      </div>
+    </div>
+  );
+}
+
+function DangerZone({ ev, onDone }: { ev: any; onDone: () => void }) {
+  const [confirm, setConfirm] = useState('');
+  const [msg, setMsg] = useState('');
+  async function destroy() {
+    try { await api.post(`/api/events/${ev.id}/destroy`, { confirmSlug: confirm }); onDone(); } catch (e) { setMsg(errorText(e)); }
+  }
+  return (
+    <div className="card danger">
+      <h3>Destroy this event now</h3>
+      <p className="small">Permanently removes the event's database, worker, network and volume, revokes every device credential and stops ingestion. Download your exports first. This cannot be undone.</p>
+      <div className="row">
+        <input placeholder={`Type "${ev.slug}" to confirm`} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <button className="danger-btn" disabled={confirm !== ev.slug} onClick={destroy}>Destroy event</button>
+      </div>
+      {msg && <p className="error small">{msg}</p>}
+    </div>
+  );
+}
+
+function Receipt({ ev }: { ev: any }) {
+  const r = ev.deletionReceipt;
+  if (!r) return <div className="card notice">Destroying the event environment and verifying removal…</div>;
+  return (
+    <div className="card" data-testid="receipt">
+      <h3>Deletion receipt</h3>
+      <p className="small muted">Issued {fmt(r.issuedAt)} · trigger: {r.trigger.replace('_', ' ')} · completed in {r.durationMs} ms</p>
+      <table className="grid"><thead><tr><th>Step</th><th>Resource</th><th>Verified</th><th>At</th></tr></thead>
+        <tbody>{r.steps.map((s: any, i: number) => <tr key={i}><td className="small">{s.step}</td><td><code className="small">{s.resource}</code></td><td>{s.verified ? '✓' : '✗'}</td><td className="small">{fmt(s.at)}</td></tr>)}</tbody></table>
+      <h4>Retained</h4><ul className="small">{r.retained.map((x: string) => <li key={x}>{x}</li>)}</ul>
+      <h4>Notes</h4><ul className="small muted">{r.notes.map((x: string) => <li key={x}>{x}</li>)}</ul>
+    </div>
+  );
+}

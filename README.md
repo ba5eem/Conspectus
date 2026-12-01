@@ -6,6 +6,8 @@ Temporary, isolated common operating pictures for IoT field research. Each resea
 
 > Status: under active development. See [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
 
+![Live operating picture](docs/screenshots/event-map.jpg)
+
 ## Requirements
 
 Docker (with Compose v2) and Git. Nothing else on the host: no Node, Postgres or Redis ([ADR 0001](docs/adr/0001-docker-only.md)).

@@ -111,3 +111,4 @@ None.
 
 ### 2026-12-01: S15 device groups (PR s15-device-groups)
 - Event migration 0008 (groups, membership, rule targets, change triggers); groups API; CSV `group` column; map chips and colours; playback chips; rule target selector; analytics group aggregates and table; report table; archive `device-groups.json`. ADR 0022.
+- Tests: 164/164 Vitest (5 new), 9/9 Playwright (new device groups flow).

@@ -61,9 +61,13 @@ API memory with the embedded MQTT broker after the full suite: about 58 MiB (it 
 
 API memory after the full suite with WebSocket ingestion added: about 61 MiB (58 MiB after S1). No new container or port.
 
+### S3: Live push (2026-12-01)
+
+Ingestion to pushed snapshot: under 1.5 s end to end in tests, including the 200 ms debounce (was up to 2 s polling plus request time). A burst of 30 requests produced far fewer than 30 snapshots. API memory after the full suite: about 57 MiB, within the normal range.
+
 ### M1 test inventory
 
-`docker compose run --rm test`: **68 tests in 11 files, all passing** (about 2 min locally). The MQTT TLS test needs `sh scripts/dev-certs.sh` first; CI runs it, and the test is skipped (and reported) without a certificate.
+`docker compose run --rm test`: **74 tests in 12 files, all passing** (about 2 min locally). The MQTT TLS test needs `sh scripts/dev-certs.sh` first; CI runs it, and the test is skipped (and reported) without a certificate.
 
 | File | Covers |
 |---|---|
@@ -78,7 +82,8 @@ API memory after the full suite with WebSocket ingestion added: about 61 MiB (58
 | `integration/web.test.ts` | SPA bundle (landing page, MapLibre + OpenFreeMap), SPA route fallback |
 | `integration/mqtt.test.ts` | MQTT: auth refusals, topic ACL (foreign/wildcard subscribe denied, foreign/retained publish disconnects), PUBACK only after commit, ack-topic results, duplicates, invalid JSON, QoS 0, shared pipeline/exports, cross-event isolation, revoke/rotate disconnect, TLS, simulator over MQTT, destroy disconnects |
 | `integration/websocket.test.ts` | WebSocket: refusals before upgrade (bad token, unknown event, other event's token), first-frame auth (wrong token, early telemetry, 5 s timeout), ack only after commit, per-message results, duplicates, in-order acks for pipelined frames, ping, unknown type, bad JSON stored as rejected, oversized batch, 1 MiB frame limit (1009), shared pipeline/exports, cross-event isolation, revoke/rotate close (4401), simulator over WebSocket, destroy closes |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update by polling, device detail panel with warning highlight |
+| `integration/live.test.ts` | Live push: 401/403 (foreign Origin)/404 (other user, unknown)/409 (not live) before upgrade, initial snapshot matches GET /state, push on ingestion (<1.5 s), worker position, threshold alert, device registration, burst coalescing and fan-out to two dashboards, logout closes 4401, destroy closes 4409 |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

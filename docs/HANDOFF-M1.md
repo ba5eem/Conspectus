@@ -1,6 +1,6 @@
 # M1 handoff (MVP)
 
-> Update 2026-12-01: stretch milestones **S1 MQTT ingestion** ([handoff](HANDOFF-S1-MQTT.md)) and **S2 WebSocket ingestion** ([handoff](HANDOFF-S2-WEBSOCKET.md)) are complete.
+> Update 2026-12-01: stretch milestones **S1 MQTT ingestion** ([handoff](HANDOFF-S1-MQTT.md)) , **S2 WebSocket ingestion** ([handoff](HANDOFF-S2-WEBSOCKET.md)) and **S3 live dashboard push** ([handoff](HANDOFF-S3-LIVE-PUSH.md)) are complete.
 
 Date: 2026-12-01 · Scope: spec §0.1 milestones M0 and M1 · Everything below was verified locally on the dev Mac (Apple Silicon, Docker Desktop at 4 GB) and in GitHub Actions CI unless marked otherwise.
 

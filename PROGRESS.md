@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S2 (WebSocket ingestion) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S2-WEBSOCKET.md`.
+**Current milestone:** S3 (live dashboard push) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S3-LIVE-PUSH.md`.
 
 ## Log
 
@@ -36,6 +36,12 @@
 - Owner chose WebSocket ingestion. `GET /api/v1/ingest/<slug>/ws` in `api` via @fastify/websocket (ADR 0009): header or first-frame token auth, JSON frames with `ref`, ack after commit, in-order per connection, revocation sweep, heartbeat.
 - Reuses `ingest-core.ts`; simulator `--protocol ws` (Node's built-in WebSocket, first-frame auth); Data tab shows WebSocket details.
 - Tests: 68/68 Vitest (11 new WebSocket), 3/3 Playwright. API about 61 MiB.
+
+### 2026-12-01: S3 live dashboard push (PR s3-live-dashboard-push)
+- Owner chose live dashboard push. Event-DB statement triggers NOTIFY `cx_changed`; the API LISTENs per event while dashboards are open and pushes debounced snapshots over `GET /api/events/:id/live` (ADR 0010, supersedes polling in ADR 0006).
+- Owner session plus Origin check; 5 s session/ownership re-check; 4401/4409 closes; per-event and global limits.
+- Web: `useLiveState` hook, polling only while disconnected, live status indicator.
+- Tests: 74/74 Vitest (6 new), 3/3 Playwright (map test now asserts push with no polling).
 
 ## Disk
 

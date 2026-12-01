@@ -26,7 +26,9 @@
     "ioredis": "^5.4.2",
     "mqtt": "^5.17.0",
     "nodemailer": "^6.10.0",
+    "pdfkit": "^0.17.2",
     "postgres": "^3.4.5",
+    "svg-to-pdfkit": "^0.1.8",
     "ws": "^8.23.1",
     "zod": "^3.24.2"
   },
@@ -35,6 +37,7 @@
     "@types/dockerode": "^3.3.34",
     "@types/node": "^24.0.0",
     "@types/nodemailer": "^6.4.17",
+    "@types/pdfkit": "^0.17.7",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",

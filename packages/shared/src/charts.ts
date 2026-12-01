@@ -114,3 +114,73 @@ export function hbars(o: { items: { label: string; value: number; display?: stri
   });
   return frame(w, h, s, o.label, th);
 }
+
+/** Categorical slots of the validated reference palette (light), in fixed order. */
+export const CATEGORICAL = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+export const OTHER_GREY = '#9a9893';
+
+/**
+ * Movement map without a basemap: equirectangular projection (x scaled by cos(lat)) of measured
+ * tracks, geofence outlines, start (○) / end (●) markers, a lat/lon grid and a scale bar.
+ * Devices beyond the 8 categorical slots are drawn grey and grouped as "Other" in the legend.
+ */
+export function trackPlot(o: {
+  tracks: { deviceId: string; points: [number, number][] }[]; // [lat, lon]
+  fences?: { name: string; ring: [number, number][] }[]; // [lon, lat]
+  label: string; width?: number; height?: number; theme?: ChartTheme;
+}): string {
+  const th = o.theme ?? PRINT_THEME;
+  const w = o.width ?? 520;
+  const h = o.height ?? 340;
+  const pad = 28;
+  const all: [number, number][] = [...o.tracks.flatMap((t) => t.points), ...(o.fences ?? []).flatMap((f) => f.ring.map(([lon, lat]) => [lat, lon] as [number, number]))];
+  if (!all.length) return frame(w, 60, `<text x="0" y="20" fill="${th.muted}">No positions recorded.</text>`, o.label, th);
+  let s0 = Math.min(...all.map((p) => p[0])), n0 = Math.max(...all.map((p) => p[0]));
+  let w0 = Math.min(...all.map((p) => p[1])), e0 = Math.max(...all.map((p) => p[1]));
+  const k = Math.cos((((s0 + n0) / 2) * Math.PI) / 180) || 1;
+  const minSpan = 0.001;
+  if (n0 - s0 < minSpan) { const c = (n0 + s0) / 2; s0 = c - minSpan / 2; n0 = c + minSpan / 2; }
+  if ((e0 - w0) * k < minSpan) { const c = (e0 + w0) / 2; w0 = c - minSpan / (2 * k); e0 = c + minSpan / (2 * k); }
+  const legendH = 18;
+  const pw = w - 2 * pad;
+  const ph = h - 2 * pad - legendH;
+  const scale = Math.min(pw / ((e0 - w0) * k), ph / (n0 - s0));
+  const ox = pad + (pw - (e0 - w0) * k * scale) / 2;
+  const oy = pad + (ph - (n0 - s0) * scale) / 2;
+  const X = (lon: number) => ox + (lon - w0) * k * scale;
+  const Y = (lat: number) => oy + (n0 - lat) * scale;
+  let s = `<rect x="${pad}" y="${pad}" width="${pw}" height="${ph}" fill="${th.surface}" stroke="${th.grid}"/>`;
+  for (const v of niceTicks(s0, n0, 4)) if (v >= s0 && v <= n0) s += `<line x1="${pad}" x2="${pad + pw}" y1="${r2(Y(v))}" y2="${r2(Y(v))}" stroke="${th.grid}" stroke-dasharray="2 3"/><text x="${pad - 3}" y="${r2(Y(v)) + 3}" text-anchor="end" font-size="8" fill="${th.muted}">${v.toFixed(4)}</text>`;
+  for (const v of niceTicks(w0, e0, 4)) if (v >= w0 && v <= e0) s += `<line y1="${pad}" y2="${pad + ph}" x1="${r2(X(v))}" x2="${r2(X(v))}" stroke="${th.grid}" stroke-dasharray="2 3"/><text x="${r2(X(v))}" y="${pad + ph + 10}" text-anchor="middle" font-size="8" fill="${th.muted}">${v.toFixed(4)}</text>`;
+  for (const f of o.fences ?? []) {
+    s += `<path d="${f.ring.map(([lon, lat], i) => `${i ? 'L' : 'M'}${r2(X(lon))},${r2(Y(lat))}`).join('')}Z" fill="${th.accent2}" fill-opacity="0.08" stroke="${th.accent2}" stroke-width="1.2" stroke-dasharray="4 2"/>`;
+    const c = f.ring[0];
+    s += `<text x="${r2(X(c[0])) + 3}" y="${r2(Y(c[1])) - 3}" font-size="8" fill="${th.muted}">${esc(f.name)}</text>`;
+  }
+  o.tracks.forEach((t, i) => {
+    const col = i < CATEGORICAL.length ? CATEGORICAL[i] : OTHER_GREY;
+    if (t.points.length > 1) s += `<path d="${t.points.map(([lat, lon], j) => `${j ? 'L' : 'M'}${r2(X(lon))},${r2(Y(lat))}`).join('')}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const a = t.points[0];
+    const b = t.points[t.points.length - 1];
+    if (a) s += `<circle cx="${r2(X(a[1]))}" cy="${r2(Y(a[0]))}" r="3" fill="${th.surface}" stroke="${col}" stroke-width="1.5"/>`;
+    if (b) s += `<circle cx="${r2(X(b[1]))}" cy="${r2(Y(b[0]))}" r="3.2" fill="${col}" stroke="${th.surface}" stroke-width="1"/>`;
+  });
+  // Scale bar (metres per pixel along x).
+  const mPerPx = 111_320 / scale;
+  const target = mPerPx * pw * 0.25;
+  const nice = [1, 2, 5].flatMap((m) => [m, m * 10, m * 100, m * 1000, m * 10000, m * 100000]).sort((a, b) => a - b).filter((v) => v <= target).pop() ?? 1;
+  const bar = nice / mPerPx;
+  s += `<line x1="${pad + 8}" x2="${r2(pad + 8 + bar)}" y1="${pad + ph - 10}" y2="${pad + ph - 10}" stroke="${th.text}" stroke-width="2"/><text x="${pad + 8}" y="${pad + ph - 14}" font-size="8">${nice >= 1000 ? `${nice / 1000} km` : `${nice} m`}</text>`;
+  const nx = pad + pw - 14;
+  s += `<path d="M${nx},${pad + 6} l4,9 l-4,-2.5 l-4,2.5 Z" fill="${th.text}"/><text x="${nx}" y="${pad + 25}" text-anchor="middle" font-size="9" font-weight="bold">N</text>`;
+  // Legend: always present (identity never by colour alone).
+  let lx = pad;
+  const ly = h - 6;
+  o.tracks.slice(0, CATEGORICAL.length).forEach((t, i) => {
+    const name = t.deviceId.length > 14 ? `${t.deviceId.slice(0, 13)}…` : t.deviceId;
+    s += `<rect x="${lx}" y="${ly - 7}" width="10" height="3" fill="${CATEGORICAL[i]}"/><text x="${lx + 13}" y="${ly - 3}" font-size="8">${esc(name)}</text>`;
+    lx += 20 + name.length * 4.6;
+  });
+  if (o.tracks.length > CATEGORICAL.length) s += `<rect x="${lx}" y="${ly - 7}" width="10" height="3" fill="${OTHER_GREY}"/><text x="${lx + 13}" y="${ly - 3}" font-size="8">Other (${o.tracks.length - CATEGORICAL.length})</text>`;
+  return frame(w, h, s, o.label, th);
+}

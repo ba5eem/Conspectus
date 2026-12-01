@@ -36,6 +36,17 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 7. Simulator `--protocol mqtt`
 8. Automated tests for all of the above, including isolation and TLS
 
+## S2: WebSocket ingestion (owner-selected, 2026-12-01)
+
+1. Endpoint `GET /api/v1/ingest/<slug>/ws` on the API port (`wss://` once TLS terminates in front)
+2. Device auth without the token in the URL: `Authorization: Bearer` on the upgrade, or a first `auth` frame within 5 s for browsers
+3. JSON frame protocol: `telemetry` with a client `ref`, `ack` with per-message results, `ping`/`pong`, `error`; close codes documented
+4. Same pipeline as REST and MQTT: validation, idempotency, duplicates, batches, event window
+5. `ack` only after commit; frames processed and acknowledged in order; bounded pending frames and frame size
+6. Revocation, rotation and event destruction close live connections; heartbeat drops half-open ones
+7. Simulator `--protocol ws`; connection details in the event's Data tab
+8. Automated tests for all of the above, including isolation
+
 ## Stretch (owner picks the order)
 
-WebSocket ingestion; LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Traefik subdomain routing and TLS; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Traefik subdomain routing and TLS; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

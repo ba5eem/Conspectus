@@ -389,7 +389,15 @@ function DataTab({ ev }: { ev: any }) {
           <tr><th>Results</th><td><code>{ev.mqtt.ackTopic}</code></td></tr>
         </tbody></table>
         <p className="muted small">Use QoS 1: the PUBACK is sent only after the data is durably stored. Same payload format as REST. Retained messages are refused.</p>
-        <p className="muted small">Simulator: <code>docker compose --profile sim run --rm simulator --event {ev.slug} --device drone-001:&lt;token&gt;</code></p>
+        <h3>Send telemetry over WebSocket</h3>
+        <table className="kv"><tbody>
+          <tr><th>URL</th><td><code>{ev.websocketUrl}</code></td></tr>
+          <tr><th>Auth</th><td><code>Authorization: Bearer &lt;device token&gt;</code>, or first frame <code>{'{"type":"auth","token":"…"}'}</code></td></tr>
+          <tr><th>Send</th><td><code>{'{"type":"telemetry","ref":"r1","messages":[…]}'}</code></td></tr>
+          <tr><th>Result</th><td><code>{'{"type":"ack","ref":"r1","accepted":…}'}</code></td></tr>
+        </tbody></table>
+        <p className="muted small">The <code>ack</code> is sent only after the data is durably stored; frames are acknowledged in order. If the connection drops before an ack, reconnect and resend: duplicates are detected by <code>message_id</code>.</p>
+        <p className="muted small">Simulator: <code>docker compose --profile sim run --rm simulator --event {ev.slug} --device drone-001:&lt;token&gt; [--protocol mqtt|ws]</code></p>
       </div>
       <div className="card">
         <h3>Rejected messages <span className="muted small">(latest 100)</span></h3>

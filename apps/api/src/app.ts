@@ -14,6 +14,7 @@ import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
+import { registerWsIngest } from './ws-ingest.ts';
 
 const UNAVAILABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'CONNECT_TIMEOUT', 'ECONNRESET', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '57P01']);
 
@@ -65,6 +66,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerEvents(app, ctx);
   registerResearch(app, ctx);
   registerIngest(app, ctx);
+  await registerWsIngest(app, ctx);
 
   const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(webDist)) {

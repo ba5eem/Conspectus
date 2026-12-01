@@ -1,6 +1,6 @@
 /**
  * Conspectus device simulator. Self-contained (no Conspectus imports) so it can be
- * extracted into its own repository. Drives the real REST ingestion API, including
+ * extracted into its own repository. Drives the real ingestion API (REST, MQTT or WebSocket), including
  * batches, duplicates, out-of-order delivery, offline buffering and retry with backoff.
  */
 export interface SimDevice { deviceId: string; token: string }
@@ -22,8 +22,10 @@ export interface SimOptions {
   seed?: number;
   fields?: { latitude: string; longitude: string };
   log?: (msg: string) => void;
-  /** Transport: REST (default) or MQTT (QoS 1, results read from the device's ack topic). */
-  protocol?: 'http' | 'mqtt';
+  /** Transport: REST (default), MQTT (QoS 1, results on the ack topic) or WebSocket (results in ack frames). */
+  protocol?: 'http' | 'mqtt' | 'ws';
+  /** WebSocket base URL; defaults to apiUrl with http→ws. */
+  wsUrl?: string;
   mqttUrl?: string;
   mqttCa?: string | Buffer;
 }
@@ -116,8 +118,67 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
     }
   }
 
+  // ---- WebSocket transport (Node's built-in WebSocket; first-frame auth, as a browser would) ----
+  interface WsConn { ws: WebSocket; pending: Map<string, { resolve: (b: any) => void; reject: (e: Error) => void }> }
+  const wsConns = new Map<string, Promise<WsConn>>();
+  let wsRef = 0;
+  const wsBase = (o.wsUrl ?? o.apiUrl.replace(/^http/, 'ws')).replace(/\/$/, '');
+  function wsConnect(dev: SimDevice): Promise<WsConn> {
+    let p = wsConns.get(dev.deviceId);
+    if (p) return p;
+    p = new Promise<WsConn>((resolve, reject) => {
+      const ws = new WebSocket(`${wsBase}/api/v1/ingest/${encodeURIComponent(o.slug)}/ws`);
+      const conn: WsConn = { ws, pending: new Map() };
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: dev.token }));
+      ws.onmessage = (e) => {
+        const f = JSON.parse(String(e.data));
+        if (f.type === 'ready') return resolve(conn);
+        const w = conn.pending.get(String(f.ref));
+        if (!w) return;
+        conn.pending.delete(String(f.ref));
+        if (f.type === 'ack') w.resolve(f); else w.reject(new Error(`${f.code}: ${f.message}`));
+      };
+      ws.onclose = (e) => {
+        wsConns.delete(dev.deviceId);
+        const err = new Error(`closed ${e.code} ${e.reason}`);
+        reject(err);
+        for (const w of conn.pending.values()) w.reject(err);
+      };
+      ws.onerror = () => {};
+    });
+    p.catch(() => {});
+    wsConns.set(dev.deviceId, p);
+    return p;
+  }
+  async function sendWs(dev: SimDevice, batch: Record<string, unknown>[]): Promise<boolean> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (attempt > 0) { stats.retries++; await sleep(Math.min(100 * 2 ** attempt, 3000)); }
+      try {
+        const c = await wsConnect(dev);
+        const ref = String(++wsRef);
+        stats.requests++;
+        // Resolves on the ack frame, which the platform sends only after the batch is committed.
+        const ack: any = await new Promise((resolve, reject) => {
+          c.pending.set(ref, { resolve, reject });
+          c.ws.send(JSON.stringify({ type: 'telemetry', ref, messages: batch }));
+        });
+        stats.sent += batch.length;
+        stats.accepted += ack.accepted ?? 0;
+        stats.duplicates += ack.duplicates ?? 0;
+        stats.rejected += ack.rejected ?? 0;
+        return true;
+      } catch (e) {
+        const msg = (e as Error).message;
+        if (/closed 44(01|04|09)/.test(msg)) { stats.errors.push(`${dev.deviceId}: WebSocket ${msg}`); return true; } // not retryable
+        o.log(`websocket error (${msg}); reconnecting`);
+      }
+    }
+    return false; // keep buffered
+  }
+
   async function post(dev: SimDevice, batch: Record<string, unknown>[]): Promise<boolean> {
     if (o.protocol === 'mqtt') return publishMqtt(dev, batch);
+    if (o.protocol === 'ws') return sendWs(dev, batch);
     for (let attempt = 0; attempt < 6; attempt++) {
       if (attempt > 0) { stats.retries++; await sleep(Math.min(100 * 2 ** attempt, 3000)); }
       try {
@@ -173,6 +234,9 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
     while (mqttAcks < mqttPublishes && Date.now() < deadline) await sleep(100);
     if (mqttAcks < mqttPublishes) stats.errors.push(`missing ${mqttPublishes - mqttAcks} ack messages`);
     await Promise.all([...mqttClients.values()].map((c) => c.endAsync()));
+  }
+  if (o.protocol === 'ws') {
+    for (const p of wsConns.values()) { try { (await p).ws.close(1000, 'done'); } catch { /* already closed */ } }
   }
   o.log(`simulation done: ${JSON.stringify(stats)}`);
   return stats;

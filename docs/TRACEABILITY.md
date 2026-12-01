@@ -44,3 +44,16 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 6 | Revoke, rotate and destroy disconnect | `mqtt.ts` sweep | mqtt.test "revoking or rotating", "destroying" | ✅ |
 | 7 | Simulator over MQTT | `services/simulator` | mqtt.test "simulator" | ✅ |
 | 8 | Automated tests incl. isolation and TLS | `tests/integration/mqtt.test.ts` | 9 tests | ✅ |
+
+## S2: WebSocket ingestion
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | `/api/v1/ingest/<slug>/ws` endpoint, URL in event details | `apps/api/src/ws-ingest.ts`, `routes/events.ts` | websocket.test "exposes the WebSocket URL" | ✅ |
+| 2 | Header auth before upgrade; first-frame auth with 5 s timeout | `ws-ingest.ts` preValidation, `authenticate` | websocket.test "refuses bad tokens…", "first-frame auth…" | ✅ |
+| 3 | Frame protocol, ping, envelope errors, close codes | `ws-ingest.ts` `handleFrame`, ADR 0009 | websocket.test "browser-style first-frame auth, ping, and envelope errors" | ✅ |
+| 4 | Shared pipeline with REST and MQTT | `ingest-core.ts` | websocket.test "shares the pipeline" | ✅ |
+| 5 | Ack only after commit, in order; size and pending limits | `ws-ingest.ts` per-connection queue | websocket.test "ack arrives only after…", "pipelined frames…", 1 MiB frame case | ✅ |
+| 6 | Revoke, rotate and destroy close connections | `ws-ingest.ts` sweep | websocket.test "revoking or rotating", "destroying" | ✅ |
+| 7 | Simulator over WebSocket; UI details | `services/simulator`, `EventPage.tsx` | websocket.test "simulator"; Playwright suite still green | ✅ |
+| 8 | Automated tests incl. isolation | `tests/integration/websocket.test.ts` | 11 tests | ✅ |

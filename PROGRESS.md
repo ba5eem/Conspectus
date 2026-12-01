@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S1 (MQTT ingestion) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S1-MQTT.md`.
+**Current milestone:** S2 (WebSocket ingestion) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S2-WEBSOCKET.md`.
 
 ## Log
 
@@ -31,6 +31,11 @@
 - Extracted `apps/api/src/ingest-core.ts`, shared by REST and MQTT.
 - Simulator `--protocol mqtt`; UI Data tab shows MQTT connection details.
 - Tests: 57/57 Vitest (9 new MQTT), 3/3 Playwright.
+
+### 2026-12-01: S2 WebSocket ingestion (PR s2-websocket-ingestion)
+- Owner chose WebSocket ingestion. `GET /api/v1/ingest/<slug>/ws` in `api` via @fastify/websocket (ADR 0009): header or first-frame token auth, JSON frames with `ref`, ack after commit, in-order per connection, revocation sweep, heartbeat.
+- Reuses `ingest-core.ts`; simulator `--protocol ws` (Node's built-in WebSocket, first-frame auth); Data tab shows WebSocket details.
+- Tests: 68/68 Vitest (11 new WebSocket), 3/3 Playwright. API about 61 MiB.
 
 ## Disk
 

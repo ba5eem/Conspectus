@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists complete.
-**Next task:** S12 platform administrator and admin dashboard.
+**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists, S12 platform admin complete.
+**Next task:** S13 status page and feedback.
 
 ## Log
 
@@ -87,6 +87,10 @@
 - Owner chose "public and admin"; scope check answered "do all four" (S11–S14).
 - Control migration 0003: visibility, public settings, dashboard and ingestion CIDRs. Public API and page with disclosure. Allowlists enforced in `loadEventFor`, `resolveLiveEvent` (REST, WebSocket, MQTT, LoRaWAN). MQTT PROXY-protocol listener behind Traefik. Settings UI. ADR 0018.
 - Tests: 141/141 Vitest (8 new) and 5/5 Playwright. Two earlier local runs failed only because I had two full suites running at once, competing for the two-event capacity.
+
+### 2026-12-01: S12 platform admin (PR s12-platform-admin)
+- Control migration 0004 (`platform_settings`, user suspension). Admin API and dashboard, orchestrator read-only `/stats`, ingestion counters, maintenance hook, registration and creation pauses, capacity override and quota, account suspension, retry and remove operations, audit. ADR 0019.
+- Fixed during the work: double-encoded settings values, and a blocking `docker system df`.
 
 ## Disk
 

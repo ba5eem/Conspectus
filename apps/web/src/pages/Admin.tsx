@@ -110,7 +110,7 @@ function Resources() {
         <div className="card"><h3>Memory by container</h3><Svg svg={hbars({ theme: CSS_THEME, label: 'Memory by container', items: r.containers.map((c: any) => ({ label: c.eventSlug ? `${c.eventSlug}/${c.component}` : c.component, value: c.memBytes, display: bytes(c.memBytes) })) })} /></div>
         <div className="card table-scroll"><h3>Containers</h3><table className="kv data-table small"><thead><tr><th>Container</th><th>CPU</th><th>Memory</th><th>Limit</th><th>Net in/out</th></tr></thead>
           <tbody>{r.containers.map((c: any) => <tr key={c.name}><th>{c.name}</th><td>{fmtNum(c.cpuPercent, 1)} %</td><td>{bytes(c.memBytes)}</td><td>{bytes(c.memLimit)}</td><td>{bytes(c.netRxBytes)} / {bytes(c.netTxBytes)}</td></tr>)}</tbody></table>
-          <h3>Volumes</h3><ul className="recent small">{(r.storage?.volumes ?? []).map((v: any) => <li key={v.name}>{v.name}{v.eventSlug ? ` (${v.eventSlug})` : ''}: {bytes(v.bytes)}</li>)}</ul></div>
+          <h3>Volumes</h3>{r.storage ? <ul className="recent small">{r.storage.volumes.map((v: any) => <li key={v.name}>{v.name}{v.eventSlug ? ` (${v.eventSlug})` : ''}: {bytes(v.bytes)}</li>)}</ul> : <p className="muted small">Measuring volume sizes…</p>}</div>
       </div>
       <p className="muted small">Collected {fmt(r.collectedAt)} by the orchestrator's read-only statistics endpoint (Docker {r.host.dockerVersion}). Only Conspectus resources are listed.</p>
     </>

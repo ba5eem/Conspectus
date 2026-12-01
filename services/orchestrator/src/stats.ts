@@ -11,6 +11,17 @@ export interface ContainerStat { name: string; component: string; eventId: strin
 let last: { at: number; data: any } | null = null;
 let prevNet = new Map<string, { at: number; rx: number; tx: number }>();
 let dfCache: { at: number; data: any } | null = null;
+let dfRunning: Promise<void> | null = null;
+
+async function refreshDf(docker: Docker): Promise<void> {
+  const df: any = await docker.df().catch(() => null);
+  if (!df) return;
+  const volumes = (df.Volumes ?? []).filter((v: any) => v.Labels?.['io.conspectus.managed'] === 'true' || v.Labels?.['com.docker.compose.project'] === 'conspectus')
+    .map((v: any) => ({ name: v.Name, eventId: v.Labels?.['io.conspectus.event'] ?? null, bytes: v.UsageData?.Size ?? null }));
+  const images = (df.Images ?? []).filter((i: any) => (i.RepoTags ?? []).some((t: string) => t.startsWith('conspectus/')))
+    .map((i: any) => ({ tags: i.RepoTags, bytes: i.Size }));
+  dfCache = { at: Date.now(), data: { volumes, images } };
+}
 
 export async function collectStats(docker: Docker): Promise<any> {
   if (last && Date.now() - last.at < 5000) return last.data;
@@ -39,13 +50,10 @@ export async function collectStats(docker: Docker): Promise<any> {
     };
   }));
   prevNet = nextNet;
-  if (!dfCache || Date.now() - dfCache.at > 60_000) {
-    const df: any = await docker.df().catch(() => null);
-    const volumes = (df?.Volumes ?? []).filter((v: any) => v.Labels?.['io.conspectus.managed'] === 'true' || v.Labels?.['com.docker.compose.project'] === 'conspectus')
-      .map((v: any) => ({ name: v.Name, eventId: v.Labels?.['io.conspectus.event'] ?? null, bytes: v.UsageData?.Size ?? null }));
-    const images = (df?.Images ?? []).filter((i: any) => (i.RepoTags ?? []).some((t: string) => t.startsWith('conspectus/')))
-      .map((i: any) => ({ tags: i.RepoTags, bytes: i.Size }));
-    dfCache = { at: Date.now(), data: { volumes, images } };
+  // Image/volume sizes come from `docker system df`, which scans every image and volume on the host
+  // and can take tens of seconds; it is refreshed in the background and never blocks a response.
+  if ((!dfCache || Date.now() - dfCache.at > 60_000) && !dfRunning) {
+    dfRunning = refreshDf(docker).finally(() => { dfRunning = null; });
   }
   const fs = await statfs('/').catch(() => null);
   const data = {
@@ -61,7 +69,7 @@ export async function collectStats(docker: Docker): Promise<any> {
       netTxRate: containers.every((c) => c.netTxRate === null) ? null : containers.reduce((a, c) => a + (c.netTxRate ?? 0), 0),
     },
     containers: containers.sort((a, b) => a.name.localeCompare(b.name)),
-    storage: dfCache.data,
+    storage: dfCache?.data ?? null, // null until the first background scan finishes
   };
   last = { at: Date.now(), data };
   return data;

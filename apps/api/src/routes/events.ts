@@ -11,6 +11,7 @@ import { requireUser } from './auth.ts';
 import { loadEventFor } from '../access.ts';
 import { disclosure } from './public.ts';
 import { effectiveMaxConcurrent, getPlatformSettings } from '../platform.ts';
+import { resolveTemplate } from './templates.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
 export function eventDto(ctx: Ctx, e: any, receipt?: any) {
@@ -34,6 +35,7 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
       telemetryTopic: `conspectus/v1/${e.slug}/devices/<device_id>/telemetry`,
       ackTopic: `conspectus/v1/${e.slug}/devices/<device_id>/ack`,
     },
+    template: e.template_name ? { name: e.template_name, appliedAt: e.template_applied_at ?? null } : null,
     visibility: e.visibility ?? 'private',
     ...(e.visibility === 'public' ? { publicUrl: `${ctx.cfg.publicBaseUrl}/p/${e.slug}` } : {}),
     // Access settings are for the owner and administrators only (ADR 0018).
@@ -56,8 +58,9 @@ const createSchema = z.object({
   preflightSeconds: z.number().int().min(0).max(MAX_PREFLIGHT_SECONDS).optional(),
   postEventSeconds: z.number().int().min(0).max(DEFAULT_POST_EVENT_SECONDS).optional(),
   expectedDevices: z.number().int().min(1).max(10_000).default(10),
-  mapCenter: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), zoom: z.number().min(0).max(20).default(12) })
-    .default({ lat: 0, lon: 0, zoom: 2 }),
+  mapCenter: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), zoom: z.number().min(0).max(20).default(12) }).optional(),
+  /** Event template (ADR 0023): built-in id or one of the caller's templates. */
+  templateId: z.string().max(64).optional(),
 });
 
 export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
@@ -66,6 +69,8 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/events', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const b = parseBody(createSchema, req.body);
+    const template = b.templateId ? await resolveTemplate(ctx, user, b.templateId) : null;
+    const mapCenter = b.mapCenter ?? template?.blueprint.mapCenter ?? { lat: 0, lon: 0, zoom: 2 };
     const slugErr = validateSlug(b.slug);
     if (slugErr) throw new HttpError(400, 'invalid_slug', slugErr);
     const now = Date.now();
@@ -76,7 +81,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     if ((b.preflightSeconds !== undefined || b.postEventSeconds !== undefined) && !ctx.cfg.devFastLifecycle) {
       throw new HttpError(400, 'invalid_schedule', 'preflightSeconds/postEventSeconds are only allowed with DEV_FAST_LIFECYCLE');
     }
-    const preflight = b.preflightSeconds ?? (b.preflightDays ?? 7) * 86400;
+    const preflight = b.preflightSeconds ?? (b.preflightDays ?? template?.blueprint.preflightDays ?? 7) * 86400;
     const postEvent = b.postEventSeconds ?? DEFAULT_POST_EVENT_SECONDS;
     const { provisionAt, expiresAt } = computeWindows(b.startsAt, b.endsAt, preflight, postEvent);
 
@@ -104,10 +109,11 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       const [row] = await tx`
         INSERT INTO events (short_id, owner_id, name, description, slug, timezone, starts_at, ends_at,
           preflight_seconds, post_event_seconds, provision_at, expires_at, expected_devices,
-          map_center_lat, map_center_lon, map_zoom, state)
+          map_center_lat, map_center_lon, map_zoom, state, template_blueprint, template_name)
         VALUES (${shortId()}, ${user.id}, ${b.name}, ${b.description}, ${b.slug}, ${b.timezone}, ${b.startsAt}, ${b.endsAt},
           ${preflight}, ${postEvent}, ${provisionAt}, ${expiresAt}, ${b.expectedDevices},
-          ${b.mapCenter.lat}, ${b.mapCenter.lon}, ${b.mapCenter.zoom}, 'scheduled')
+          ${mapCenter.lat}, ${mapCenter.lon}, ${mapCenter.zoom}, 'scheduled',
+          ${template ? tx.json(template.blueprint as any) : null}, ${template?.name ?? null})
         RETURNING *`;
       await tx`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${user.email}, 'event.created', ${row.id}, ${tx.json({ slug: b.slug })})`;
       return row;

@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomToken, sha256, shortId } from '#shared/crypto.ts';
 import { DEMO_SCENARIOS, demoScenario, type DemoScenario } from '#shared/demo.ts';
 import { LIVE_STATES, computeWindows } from '#shared/lifecycle.ts';
-import { telemetrySchemaDef } from '#shared/telemetry.ts';
+import { blueprintSchema } from '#shared/templates.ts';
+import { applyBlueprint } from './blueprint.ts';
 import { WAKE_CHANNEL } from '#shared/names.ts';
 import { HttpError, rateLimit, type Ctx } from './context.ts';
 import { ingestMessages } from './ingest-core.ts';
@@ -60,18 +61,11 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
   async function setup(db: any, sc: DemoScenario): Promise<void> {
     const [{ n }] = await db`SELECT count(*)::int AS n FROM devices`;
     if (n > 0) return;
-    const def = telemetrySchemaDef.parse({ fields: sc.schema.fields, mapping: sc.schema.mapping, additionalFields: 'keep' });
-    await db.begin(async (tx: any) => {
-      await tx`INSERT INTO schema_versions (definition) VALUES (${tx.json(def as any)})`;
-      for (const d of sc.devices) {
-        const token = `cxd_${randomToken(24)}`; // never shown or stored in clear
-        await tx`INSERT INTO devices (device_key, name, token_hash, token_prefix) VALUES (${d.id}, ${d.name}, ${sha256(token)}, ${token.slice(0, 10)})`;
-      }
-      for (const g of sc.geofences) {
-        await tx`INSERT INTO geofences (name, geom) VALUES (${g.name}, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: 'Polygon', coordinates: [g.ring] })}), 4326))`;
-      }
-      for (const r of sc.rules) await tx`INSERT INTO alert_rules (name, field, op, threshold) VALUES (${r.name}, ${r.field}, ${r.op}, ${r.threshold})`;
-    });
+    await applyBlueprint(db, blueprintSchema.parse({ schema: { fields: sc.schema.fields, mapping: sc.schema.mapping, additionalFields: 'keep' }, geofences: sc.geofences, rules: sc.rules }));
+    for (const d of sc.devices) {
+      const token = `cxd_${randomToken(24)}`; // never shown or stored in clear
+      await db`INSERT INTO devices (device_key, name, token_hash, token_prefix) VALUES (${d.id}, ${d.name}, ${sha256(token)}, ${token.slice(0, 10)}) ON CONFLICT DO NOTHING`;
+    }
   }
 
   async function tick(): Promise<void> {

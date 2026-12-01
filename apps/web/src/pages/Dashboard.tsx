@@ -16,8 +16,23 @@ export function Dashboard() {
   const [form, setForm] = useState({
     name: '', slug: '', description: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     startsAt: toLocalInput(tomorrow), endsAt: toLocalInput(new Date(tomorrow.getTime() + 2 * 86400_000)),
-    preflightDays: 1, expectedDevices: 10, lat: '10.3105', lon: '123.9784', zoom: '13',
+    preflightDays: 1, expectedDevices: 10, lat: '10.3105', lon: '123.9784', zoom: '13', templateId: '',
   });
+  const [templates, setTemplates] = useState<any[]>([]);
+  const loadTemplates = () => api.get('/api/templates').then((r) => setTemplates(r.templates), () => {});
+  useEffect(() => { loadTemplates(); }, []);
+  /** Choosing a template prefills map view, time zone, preflight and device count (ADR 0023). */
+  function pickTemplate(id: string) {
+    set('templateId', id);
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    const c = t.contents;
+    setForm((f) => ({ ...f, templateId: id,
+      ...(c.mapCenter ? { lat: String(c.mapCenter.lat), lon: String(c.mapCenter.lon), zoom: String(c.mapCenter.zoom) } : {}),
+      ...(c.timezone ? { timezone: c.timezone } : {}), ...(c.preflightDays !== null ? { preflightDays: c.preflightDays } : {}),
+      ...(c.expectedDevices ? { expectedDevices: c.expectedDevices } : {}) }));
+  }
+  async function delTemplate(id: string) { try { await api.del(`/api/templates/${id}`); loadTemplates(); } catch (e) { setError(errorText(e)); } }
   const set = (k: string, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
 
   const load = () => api.get('/api/events').then((r) => { setEvents(r.events); setMax(r.capacity.maxConcurrentEvents); }, (e) => setError(errorText(e)));
@@ -33,6 +48,7 @@ export function Dashboard() {
         startsAt: new Date(form.startsAt).toISOString(), endsAt: new Date(form.endsAt).toISOString(),
         preflightDays: Number(form.preflightDays), expectedDevices: Number(form.expectedDevices),
         mapCenter: { lat: Number(form.lat), lon: Number(form.lon), zoom: Number(form.zoom) },
+        ...(form.templateId ? { templateId: form.templateId } : {}),
       });
       navigate(`/app/events/${r.event.id}`);
     } catch (err) {
@@ -61,6 +77,12 @@ export function Dashboard() {
         <form className="card form" onSubmit={create}>
           <h2>Schedule an event</h2>
           <p className="muted small">Capacity: up to {max} overlapping events platform-wide. The environment is provisioned when preflight begins and destroyed 48 h after the event ends.</p>
+          <label>Start from a template<select value={form.templateId} onChange={(e) => pickTemplate(e.target.value)} data-testid="template-select">
+            <option value="">Blank event</option>
+            <optgroup label="Starter templates">{templates.filter((t) => t.builtIn).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
+            {templates.some((t) => !t.builtIn) && <optgroup label="Your templates">{templates.filter((t) => !t.builtIn).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+          </select></label>
+          {form.templateId && (() => { const t = templates.find((x) => x.id === form.templateId); return t ? <p className="muted small" data-testid="template-summary">{t.description || `${t.contents.fields} fields, ${t.contents.groups} groups, ${t.contents.geofences} geofences, ${t.contents.rules} rules`}. Applied automatically when the event's environment is ready.</p> : null; })()}
           <label>Name<input required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Coastal drone survey" /></label>
           <label>URL slug<input required value={form.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} placeholder="coastal-survey" pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" /></label>
           <label>Description<textarea value={form.description} onChange={(e) => set('description', e.target.value)} rows={2} /></label>
@@ -81,6 +103,15 @@ export function Dashboard() {
           {error && <p className="error">{error}</p>}
           <button disabled={busy}>{busy ? 'Scheduling…' : 'Schedule event'}</button>
         </form>
+        {templates.some((t) => !t.builtIn) && (
+          <div className="card" data-testid="my-templates">
+            <h3>Your templates</h3>
+            <ul className="recent small">{templates.filter((t) => !t.builtIn).map((t) => (
+              <li key={t.id} className="report-row"><strong>{t.name}</strong><span className="muted">{t.contents.fields} fields · {t.contents.groups} groups · {t.contents.geofences} geofences · {t.contents.rules} rules</span>
+                <button className="ghost small-btn right" onClick={() => delTemplate(t.id)}>Delete</button></li>
+            ))}</ul>
+          </div>
+        )}
       </section>
     </div>
   );

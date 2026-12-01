@@ -259,3 +259,13 @@ test('device groups: create a group, set members, filter the map', async ({ page
     await destroyAll(owner);
   }
 });
+
+test('event templates: pick a starter template when creating an event', async ({ page, context }) => {
+  const cookie = await login('e2e-templates@example.test');
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  await page.goto('/app');
+  await page.getByTestId('template-select').selectOption({ label: 'Environmental monitoring' });
+  await expect(page.getByTestId('template-summary')).toContainText('pm25');
+  await expect(page.getByLabel('Map lat')).toHaveValue('45.8326'); // prefilled from the template
+});

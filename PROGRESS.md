@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S15–S17 "researcher features" (owner-selected 2026-12-01): device groups, event templates, installable app. S15 device groups complete.
-**Next task:** S16 event templates.
+**Current milestone:** S15–S17 "researcher features" (owner-selected 2026-12-01): device groups, event templates, installable app. S15 device groups, S16 event templates complete.
+**Next task:** S17 installable app (PWA).
 
 ## Log
 
@@ -112,3 +112,6 @@ None.
 ### 2026-12-01: S15 device groups (PR s15-device-groups)
 - Event migration 0008 (groups, membership, rule targets, change triggers); groups API; CSV `group` column; map chips and colours; playback chips; rule target selector; analytics group aggregates and table; report table; archive `device-groups.json`. ADR 0022.
 - Tests: 164/164 Vitest (5 new), 9/9 Playwright (new device groups flow).
+
+### 2026-12-01: S16 event templates (PR s16-event-templates)
+- Control migration 0007 (`event_templates`, event template columns). Shared blueprint schema with built-in starters from the demo scenarios; save as template; create from template; post-provisioning applier; demo reuses `applyBlueprint`. ADR 0023.

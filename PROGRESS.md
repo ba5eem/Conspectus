@@ -62,6 +62,11 @@
 - Analytics tab (tiles, device table, availability, field stats, trend, histogram, alerts, geofences, heatmap, outliers, methods and limitations) and JSON download. Shared dependency-free SVG charts (palette validated).
 - Tests: 104/104 Vitest (8 new), 3/3 Playwright. One unexplained local full-suite failure (all lifecycle tests) that didn't recur on two reruns; recorded in the handoff.
 
+### 2026-12-01: S7 PDF research reports (PR s7-pdf-reports)
+- Reports rendered by the event worker with pdfkit and svg-to-pdfkit (event migration 0005), stored in the event DB (latest 5), served owner-only inline or as a download. Reports tab. ADR 0014.
+- Visual review of rendered pages found two layout bugs, both fixed: footer-induced extra pages (21 down to 7) and stepped table headers. Chart axes now use the event's time zone.
+- Tests: 109/109 Vitest (5 new), 3/3 Playwright (generates a report and fetches the PDF).
+
 ## Disk
 
 `docker system df` on 2026-12-01 (end of M1): about 22 GB of images, mostly from other projects (untouched). Conspectus: app 331 MB, postgis 702 MB, e2e 2.8 GB (optional). Dangling Conspectus layers removed by label filter. No disk pressure.

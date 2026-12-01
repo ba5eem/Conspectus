@@ -100,6 +100,12 @@ Ask only when the work actually reaches the point of needing it:
 - Satellite or terrain tile provider keys: optional. Until then, show those layers as unavailable.
 - Anything requiring payment, publishing packages or images, or public deployment.
 
+### 0.11 Owner update (2026-12-01): hosting is Azure
+
+- Production will run on **Azure**, not DigitalOcean. This overrides every DigitalOcean reference in this document (§0.6 DNS delegation and DNS-01 provider, §0.7 Terraform scope, §0.10, and the hosting references in the original specification below).
+- Read them as: an Azure Linux VM running Docker; `conspectus.cyclebyte.dev` delegated from Squarespace to an Azure DNS zone; Traefik DNS-01 with the Azure DNS provider; Terraform (plan-only) targeting Azure resources. The capacity target (about 2 vCPU / 4 GB, 2 concurrent events) is unchanged until the owner says otherwise.
+- What to ask for at production deployment: the Azure DNS zone delegation and credentials for DNS-01 (a service principal scoped to the zone, or a managed identity), plus SMTP credentials.
+
 ---
 
 ## Original Specification — CONSPECTUS Autonomous Product Development

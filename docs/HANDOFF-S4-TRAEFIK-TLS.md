@@ -26,7 +26,7 @@ Date: 2026-12-01 · Scope: the S4 acceptance criteria in ROADMAP.md · Verified 
 
 ## Production (prepared, not validated)
 
-`infrastructure/traefik/production/` has the Let's Encrypt DNS-01 (DigitalOcean) wildcard configuration, the HTTP→HTTPS redirect, HSTS and SNI-restricted MQTTS. DEPLOYMENT.md lists what the owner must provide when deployment starts: the NS delegation of `conspectus.cyclebyte.dev`, a DNS-scoped DigitalOcean token, and an ACME email.
+`infrastructure/traefik/production/` has the Let's Encrypt DNS-01 (Azure DNS since the owner's 2026-12-01 hosting decision) wildcard configuration, the HTTP→HTTPS redirect, HSTS and SNI-restricted MQTTS. DEPLOYMENT.md lists what the owner must provide when deployment starts: the delegation of `conspectus.cyclebyte.dev` to an Azure DNS zone, a zone-scoped managed identity or service principal, and an ACME email.
 
 ## Tests
 

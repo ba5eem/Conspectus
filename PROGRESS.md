@@ -47,7 +47,7 @@
 - Owner chose Traefik routing and TLS. Traefik v3.6.25 (file provider, no socket, non-root, read-only) in front of the API: HTTP :8080, HTTPS :8443, MQTTS :8883 (TCP router to the broker). ADR 0011.
 - Event subdomains via Fastify `rewriteUrl` (`hosts.ts`): ingestion and a dashboard redirect only. `/app/e/<slug>` owner lookup. Event URLs derived from `PUBLIC_BASE_URL`.
 - `scripts/dev-certs.sh` now makes a local CA and a wildcard server cert. Traefik timeouts raised for long-lived WS/MQTT (verified > 65 s idle). Proxy-only X-Forwarded-For trust.
-- Production example config (DNS-01 DigitalOcean, HSTS) in `infrastructure/traefik/production/`, documented, not validated.
+- Production example config (DNS-01, HSTS; switched from DigitalOcean to Azure DNS after the owner's hosting decision) in `infrastructure/traefik/production/`, documented, not validated.
 - Tests: 85/85 Vitest (11 new), 3/3 Playwright.
 
 ## Disk

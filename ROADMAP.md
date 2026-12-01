@@ -64,7 +64,7 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 4. TLS for HTTPS, WSS and MQTTS with a local dev CA; TLS 1.2 minimum; security headers
 5. Host-only session cookie; only the proxy may set `X-Forwarded-For`
 6. Long-lived WebSocket and MQTT connections survive the proxy (no 60 s cut)
-7. Production example config for Let's Encrypt DNS-01 (DigitalOcean) and HSTS, documented in DEPLOYMENT.md
+7. Production example config for Let's Encrypt DNS-01 (Azure DNS since 2026-12-01; originally DigitalOcean) and HSTS, documented in DEPLOYMENT.md
 8. Automated tests through the proxy, including TLS and isolation of control-plane routes
 
 ## Stretch (owner picks the order)

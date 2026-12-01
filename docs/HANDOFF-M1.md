@@ -94,7 +94,7 @@ See [ARCHITECTURE.md](../ARCHITECTURE.md) and the ADRs.
 
 ## 6. External credentials and dependencies needed later
 
-Only at production deployment (stretch): DigitalOcean DNS delegation of `conspectus.cyclebyte.dev` and an API token (DNS-01 wildcard certificate), plus production SMTP credentials. Nothing else is required. OpenFreeMap tiles need no key.
+Only at production deployment (stretch): delegation of `conspectus.cyclebyte.dev` to an Azure DNS zone and a zone-scoped identity for DNS-01 (hosting moved to Azure, SPEC §0.11), plus production SMTP credentials. Nothing else is required. OpenFreeMap tiles need no key.
 
 ## 7. Recommended production quotas (initial)
 

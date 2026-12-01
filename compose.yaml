@@ -95,13 +95,11 @@ services:
     <<: *app
     command: ["node", "apps/api/src/main.ts"]
     restart: unless-stopped
-    ports: ["127.0.0.1:8080:3000", "127.0.0.1:1883:1883", "127.0.0.1:8883:8883"]
+    # HTTP(S) and MQTT-over-TLS go through traefik. Plain MQTT stays published for local devices.
+    ports: ["127.0.0.1:1883:1883"]
     environment:
       <<: *app-env
-      MQTT_TLS_CERT_FILE: /run/certs/mqtt.crt
-      MQTT_TLS_KEY_FILE: /run/certs/mqtt.key
-    # Dev TLS certificate from scripts/dev-certs.sh (git-ignored). TLS listener is off if absent.
-    volumes: ["./infrastructure/dev-certs:/run/certs:ro"]
+      TRUSTED_PROXY_HOSTS: traefik
     labels:
       io.conspectus.managed: "true"
       io.conspectus.role: api
@@ -115,6 +113,34 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       mailpit: { condition: service_started }
+
+  traefik:
+    # Reverse proxy and TLS (ADR 0011). File provider only: no Docker socket.
+    image: traefik:v3.6.25
+    restart: unless-stopped
+    logging: *logging
+    user: "65534:65534"
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:8443:8443", "127.0.0.1:8883:8883"]
+    volumes:
+      - ./infrastructure/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./infrastructure/traefik/dynamic:/etc/traefik/dynamic:ro
+      # Dev certificate from scripts/dev-certs.sh (git-ignored).
+      - ./infrastructure/dev-certs:/certs:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--configFile=/etc/traefik/traefik.yml"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      api: { condition: service_healthy }
 
   orchestrator:
     <<: *app
@@ -147,13 +173,17 @@ services:
       API_URL: http://api:3000
       MAILPIT_URL: http://mailpit:8025
       MQTT_URL: mqtt://api:1883
-      MQTTS_URL: mqtts://api:8883
-      MQTT_CA_FILE: /run/certs/mqtt.crt
+      MQTTS_URL: mqtts://traefik:8883
+      MQTT_CA_FILE: /run/certs/ca.crt
+      PROXY_HTTP_URL: http://traefik:8080
+      PROXY_HTTPS_URL: https://traefik:8443
+      TLS_CA_FILE: /run/certs/ca.crt
     # Socket is used only to verify that event resources are created and removed.
     volumes: ["/var/run/docker.sock:/var/run/docker.sock", "./infrastructure/dev-certs:/run/certs:ro"]
     depends_on:
       api: { condition: service_healthy }
       orchestrator: { condition: service_healthy }
+      traefik: { condition: service_healthy }
 
   e2e:
     # Browser tests (Playwright + Chromium, ~2 GB image). On demand only:

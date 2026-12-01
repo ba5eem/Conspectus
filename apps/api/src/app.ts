@@ -17,6 +17,7 @@ import { registerIngest } from './routes/ingest.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
 import { registerLive } from './live.ts';
+import { EVENT_HOME_PATH, NOT_FOUND_PATH, ProxyTrust, makeRewriteUrl } from './hosts.ts';
 
 const UNAVAILABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'CONNECT_TIMEOUT', 'ECONNRESET', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '57P01']);
 
@@ -30,10 +31,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     eventDbs: new EventDbs(cfg.masterKey),
   };
 
+  const proxies = new ProxyTrust((process.env.TRUSTED_PROXY_HOSTS ?? '').split(',').map((s) => s.trim()));
+  await proxies.refresh();
+  proxies.start();
   const app = Fastify({
     logger: { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] },
     bodyLimit: 1_048_576,
-    trustProxy: false,
+    // Only the reverse proxy may set X-Forwarded-For (ADR 0011).
+    trustProxy: (address: string) => proxies.trusts(address),
+    // <slug>.<base domain> → event-host routes (ADR 0011).
+    rewriteUrl: makeRewriteUrl(cfg.publicBaseUrl),
   });
   await app.register(fastifyCookie);
   await app.register(fastifyWebsocket, { options: { maxPayload: MAX_WS_FRAME, perMessageDeflate: false } });
@@ -65,6 +72,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
   });
 
+  // Event hosts: "/" opens the event's dashboard on the app host; unknown paths are 404.
+  app.get(`${EVENT_HOME_PATH}/:slug`, async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    return reply.redirect(`${cfg.publicBaseUrl}/app/e/${encodeURIComponent(slug)}`, 302);
+  });
+  app.all(NOT_FOUND_PATH, async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
+
   registerAuth(app, ctx);
   registerEvents(app, ctx);
   registerResearch(app, ctx);
@@ -88,6 +102,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   }
 
   app.addHook('onClose', async () => {
+    proxies.stop();
     if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();
     await ctx.sql.end({ timeout: 2 });

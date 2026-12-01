@@ -372,6 +372,8 @@ function DataTab({ ev }: { ev: any }) {
         <p className="muted small">Exports are generated on demand and never stored on the server.</p>
         <p><a className="button" href={`/api/events/${ev.id}/export.jsonl`}>Raw JSONL (original payloads + envelope)</a></p>
         <p><a className="button ghost" href={`/api/events/${ev.id}/export.csv`}>CSV (schema columns + extra_json)</a></p>
+        <h3>Event address</h3>
+        <p className="small"><a href={ev.eventUrl}>{ev.eventUrl}</a> <span className="muted">(device endpoints below live on this host; it opens this dashboard for you)</span></p>
         <h3>Send telemetry</h3>
         <p className="muted small">HTTPS REST. A 200 response with <code>accepted</code> means the message is durably stored. Re-sending the same <code>message_id</code> is safe (reported as <code>duplicate</code>). Batch up to 500 with <code>{'{"messages": [...]}'}</code>.</p>
         <pre className="mono small">{curl}</pre>

@@ -1,0 +1,41 @@
+# Traefik static configuration, development (ADR 0011).
+# File provider only: Traefik never gets the Docker socket. Every host goes to the API, which
+# resolves <slug>.<base domain> itself, so new events need no new routes, DNS records or certs.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ":8080"
+    transport:
+      # Long-lived WebSockets (device ingestion, live dashboard) must not be cut after 60 s
+      # (Traefik v3 default). Header/body size limits stay enforced by the API.
+      respondingTimeouts: { readTimeout: 0, idleTimeout: 180s }
+  websecure:
+    address: ":8443"
+    http:
+      tls: {}
+    transport:
+      respondingTimeouts: { readTimeout: 0, idleTimeout: 180s }
+  mqtts:
+    address: ":8883"
+    transport:
+      respondingTimeouts: { readTimeout: 0 }
+  ping:
+    address: ":8082"
+
+ping:
+  entryPoint: ping
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: false
+
+api:
+  dashboard: false
+
+log:
+  level: INFO
+# No access log: request lines would add event slugs and client IPs to shared logs (SECURITY.md).

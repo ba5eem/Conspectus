@@ -18,6 +18,7 @@ import { registerHistory } from './routes/history.ts';
 import { registerAnalytics } from './routes/analytics.ts';
 import { registerReports } from './routes/reports.ts';
 import { registerArchives } from './routes/archives.ts';
+import { registerLorawan } from './routes/lorawan.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
 import { registerLive } from './live.ts';
@@ -90,6 +91,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAnalytics(app, ctx);
   registerReports(app, ctx);
   registerArchives(app, ctx);
+  registerLorawan(app, ctx);
   registerIngest(app, ctx);
   registerWsIngest(app, ctx);
   registerLive(app, ctx);

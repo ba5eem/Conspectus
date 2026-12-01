@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { randomToken, sha256 } from '#shared/crypto.ts';
 import { parseCsv } from '#shared/csv.ts';
 import { csvHeader, csvLine, jsonlLine } from '#shared/exportrows.ts';
+import { normalizeDevEui } from '#shared/lorawan.ts';
 import { telemetrySchemaDef, ENVELOPE_KEYS, type TelemetrySchema } from '#shared/telemetry.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { requireUser } from './auth.ts';
@@ -14,6 +15,13 @@ const deviceSchema = z.object({
   deviceId: z.string().regex(DEVICE_KEY_RE, 'device id: letters, digits, . _ : -; max 64 chars'),
   name: z.string().max(120).default(''),
   description: z.string().max(500).default(''),
+  /** LoRaWAN DevEUI (16 hex digits) for network-server integrations (ADR 0016). */
+  devEui: z.string().trim().optional().transform((v, c) => {
+    if (!v) return undefined;
+    const n = normalizeDevEui(v);
+    if (!n) { c.addIssue({ code: 'custom', message: 'devEui must be 16 hexadecimal digits' }); return z.NEVER; }
+    return n;
+  }),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
 });
@@ -86,20 +94,20 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     if ((d.latitude === undefined) !== (d.longitude === undefined)) throw new HttpError(400, 'invalid_location', 'give both latitude and longitude');
     const token = newDeviceToken();
     const [row] = await db`
-      INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon)
-      VALUES (${d.deviceId}, ${d.name}, ${d.description}, ${sha256(token)}, ${token.slice(0, 10)}, ${d.latitude ?? null}, ${d.longitude ?? null})
-      ON CONFLICT (device_key) DO NOTHING RETURNING device_key`;
-    if (!row) throw new HttpError(409, 'device_exists', `device "${d.deviceId}" already exists`);
+      INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon, dev_eui)
+      VALUES (${d.deviceId}, ${d.name}, ${d.description}, ${sha256(token)}, ${token.slice(0, 10)}, ${d.latitude ?? null}, ${d.longitude ?? null}, ${d.devEui ?? null})
+      ON CONFLICT DO NOTHING RETURNING device_key`;
+    if (!row) throw new HttpError(409, 'device_exists', `device "${d.deviceId}"${d.devEui ? ` or DevEUI ${d.devEui}` : ''} already exists`);
     return { deviceId: d.deviceId, token };
   }
 
   app.get('/api/events/:id/devices', async (req) => {
     const { db } = await scope(req);
-    const rows = await db`SELECT device_key, name, description, token_prefix, manual_lat, manual_lon, revoked_at, created_at FROM devices ORDER BY device_key`;
+    const rows = await db`SELECT device_key, name, description, token_prefix, manual_lat, manual_lon, revoked_at, created_at, dev_eui FROM devices ORDER BY device_key`;
     return {
       devices: rows.map((r: any) => ({
         deviceId: r.device_key, name: r.name, description: r.description, tokenPrefix: r.token_prefix,
-        location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at,
+        location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at, devEui: r.dev_eui,
       })),
     };
   });
@@ -111,7 +119,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     return { device: created, note: 'Store this token now; it is shown only once.' };
   });
 
-  /** CSV columns: device_id,name,description,latitude,longitude (header required). */
+  /** CSV columns: device_id,name,description,latitude,longitude,dev_eui (header required; dev_eui optional). */
   app.post('/api/events/:id/devices/csv', async (req, reply) => {
     const { db } = await scope(req);
     const text = typeof req.body === 'string' ? req.body : parseBody(z.object({ csv: z.string() }), req.body).csv;
@@ -129,7 +137,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
       const num = (n: string) => (cell(n) === '' ? undefined : Number(cell(n)));
       const parsed = deviceSchema.safeParse({
         deviceId: cell('device_id'), name: cell('name'), description: cell('description'),
-        latitude: num('latitude'), longitude: num('longitude'),
+        latitude: num('latitude'), longitude: num('longitude'), devEui: cell('dev_eui') || undefined,
       });
       if (!parsed.success) { errors.push({ line: i + 1, error: parsed.error.issues.map((x) => x.message).join('; ') }); continue; }
       try {

@@ -34,7 +34,8 @@ Usage: docker compose --profile sim run --rm simulator --event <slug> --device <
   --interval MS        wall-clock delay between steps (default 1000)
   --step-seconds S     measurement spacing between steps (default 1)
   --live               timestamp messages with the current time (default: back-filled history)
-  --protocol P         http (default), mqtt or ws
+  --protocol P         http (default), mqtt, ws, ttn or chirpstack
+                       (ttn/chirpstack: --device <DevEUI>:<integration token>; sends network-server webhooks)
   --ws URL             WebSocket base URL (default: --api with http→ws)
   --mqtt URL           MQTT broker URL (default mqtt://api:1883; use mqtts://... for TLS)`);
   process.exit(values.help ? 0 : 1);
@@ -54,7 +55,7 @@ const stats = await runSimulation({
   apiUrl: values.api!, slug: values.event, devices, center: { lat: Number(values.lat), lon: Number(values.lon) },
   steps, intervalMs: Number(values.interval), stepSeconds: Number(values['step-seconds']),
   startTime: values.live ? new Date() : undefined, log: console.log,
-  protocol: values.protocol === 'mqtt' || values.protocol === 'ws' ? values.protocol : 'http', mqttUrl: values.mqtt, wsUrl: values.ws,
+  protocol: (['mqtt', 'ws', 'ttn', 'chirpstack'] as const).find((p) => p === values.protocol) ?? 'http', mqttUrl: values.mqtt, wsUrl: values.ws,
 });
 console.log(JSON.stringify(stats, null, 2));
 process.exit(stats.errors.length ? 2 : 0);

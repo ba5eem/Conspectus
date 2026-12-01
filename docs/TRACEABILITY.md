@@ -130,3 +130,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 5 | Owner-only, 24 h expiry, retention, quota, deletion | `routes/archives.ts`, housekeeping | archive.test "expires…, can be deleted, owner-only" | ✅ |
 | 6 | Individual GeoJSON export | `routes/research.ts` `export.geojson` | archive.test "individual GeoJSON export" | ✅ |
 | 7 | Automated tests | `archive.test.ts`, e2e | 6 + 1 | ✅ |
+
+## S9: LoRaWAN adapters
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | TTN and ChirpStack adapters | `packages/shared/src/lorawan.ts`, `routes/lorawan.ts` | `unit/lorawan.test.ts`; lorawan.test TTN/ChirpStack | ✅ (formats and simulator; not a live network server) |
+| 2 | Integration tokens, event-host URL | `integrations` table (migration 0007), `hosts.ts` | lorawan.test "authentication…", "event host…"; `unit/hosts.test.ts` | ✅ |
+| 3 | DevEUI matching; unknown or revoked | `devices.dev_eui`, `deviceByDevEui` | lorawan.test registration, "unknown DevEUI…" | ✅ |
+| 4 | Network or Cayenne LPP decoding | `decodeCayenneLpp` | unit LPP reference vectors; lorawan.test "built-in Cayenne LPP decoder" | ✅ |
+| 5 | Shared pipeline, idempotent retries, radio metadata | `ingest-core` | lorawan.test duplicate on retry, metadata fields | ✅ |
+| 6 | Status counters, guide, simulator | Data tab panel, `docs/integrations/lorawan.md`, simulator `--protocol ttn|chirpstack` | lorawan.test simulator; e2e creates an integration | ✅ |
+| 7 | Automated tests | `lorawan.test.ts` (unit and integration) | 5 + 8 | ✅ |

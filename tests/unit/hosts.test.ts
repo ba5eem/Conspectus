@@ -23,6 +23,8 @@ describe('host routing (ADR 0011)', () => {
     expect(rewriteForHost('/api/v1/telemetry', ev)).toBe('/api/v1/ingest/coastal/telemetry');
     expect(rewriteForHost('/api/v1/telemetry?x=1', ev)).toBe('/api/v1/ingest/coastal/telemetry?x=1');
     expect(rewriteForHost('/api/v1/ws', ev)).toBe('/api/v1/ingest/coastal/ws');
+    expect(rewriteForHost('/api/v1/lorawan/chirpstack?event=up', ev)).toBe('/api/v1/ingest/coastal/lorawan/chirpstack?event=up');
+    expect(rewriteForHost('/api/v1/lorawan/other', ev)).toBe(NOT_FOUND_PATH);
     for (const p of ['/api/auth/me', '/api/events', '/app', '/api/v1/ingest/other/telemetry', '/index.html', '/api/v1/telemetry/', '//api/v1/telemetry']) {
       expect(rewriteForHost(p, ev)).toBe(NOT_FOUND_PATH);
     }

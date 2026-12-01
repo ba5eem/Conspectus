@@ -232,8 +232,8 @@ function SchemaTab({ ev }: { ev: any }) {
 function DevicesTab({ ev }: { ev: any }) {
   const [devices, setDevices] = useState<any[]>([]);
   const [issued, setIssued] = useState<{ deviceId: string; token: string }[]>([]);
-  const [form, setForm] = useState({ deviceId: '', name: '', lat: '', lon: '' });
-  const [csv, setCsv] = useState('device_id,name,description,latitude,longitude\n');
+  const [form, setForm] = useState({ deviceId: '', name: '', lat: '', lon: '', devEui: '' });
+  const [csv, setCsv] = useState('device_id,name,description,latitude,longitude,dev_eui\n');
   const [msg, setMsg] = useState('');
   const load = () => api.get(`/api/events/${ev.id}/devices`).then((r) => setDevices(r.devices));
   useEffect(() => { load(); }, [ev.id]);
@@ -244,8 +244,9 @@ function DevicesTab({ ev }: { ev: any }) {
       const r = await api.post(`/api/events/${ev.id}/devices`, {
         deviceId: form.deviceId, name: form.name,
         ...(form.lat && form.lon ? { latitude: Number(form.lat), longitude: Number(form.lon) } : {}),
+        ...(form.devEui ? { devEui: form.devEui } : {}),
       });
-      setIssued([r.device]); setForm({ deviceId: '', name: '', lat: '', lon: '' }); setMsg(''); load();
+      setIssued([r.device]); setForm({ deviceId: '', name: '', lat: '', lon: '', devEui: '' }); setMsg(''); load();
     } catch (err) { setMsg(errorText(err)); }
   }
   async function upload() {
@@ -278,7 +279,7 @@ function DevicesTab({ ev }: { ev: any }) {
           <thead><tr><th>Device</th><th>Token</th><th>Location</th><th>Status</th><th /></tr></thead>
           <tbody>{devices.map((d) => (
             <tr key={d.deviceId}>
-              <td><strong>{d.deviceId}</strong><div className="muted small">{d.name}</div></td>
+              <td><strong>{d.deviceId}</strong><div className="muted small">{d.name}{d.devEui && <> · DevEUI <code>{d.devEui}</code></>}</div></td>
               <td><code>{d.tokenPrefix}…</code></td>
               <td className="small">{d.location ? `${d.location.lat}, ${d.location.lon}` : '—'}</td>
               <td>{d.revokedAt ? <span className="badge state-failed">revoked</span> : <span className="badge state-active">active</span>}</td>
@@ -300,6 +301,7 @@ function DevicesTab({ ev }: { ev: any }) {
           <div className="row">
             <label>Fixed lat (optional)<input value={form.lat} onChange={(e) => setForm({ ...form, lat: e.target.value })} /></label>
             <label>Fixed lon<input value={form.lon} onChange={(e) => setForm({ ...form, lon: e.target.value })} /></label>
+            <label>LoRaWAN DevEUI<input placeholder="optional, 16 hex" value={form.devEui} onChange={(e) => setForm({ ...form, devEui: e.target.value })} /></label>
           </div>
           <button>Register</button>
         </form>
@@ -380,6 +382,7 @@ function DataTab({ ev }: { ev: any }) {
         <p><a className="button ghost" href={`/api/events/${ev.id}/export.csv`}>CSV (schema columns + extra_json)</a></p>
         <p><a className="button ghost" href={`/api/events/${ev.id}/export.geojson`}>GeoJSON (measured positions)</a></p>
         <ArchivePanel ev={ev} />
+        <LorawanPanel ev={ev} />
         <h3>Event address</h3>
         <p className="small"><a href={ev.eventUrl}>{ev.eventUrl}</a> <span className="muted">(device endpoints below live on this host; it opens this dashboard for you)</span></p>
         <h3>Send telemetry</h3>
@@ -474,6 +477,62 @@ function ArchivePanel({ ev }: { ev: any }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** LoRaWAN network-server integrations (ADR 0016): webhook URL + token, status, setup steps. */
+function LorawanPanel({ ev }: { ev: any }) {
+  const [list, setList] = useState<any[]>([]);
+  const [form, setForm] = useState({ kind: 'ttn', name: '', decoder: 'network' });
+  const [issued, setIssued] = useState<{ name: string; token: string } | null>(null);
+  const [msg, setMsg] = useState('');
+  const load = () => api.get(`/api/events/${ev.id}/integrations`).then((r) => setList(r.integrations), (e) => setMsg(errorText(e)));
+  useEffect(() => { load(); }, [ev.id]);
+  const create = async () => {
+    try {
+      const r = await api.post(`/api/events/${ev.id}/integrations`, { ...form, name: form.name || (form.kind === 'ttn' ? 'The Things Stack' : 'ChirpStack') });
+      setIssued({ name: r.integration.name, token: r.token }); setMsg(''); load();
+    } catch (e) { setMsg(errorText(e)); }
+  };
+  const act = async (id: string, what: 'revoke' | 'rotate') => {
+    try { const r = await api.post(`/api/events/${ev.id}/integrations/${id}/${what}`); if (r.token) setIssued({ name: r.integration.name, token: r.token }); load(); } catch (e) { setMsg(errorText(e)); }
+  };
+  return (
+    <div className="archive" data-testid="lorawan">
+      <h3>LoRaWAN network servers</h3>
+      <p className="muted small">Conspectus receives uplinks from your network server's HTTP integration (it is not a network server itself). Register each device's <strong>DevEUI</strong> on the Devices tab; uplinks are matched to devices by DevEUI. Decoding happens in your network server's payload formatter, or with the built-in Cayenne LPP decoder.</p>
+      <div className="row wrap">
+        <label>Network server<select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option value="ttn">The Things Stack (v3)</option><option value="chirpstack">ChirpStack (v4)</option></select></label>
+        <label>Decoder<select value={form.decoder} onChange={(e) => setForm({ ...form, decoder: e.target.value })}><option value="network">Network server decoded payload</option><option value="cayenne-lpp">Cayenne LPP (built in)</option><option value="none">None (raw payload only)</option></select></label>
+        <label>Name<input value={form.name} placeholder="optional" onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <button className="small-btn" data-testid="create-integration" onClick={create}>Add integration</button>
+      </div>
+      {issued && <p className="small notice-inline">Token for <strong>{issued.name}</strong> (shown once): <code className="token" data-testid="integration-token">{issued.token}</code></p>}
+      {msg && <p className="error small">{msg}</p>}
+      {list.map((i) => (
+        <div key={i.id} className="card integration small">
+          <div className="report-row"><strong>{i.name}</strong> <span className="badge">{i.kind === 'ttn' ? 'The Things Stack' : 'ChirpStack'}</span> <span className="badge">{i.decoder}</span>
+            {i.revokedAt ? <span className="badge state-failed">revoked</span> : <span className="badge state-active">active</span>}
+            <span className="right"><button className="ghost small-btn" onClick={() => act(i.id, 'rotate')}>Rotate token</button> {!i.revokedAt && <button className="ghost small-btn" onClick={() => act(i.id, 'revoke')}>Revoke</button>}</span></div>
+          <table className="kv"><tbody>
+            <tr><th>Webhook URL</th><td><code>{i.webhookUrl}{i.kind === 'chirpstack' ? '' : ''}</code></td></tr>
+            <tr><th>Header</th><td><code>Authorization: Bearer {i.tokenPrefix}…</code></td></tr>
+            <tr><th>Status</th><td>{i.lastSeenAt ? <>last uplink {new Date(i.lastSeenAt).toLocaleString()} · {i.accepted} accepted · {i.rejected} rejected · {i.ignored} ignored</> : 'no uplinks yet'}{i.lastError && <div className="error">Last problem: {i.lastError}</div>}</td></tr>
+          </tbody></table>
+          <details><summary>Setup steps</summary>{i.kind === 'ttn' ? (
+            <ol><li>In The Things Stack Console, open your application → Integrations → Webhooks → Add webhook → Custom webhook.</li>
+              <li>Webhook format <code>JSON</code>; Base URL <code>{i.webhookUrl}</code>; leave paths empty except <em>Uplink message</em> (enable it, path empty).</li>
+              <li>Additional headers: <code>Authorization</code> = <code>Bearer &lt;token&gt;</code>.</li>
+              <li>{i.decoder === 'network' ? 'Set an uplink payload formatter (e.g. CayenneLPP or your JavaScript decoder) in the application or device.' : i.decoder === 'cayenne-lpp' ? 'Devices must send Cayenne LPP payloads; Conspectus decodes them.' : 'Only the raw payload (base64) and radio metadata are stored.'}</li></ol>
+          ) : (
+            <ol><li>In ChirpStack, open the application → Integrations → HTTP → Add.</li>
+              <li>Payload encoding <code>JSON</code>; Event endpoint URL <code>{i.webhookUrl}</code> (ChirpStack appends <code>?event=up</code>; other events are ignored).</li>
+              <li>Headers: <code>Authorization</code> = <code>Bearer &lt;token&gt;</code>.</li>
+              <li>{i.decoder === 'network' ? 'Configure a codec on the device profile so uplinks carry a decoded object.' : i.decoder === 'cayenne-lpp' ? 'Devices must send Cayenne LPP payloads; Conspectus decodes them.' : 'Only the raw payload (base64) and radio metadata are stored.'}</li></ol>
+          )}<p className="muted">Each uplink also stores radio metadata (lora_rssi, lora_snr, lora_gateways, lora_f_cnt, lora_f_port, lora_sf). If your schema rejects unknown fields, add these or switch to "keep extra fields".</p></details>
+        </div>
+      ))}
     </div>
   );
 }

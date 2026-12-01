@@ -106,3 +106,9 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   const count = (s: MessageStatus) => results.filter((r) => r.status === s).length;
   return { accepted: count('accepted'), duplicates: count('duplicate'), rejected: count('rejected'), results };
 }
+
+/** Device matched to a LoRaWAN uplink by DevEUI (ADR 0016); revoked devices don't match. */
+export async function deviceByDevEui(db: Sql, devEui: string): Promise<(DeviceIdentity & { revoked: boolean }) | null> {
+  const [d] = await db`SELECT id, device_key, token_hash, revoked_at IS NOT NULL AS revoked FROM devices WHERE dev_eui = ${devEui}`;
+  return (d as any) ?? null;
+}

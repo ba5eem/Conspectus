@@ -78,6 +78,16 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 7. Bounded queries (read-only, timeout, sampling with disclosure, point cap)
 8. Automated tests (API, position rules, browser flow)
 
+## S6: Research analytics (owner-selected, 2026-12-01)
+
+1. On-request runs computed by the event's own worker (bounded container), after telemetry backlog, one at a time
+2. Reporting: intervals, gaps, availability, delays, late arrivals; loss estimated only for regular reporters
+3. Numeric fields: statistics per device and overall, distributions, trends; configurable outlier detection (z-score/IQR)
+4. Battery, distance and speed (derived vs measured labelled), geofence time and violations, alert frequency, spatial coverage and heatmap
+5. Methods and limitations in every result; no fabricated metrics; no AI
+6. Analytics tab with charts, JSON download
+7. Automated tests with hand-derived expectations
+
 ## Stretch (owner picks the order)
 
-LoRaWAN adapters; analytics (S6, in progress); PDF reports (S7, planned); Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+LoRaWAN adapters; PDF reports (S7, in progress); Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

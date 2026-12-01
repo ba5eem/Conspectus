@@ -71,7 +71,7 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 ### M1 test inventory
 
-`docker compose run --rm test`: **96 tests in 16 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
+`docker compose run --rm test`: **104 tests in 18 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|
@@ -91,7 +91,9 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 | `integration/routing.test.ts` | Through Traefik: app host and security headers, event URLs, event-host ingestion and redirect, control-plane routes 404 on event hosts, reserved/nested subdomains, owner-only slug lookup, host-only cookie, HTTPS wildcard cert and TLS 1.1 refused, WSS and MQTTS idle > 60 s |
 | `unit/playback.test.ts` | Gap threshold, binary search, measured/interpolated/last-known/stale rules, trails |
 | `integration/history.test.ts` | Playback API: summary and intervals, test-data toggle, track order with late arrivals, sampling, time windows, state at t (payload, next, no-position messages), alerts by time, annotations CRUD and validation, owner-only, input validation, migration backfill |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), device detail panel with warning highlight |
+| `unit/charts.test.ts` | SVG chart builders: ticks, number formatting, escaping, tooltips, empty states |
+| `integration/analytics.test.ts` | Analytics with hand-derived expectations: intervals, gaps, availability formula, loss (regular vs irregular), distance, derived speed, battery rate, field stats/histogram/trend, z-score and IQR outliers, geofence time with gap cap, alert breakdowns, spatial grid, preflight exclusion, single active run, JSON download, owner-only, validation |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback complete; next S6 analytics, then S7 PDF reports.
-**Next task:** S6 analytics (see ROADMAP §S6 once written).
+**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback and S6 analytics complete; next S7 PDF reports.
+**Next task:** S7 PDF reports.
 
 ## Log
 
@@ -56,6 +56,11 @@
 ### 2026-12-01: S5 historical playback (PR s5-historical-playback)
 - Owner chose playback, analytics and PDF reports (S5–S7). S5: per-message positions (event migration 0003 plus backfill), owner-only bounded history API, Playback tab with scrubber, speeds, range, device filter, labelled positions, trails, comparison table, alerts and annotations. ADR 0012.
 - Tests: 96/96 Vitest (11 new), 3/3 Playwright (map test extended through playback).
+
+### 2026-12-01: S6 research analytics (PR s6-analytics)
+- On-request analytics runs computed by the event worker after the telemetry backlog (event migration 0004), in one read-only snapshot with 30 s statement timeouts. Results carry methods and limitations. ADR 0013.
+- Analytics tab (tiles, device table, availability, field stats, trend, histogram, alerts, geofences, heatmap, outliers, methods and limitations) and JSON download. Shared dependency-free SVG charts (palette validated).
+- Tests: 104/104 Vitest (8 new), 3/3 Playwright. One unexplained local full-suite failure (all lifecycle tests) that didn't recur on two reruns; recorded in the handoff.
 
 ## Disk
 

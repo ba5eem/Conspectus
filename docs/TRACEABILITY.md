@@ -94,3 +94,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 6 | Distinct from live | Playback tab, amber banner and markers | e2e banner assertion | ✅ |
 | 7 | Bounded, sampled queries | `bounded()` (read-only, 5 s timeout), stride sampling, 60k cap | history.test sampling; validation tests | ✅ |
 | 8 | Automated tests | `history.test.ts`, `playback.test.ts`, `e2e/ui.spec.ts` | 7 + 4 + 1 | ✅ |
+
+## S6: Research analytics
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Bounded background runs in the event worker | `event-worker/migrations/0004_analytics.sql`, `src/analytics.ts`, `main.ts`; `routes/analytics.ts` | analytics.test "one active run at a time" | ✅ |
+| 2 | Reporting, availability, delays, loss (regular only) | `computeAnalytics` reporting query | analytics.test "reporting, availability, loss…" | ✅ |
+| 3 | Field stats, distributions, trends, outliers | per-field queries | analytics.test "movement, battery, field statistics…", "IQR outlier method…" | ✅ |
+| 4 | Battery, distance, speed, geofence time, alerts, spatial | movement/battery/geofence/alert/spatial queries | analytics.test "geofence time inside…" | ✅ |
+| 5 | Methods, limitations, no fabrication, no AI | `methods`/`limitations` in result; nulls with reasons | analytics.test assertions on notes and nulls | ✅ |
+| 6 | Analytics tab, charts, JSON | `pages/Analytics.tsx`, `packages/shared/src/charts.ts` | e2e analytics steps; `unit/charts.test.ts` | ✅ |
+| 7 | Automated tests | `analytics.test.ts`, `charts.test.ts`, e2e | 5 + 3 + 1 | ✅ |

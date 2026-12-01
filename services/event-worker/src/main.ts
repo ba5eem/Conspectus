@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runMigrations } from '#shared/migrate.ts';
 import { processBatch } from './processor.ts';
+import { failInterruptedRuns, runPendingAnalytics } from './analytics.ts';
 
 const url = process.env.EVENT_DATABASE_URL;
 if (!url) throw new Error('EVENT_DATABASE_URL is required');
@@ -23,12 +24,14 @@ for (let attempt = 1; ; attempt++) {
     await sleep(1000);
   }
 }
+await failInterruptedRuns(sql);
 writeFileSync('/tmp/ready', String(Date.now()));
 
 while (!stopping) {
   try {
     const n = await processBatch(sql);
-    if (n === 0) await sleep(300);
+    // Analytics only run when there is no telemetry backlog (ADR 0013).
+    if (n === 0 && !(await runPendingAnalytics(sql))) await sleep(300);
   } catch (err) {
     console.error('processing error:', (err as Error).message);
     await sleep(1000);

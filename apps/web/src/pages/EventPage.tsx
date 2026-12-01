@@ -3,10 +3,11 @@ import { api, errorText, fmt, navigate, relative } from '../api';
 import { MapView } from '../MapView';
 import { useLiveState } from '../live';
 import { PlaybackTab } from './Playback';
+import { AnalyticsTab } from './Analytics';
 import { StateBadge } from './Dashboard';
 
 const LIVE = ['preflight', 'active', 'post_event'];
-const TABS = ['Map', 'Playback', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Settings'] as const;
+const TABS = ['Map', 'Playback', 'Analytics', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Settings'] as const;
 type Tab = (typeof TABS)[number];
 
 export function EventPage({ id }: { id: string }) {
@@ -42,6 +43,7 @@ export function EventPage({ id }: { id: string }) {
           <div className="tabs">{TABS.map((t) => <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
           {tab === 'Map' && <MapTab ev={ev} />}
           {tab === 'Playback' && <PlaybackTab ev={ev} />}
+          {tab === 'Analytics' && <AnalyticsTab ev={ev} />}
           {tab === 'Schema' && <SchemaTab ev={ev} />}
           {tab === 'Devices' && <DevicesTab ev={ev} />}
           {tab === 'Alerts & rules' && <AlertsTab ev={ev} />}

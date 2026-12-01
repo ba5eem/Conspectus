@@ -15,6 +15,7 @@ import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
 import { registerHistory } from './routes/history.ts';
+import { registerAnalytics } from './routes/analytics.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
 import { registerLive } from './live.ts';
@@ -84,6 +85,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerEvents(app, ctx);
   registerResearch(app, ctx);
   registerHistory(app, ctx);
+  registerAnalytics(app, ctx);
   registerIngest(app, ctx);
   registerWsIngest(app, ctx);
   registerLive(app, ctx);

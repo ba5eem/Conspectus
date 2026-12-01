@@ -115,3 +115,4 @@ None.
 
 ### 2026-12-01: S16 event templates (PR s16-event-templates)
 - Control migration 0007 (`event_templates`, event template columns). Shared blueprint schema with built-in starters from the demo scenarios; save as template; create from template; post-provisioning applier; demo reuses `applyBlueprint`. ADR 0023.
+- Tests: 168/168 Vitest (4 new), 10/10 Playwright (new template picker).

@@ -4,7 +4,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "imports": {
     "#shared/*": "./packages/shared/src/*"
   },
@@ -25,6 +27,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@playwright/test": "1.52.0",
     "@types/dockerode": "^3.3.34",
     "@types/node": "^24.0.0",
     "@types/nodemailer": "^6.4.17",

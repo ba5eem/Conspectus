@@ -19,3 +19,12 @@ LABEL org.opencontainers.image.title="conspectus-app" \
 USER node
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "apps/api/src/main.ts"]
+
+# Optional browser-test image (compose profile "e2e"). Version must match @playwright/test.
+FROM mcr.microsoft.com/playwright:v1.52.0-noble AS e2e
+WORKDIR /app
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false NODE_OPTIONS="--disable-warning=ExperimentalWarning"
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund && npm cache clean --force
+COPY . .
+CMD ["npx", "playwright", "test", "-c", "tests/e2e/playwright.config.ts"]

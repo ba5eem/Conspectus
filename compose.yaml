@@ -146,6 +146,23 @@ services:
       api: { condition: service_healthy }
       orchestrator: { condition: service_healthy }
 
+  e2e:
+    # Browser tests (Playwright + Chromium, ~2 GB image). On demand only:
+    #   docker compose --profile e2e run --rm e2e
+    image: conspectus/e2e:dev
+    build: { context: ., target: e2e }
+    profiles: [e2e]
+    environment:
+      <<: *app-env
+      API_URL: http://api:3000
+      MAILPIT_URL: http://mailpit:8025
+    ipc: host
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      api: { condition: service_healthy }
+      orchestrator: { condition: service_healthy }
+
   simulator:
     <<: *app
     profiles: [sim]

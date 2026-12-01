@@ -25,7 +25,9 @@ docker compose run --rm test npm run test:unit       # unit tests only (no stack
 docker compose run --rm test npm run typecheck       # TypeScript checks
 docker compose run --rm migrate            # apply control-plane migrations
 docker compose run --rm tools npm install <pkg>      # change dependencies (updates package-lock.json)
+docker compose --profile e2e run --rm e2e              # browser tests (Playwright; large image, on demand)
 docker compose --profile sim run --rm simulator --help   # device simulator
+docker compose run --rm test node scripts/demo-lifecycle.ts up|down <id>   # lifecycle demo
 docker compose down                        # stop (keeps volumes)
 scripts/cleanup.sh                         # remove ALL Conspectus containers, networks, volumes (labelled only)
 ```

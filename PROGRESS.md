@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** M1 (MVP). M0 complete.
-**Next task:** M1 web UI (landing, login, dashboard, map), then the lifecycle demo, measurements and handoff.
+**Current milestone:** M1 complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-M1.md`.
 
 ## Log
 
@@ -18,9 +18,17 @@
 - `docker compose run --rm test`: 46/46 passing (unit, auth, admission, lifecycle, isolation, auto-expiry).
 - Local measurements: provisioning about 5 s, teardown 0.6–3 s, event DB about 112 MiB, worker about 30 MiB.
 
+### 2026-12-01: M1 web UI, e2e, demo, handoff (PR m1/web)
+- Vite + React SPA: landing page, login, dashboard, event page (map, schema, devices, alerts and rules, data, settings), deletion receipt view.
+- Fixed a MapLibre container CSS bug found during the manual browser check (the map had zero height).
+- Playwright e2e (profile `e2e`): 3/3. Vitest: 48/48.
+- Lifecycle demo with Docker resource snapshots: `docs/demo/m1-lifecycle-demo.md`.
+- Verified that a recreated API container is re-attached to live event networks by reconcile.
+- Handoff: `docs/HANDOFF-M1.md`.
+
 ## Disk
 
-`docker system df` on 2026-12-01: 20 GB of images, mostly from other projects (untouched). Conspectus images: about 1 GB.
+`docker system df` on 2026-12-01 (end of M1): about 22 GB of images, mostly from other projects (untouched). Conspectus: app 331 MB, postgis 702 MB, e2e 2.8 GB (optional). Dangling Conspectus layers removed by label filter. No disk pressure.
 
 ## Blockers
 

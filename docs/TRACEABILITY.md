@@ -17,17 +17,18 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 
 | # | Requirement | Implementation | Test | Status |
 |---|---|---|---|---|
-| 1 | Passwordless email-code sign-in | `apps/api/src/routes/auth.ts` | `integration/auth.test.ts` | ⬜ |
-| 2 | Create/schedule events, admission control | `apps/api/src/routes/events.ts` | `integration/events.test.ts` | ⬜ |
-| 3 | Isolated event stack provisioning | `services/orchestrator` | `integration/lifecycle.test.ts` | ⬜ |
-| 4 | Custom schema + lat/lon mapping | `packages/shared/src/telemetry.ts`, schema routes | `unit/telemetry.test.ts`, lifecycle | ⬜ |
-| 5 | Devices: manual, CSV, credentials, revocation | device routes | lifecycle | ⬜ |
-| 6 | REST ingestion: durable, idempotent, dupes, out-of-order, batches | ingest route, event worker | lifecycle | ⬜ |
-| 7 | Live MapLibre map + detail panel | `apps/web` | web build + API state test | ⬜ |
-| 8 | Geofence enter/exit + threshold alert | event worker | lifecycle | ⬜ |
-| 9 | JSONL + CSV export | export routes | lifecycle | ⬜ |
-| 10 | Manual + automatic destruction, verified, receipt | orchestrator teardown | lifecycle (manual + auto expiry) | ⬜ |
-| 11 | Simulator through the real pipeline | `services/simulator` | lifecycle (uses simulator) | ⬜ |
-| 12 | Branded landing page | `apps/web` | `integration/health.test.ts` | ⬜ |
-| 13 | Automated tests incl. cross-event isolation + lifecycle | `tests/` | `integration/isolation.test.ts` | ⬜ |
-| 14 | Measured per-event memory, provision and teardown time | `scripts/measure.sh` | TESTING.md | ⬜ |
+| 1 | Passwordless email-code sign-in | `apps/api/src/routes/auth.ts` | `integration/auth.test.ts`, `e2e/ui.spec.ts` | ✅ |
+| 2 | Create/schedule events, admission control | `apps/api/src/routes/events.ts` | `integration/events.test.ts` | ✅ |
+| 3 | Isolated event stack provisioning | `services/orchestrator` | `integration/lifecycle.test.ts`, `unit/specs.test.ts` | ✅ |
+| 4 | Custom schema + lat/lon mapping | `packages/shared/src/telemetry.ts`, schema routes | `unit/telemetry.test.ts`, lifecycle | ✅ |
+| 5 | Devices: manual, CSV, credentials, revocation | device routes | lifecycle | ✅ |
+| 6 | REST ingestion: durable, idempotent, dupes, out-of-order, batches | ingest route, event worker | lifecycle (dupes, batches, out-of-order, auth, window) | ✅ |
+| 7 | Live MapLibre map + detail panel | `apps/web/src/MapView.tsx`, `pages/EventPage.tsx` | `e2e/ui.spec.ts` (Playwright), `integration/web.test.ts`, lifecycle `/state` | ✅ |
+| 8 | Geofence enter/exit + threshold alert | event worker | lifecycle | ✅ |
+| 9 | JSONL + CSV export | export routes | lifecycle | ✅ |
+| 10 | Manual + automatic destruction, verified, receipt | orchestrator teardown | lifecycle (manual + automatic expiry), `docs/demo/m1-lifecycle-demo.md` | ✅ |
+| 11 | Simulator through the real pipeline | `services/simulator` | lifecycle (simulator), demo | ✅ |
+| 12 | Branded landing page | `apps/web/src/pages/Landing.tsx` | `integration/web.test.ts`, `e2e/ui.spec.ts` | ✅ |
+| 13 | Automated tests incl. cross-event isolation + lifecycle | `tests/` | `integration/isolation.test.ts`, lifecycle | ✅ |
+| 14 | Measured per-event memory, provision and teardown time | lifecycle `MEASUREMENTS`, `scripts/demo-lifecycle.ts` | TESTING.md measurements | ✅ |
+

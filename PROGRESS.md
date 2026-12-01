@@ -86,6 +86,7 @@
 ### 2026-12-01: S11 public events and IP allowlists (PR s11-public-events)
 - Owner chose "public and admin"; scope check answered "do all four" (S11–S14).
 - Control migration 0003: visibility, public settings, dashboard and ingestion CIDRs. Public API and page with disclosure. Allowlists enforced in `loadEventFor`, `resolveLiveEvent` (REST, WebSocket, MQTT, LoRaWAN). MQTT PROXY-protocol listener behind Traefik. Settings UI. ADR 0018.
+- Tests: 141/141 Vitest (8 new) and 5/5 Playwright. Two earlier local runs failed only because I had two full suites running at once, competing for the two-event capacity.
 
 ## Disk
 

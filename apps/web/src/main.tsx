@@ -9,6 +9,8 @@ import { Dashboard } from './pages/Dashboard';
 import { EventPage } from './pages/EventPage';
 import { PublicEvent } from './pages/PublicEvent';
 import { AdminPage } from './pages/Admin';
+import { StatusPage } from './pages/Status';
+import { FeedbackButton } from './Feedback';
 
 export interface User { id: string; email: string; platformAdmin?: boolean }
 
@@ -29,6 +31,8 @@ function Shell({ user, children, onLogout }: { user: User; children: ReactNode; 
         <a href="/app" onClick={(e) => { e.preventDefault(); navigate('/app'); }} className="brand"><Logo size={26} /> Conspectus</a>
         <nav>
           {user.platformAdmin && <a href="/admin" onClick={(e) => { e.preventDefault(); navigate('/admin'); }} data-testid="admin-link">Admin</a>}
+          <FeedbackButton />
+          <a href="/status">Status</a>
           <span className="muted">{user.email}</span>
           <button className="ghost" onClick={async () => { await api.post('/api/auth/logout'); onLogout(); navigate('/'); }}>Sign out</button>
         </nav>
@@ -75,6 +79,7 @@ function App() {
   }, []);
 
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
+  if (path === '/status') return <StatusPage />;
   const pub = path.match(/^\/p\/([a-z0-9-]{3,40})$/);
   if (pub) return <PublicEvent slug={pub[1]} />;
   if (path === '/login') return <Login onLogin={(u) => { setUser(u); navigate(takeNext() ?? '/app'); }} />;

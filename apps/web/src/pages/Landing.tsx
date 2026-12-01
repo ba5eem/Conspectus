@@ -49,7 +49,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         ))}
       </section>
       <footer className="landing-foot muted">
-        Apache-2.0 open source · Self-hostable on a single small VM · Map data © OpenStreetMap contributors via OpenFreeMap
+        Apache-2.0 open source · Self-hostable on a single small VM · <a href="/status">System status</a> · Map data © OpenStreetMap contributors via OpenFreeMap
       </footer>
     </div>
   );

@@ -22,6 +22,8 @@ import { registerLorawan } from './routes/lorawan.ts';
 import { registerMembers } from './routes/members.ts';
 import { registerPublic } from './routes/public.ts';
 import { registerAdmin } from './routes/admin.ts';
+import { registerStatus, startStatusSampler } from './routes/status.ts';
+import { registerFeedback } from './routes/feedback.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
 import { setIngestObserver } from './ingest-core.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
@@ -97,7 +99,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Maintenance mode (ADR 0019): researcher dashboard/API paused with a message; sign-in, platform
   // admin, public status/pages and device ingestion keep working, so no telemetry is lost.
-  const EXEMPT = /^\/api\/(auth\/|admin\/|platform$|public\/|status|v1\/|__)/;
+  const EXEMPT = /^\/api\/(auth\/|admin\/|platform$|public\/|status|feedback$|v1\/|__)/;
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/') || EXEMPT.test(req.url)) return;
     const s = await getPlatformSettings(ctx);
@@ -120,6 +122,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerPublic(app, ctx);
   registerAdmin(app, ctx, { mqttClients: () => mqtt?.clientCount() ?? 0, wsConnections: () => wsIngest.connectionCount(), liveSubscribers: () => live.subscriberCount() });
   setIngestObserver((a, r) => countIngest(ctx, a, r));
+  registerStatus(app, ctx);
+  registerFeedback(app, ctx);
+  let stopSampler: (() => void) | null = null;
+  if (process.env.STATUS_SAMPLER !== 'false') app.addHook('onReady', async () => { stopSampler = startStatusSampler(ctx, app.log); });
 
   /** Public operator flags for banners (no internals). */
   app.get('/api/platform', async () => {
@@ -146,6 +152,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.addHook('onClose', async () => {
     proxies.stop();
+    stopSampler?.();
     if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();
     await ctx.sql.end({ timeout: 2 });

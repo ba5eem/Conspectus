@@ -175,3 +175,13 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 5 | Suspend accounts; retry provisioning or destruction; manage reservations | admin operations | admin.test suspend, retry, removal | ✅ |
 | 6 | Audit of administrative actions; no research data | `audit_log`, no telemetry routes | admin.test audit, payload check | ✅ |
 | 7 | Not a Docker management UI | fixed read-only stats only | admin.test (Conspectus containers only, token required) | ✅ |
+
+## S13: Status page and feedback
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Public status page without infrastructure details | `routes/status.ts` (sampler, `/api/status`), `pages/Status.tsx` | status-feedback.test "reports each service…"; e2e status | ✅ |
+| 2 | Operator notices and maintenance on the status page | `statusNotice` setting | status-feedback.test "shows operator notices…" | ✅ |
+| 3 | Report bugs, features and usability problems | `routes/feedback.ts`, `Feedback.tsx` | status-feedback.test feedback; e2e feedback dialog | ✅ |
+| 4 | Optional diagnostics with consent and preview; nothing private attached | strict diagnostics schema, path stripping, preview | status-feedback.test (strict allowlist, stripped paths) | ✅ |
+| 5 | Operator review: categorize, track resolution | admin Feedback tab, `PATCH /api/admin/feedback/:id`, audit | status-feedback.test "operators categorize…" | ✅ |

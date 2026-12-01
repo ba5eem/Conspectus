@@ -46,10 +46,13 @@ export function startStatusSampler(ctx: Ctx, log: { warn: (o: object, m: string)
       log.warn({ code: (e as any)?.code }, 'status sampling failed');
     }
   };
-  void run();
+  // First sample after a short settling delay: right after a (re)start the broker listener and the
+  // orchestrator may not be up yet, which would record false outages.
+  const first = setTimeout(() => { if (!stopped) void run(); }, Number(process.env.STATUS_FIRST_SAMPLE_MS ?? 20_000));
   const t = setInterval(() => { if (!stopped) void run(); }, SAMPLE_MS);
+  first.unref();
   t.unref();
-  return () => { stopped = true; clearInterval(t); };
+  return () => { stopped = true; clearTimeout(first); clearInterval(t); };
 }
 
 export function registerStatus(app: FastifyInstance, ctx: Ctx): void {

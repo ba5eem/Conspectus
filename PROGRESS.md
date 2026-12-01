@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists, S12 platform admin complete.
-**Next task:** S13 status page and feedback.
+**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists, S12 platform admin, S13 status and feedback complete.
+**Next task:** S14 public demo.
 
 ## Log
 
@@ -92,6 +92,9 @@
 - Control migration 0004 (`platform_settings`, user suspension). Admin API and dashboard, orchestrator read-only `/stats`, ingestion counters, maintenance hook, registration and creation pauses, capacity override and quota, account suspension, retry and remove operations, audit. ADR 0019.
 - Fixed during the work: double-encoded settings values, and a blocking `docker system df`.
 - Tests: 150 Vitest (9 new) and 6/6 Playwright. In the full local run, the lifecycle file failed because the host was loaded and provisioning exceeded the 30 s per-test default. The whole file now uses a 180 s limit and passes 11/11; CI covers the rest.
+
+### 2026-12-01: S13 status page and feedback (PR s13-status-feedback)
+- Control migration 0005 (`status_samples`, `feedback`). Per-minute sampler, public `/api/status` and `/status`, operator status notice; feedback dialog with consented diagnostics preview, strict server allowlist, operator email for bugs, admin triage and audit. ADR 0020.
 
 ## Disk
 

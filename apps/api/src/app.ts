@@ -1,26 +1,58 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
+import fastifyCookie from '@fastify/cookie';
 import postgres from 'postgres';
 import { Redis } from 'ioredis';
+import nodemailer from 'nodemailer';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '#shared/config.ts';
+import { HttpError, type Ctx } from './context.ts';
+import { EventDbs } from './eventdb.ts';
+import { registerAuth } from './routes/auth.ts';
+import { registerEvents } from './routes/events.ts';
+import { registerResearch } from './routes/research.ts';
+import { registerIngest } from './routes/ingest.ts';
+
+const UNAVAILABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'CONNECT_TIMEOUT', 'ECONNRESET', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '57P01']);
 
 export async function buildApp(): Promise<FastifyInstance> {
   const cfg = loadConfig();
-  const sql = postgres(cfg.databaseUrl, { max: 10, onnotice: () => {} });
-  const redis = new Redis(cfg.redisUrl, { maxRetriesPerRequest: 2 });
+  const ctx: Ctx = {
+    cfg,
+    sql: postgres(cfg.databaseUrl, { max: 10, onnotice: () => {} }),
+    redis: new Redis(cfg.redisUrl, { maxRetriesPerRequest: 2 }),
+    mailer: nodemailer.createTransport({ host: cfg.smtpHost, port: cfg.smtpPort, secure: false, ignoreTLS: cfg.nodeEnv !== 'production' }),
+    eventDbs: new EventDbs(cfg.masterKey),
+  };
 
   const app = Fastify({
     logger: { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] },
     bodyLimit: 1_048_576,
     trustProxy: false,
   });
+  await app.register(fastifyCookie);
+  app.addContentTypeParser('text/csv', { parseAs: 'string', bodyLimit: 1_048_576 }, (_req, body, done) => done(null, body));
+
+  app.setErrorHandler((err: any, req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.code(err.status).send({ error: err.code, message: err.message, ...err.extra });
+    }
+    if (UNAVAILABLE.has(err.code) || UNAVAILABLE.has(err.errno)) {
+      req.log.warn({ code: err.code }, 'dependency unavailable');
+      return reply.code(503).header('retry-after', '5').send({ error: 'unavailable', message: 'temporarily unavailable; retry later' });
+    }
+    if (err.statusCode && err.statusCode < 500) {
+      return reply.code(err.statusCode).send({ error: err.code ?? 'bad_request', message: err.message });
+    }
+    req.log.error(err);
+    return reply.code(500).send({ error: 'internal' });
+  });
 
   app.get('/healthz', async (_req, reply) => {
     try {
-      await sql`SELECT 1`;
-      await redis.ping();
+      await ctx.sql`SELECT 1`;
+      await ctx.redis.ping();
       return { status: 'ok' };
     } catch (err) {
       reply.code(503);
@@ -28,19 +60,25 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
   });
 
+  registerAuth(app, ctx);
+  registerEvents(app, ctx);
+  registerResearch(app, ctx);
+  registerIngest(app, ctx);
+
   const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(webDist)) {
     await app.register(fastifyStatic, { root: webDist, wildcard: false });
-    // SPA fallback for client-side routes.
-    app.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
-      reply.code(404).send({ error: 'not_found' });
-    });
   }
+  // SPA fallback for client-side routes; JSON 404 for the API.
+  app.setNotFoundHandler((req, reply) => {
+    if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) return reply.sendFile('index.html');
+    return reply.code(404).send({ error: 'not_found' });
+  });
 
   app.addHook('onClose', async () => {
-    await sql.end({ timeout: 2 });
-    redis.disconnect();
+    await ctx.eventDbs.closeAll();
+    await ctx.sql.end({ timeout: 2 });
+    ctx.redis.disconnect();
   });
   return app;
 }

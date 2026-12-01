@@ -1,0 +1,37 @@
+import postgres from 'postgres';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { runMigrations } from '#shared/migrate.ts';
+import { processBatch } from './processor.ts';
+
+const url = process.env.EVENT_DATABASE_URL;
+if (!url) throw new Error('EVENT_DATABASE_URL is required');
+const sql = postgres(url, { max: 2, onnotice: () => {}, connect_timeout: 10 });
+let stopping = false;
+
+for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { stopping = true; });
+
+for (let attempt = 1; ; attempt++) {
+  try {
+    const ran = await runMigrations(sql, fileURLToPath(new URL('../migrations', import.meta.url)));
+    console.log(`event schema ready (${ran.length} migrations applied)`);
+    break;
+  } catch (err) {
+    if (attempt >= 30) throw err;
+    console.log(`waiting for event database (${(err as Error).message})`);
+    await sleep(1000);
+  }
+}
+writeFileSync('/tmp/ready', String(Date.now()));
+
+while (!stopping) {
+  try {
+    const n = await processBatch(sql);
+    if (n === 0) await sleep(300);
+  } catch (err) {
+    console.error('processing error:', (err as Error).message);
+    await sleep(1000);
+  }
+}
+await sql.end({ timeout: 2 });

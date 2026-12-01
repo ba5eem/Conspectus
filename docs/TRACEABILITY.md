@@ -81,3 +81,16 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 6 | Long-lived connections survive the proxy | `traefik.yml` readTimeout 0 | routing.test "WSS … and MQTTS … stay up past 60 s idle" | ✅ |
 | 7 | Production example (DNS-01, HSTS), documented | `infrastructure/traefik/production/`, DEPLOYMENT.md | not validated (no server yet) | ⚠️ prepared |
 | 8 | Automated tests through the proxy | `tests/integration/routing.test.ts`, `tests/unit/hosts.test.ts` | 7 + 4 tests | ✅ |
+
+## S5: Historical playback
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Per-message positions, backfill | `event-worker/migrations/0003_history.sql`, `processor.ts` | history.test "tracks…", "migration backfill…" | ✅ |
+| 2 | Scrubber, play/pause, speed, range, device filter, test toggle | `apps/web/src/pages/Playback.tsx` | e2e map test (playback part); history.test summary/at with includeTest | ✅ |
+| 3 | Positions and trails labelled measured/interpolated/last known/stale | `apps/web/src/playback.ts`, `MapView.tsx` | `unit/playback.test.ts` | ✅ |
+| 4 | Values at t, device comparison | `routes/history.ts` `history/at`, comparison table | history.test "state at t…"; e2e values at both ends | ✅ |
+| 5 | Alerts and annotations on the timeline | `history/alerts`, `annotations` routes, scrubber ticks | history.test "alerts…", "annotations…"; e2e add annotation | ✅ |
+| 6 | Distinct from live | Playback tab, amber banner and markers | e2e banner assertion | ✅ |
+| 7 | Bounded, sampled queries | `bounded()` (read-only, 5 s timeout), stride sampling, 60k cap | history.test sampling; validation tests | ✅ |
+| 8 | Automated tests | `history.test.ts`, `playback.test.ts`, `e2e/ui.spec.ts` | 7 + 4 + 1 | ✅ |

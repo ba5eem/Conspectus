@@ -67,6 +67,17 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 7. Production example config for Let's Encrypt DNS-01 (Azure DNS since 2026-12-01; originally DigitalOcean) and HSTS, documented in DEPLOYMENT.md
 8. Automated tests through the proxy, including TLS and isolation of control-plane routes
 
+## S5: Historical playback (owner-selected, 2026-12-01)
+
+1. Per-message measured positions (worker plus backfill), no manual locations mixed in
+2. Timeline scrubber, play/pause, speed, date range, device filter, preflight-data toggle
+3. Positions and trails at t, labelled measured / interpolated / last known / stale; no extrapolation
+4. Values at t for all visible devices (comparison), exact from original payloads
+5. Geofence and threshold alerts and research annotations on the timeline; annotations create/list/delete
+6. Visually distinct from live (separate tab, banner, amber styling)
+7. Bounded queries (read-only, timeout, sampling with disclosure, point cap)
+8. Automated tests (API, position rules, browser flow)
+
 ## Stretch (owner picks the order)
 
-LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+LoRaWAN adapters; analytics (S6, in progress); PDF reports (S7, planned); Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

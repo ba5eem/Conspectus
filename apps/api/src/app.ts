@@ -21,6 +21,11 @@ import { registerArchives } from './routes/archives.ts';
 import { registerLorawan } from './routes/lorawan.ts';
 import { registerMembers } from './routes/members.ts';
 import { registerPublic } from './routes/public.ts';
+import { registerAdmin } from './routes/admin.ts';
+import { countIngest, getPlatformSettings } from './platform.ts';
+import { setIngestObserver } from './ingest-core.ts';
+import { isPlatformAdmin } from '#shared/platform.ts';
+import { currentUser } from './routes/auth.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
 import { registerLive } from './live.ts';
@@ -88,6 +93,21 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   app.all(NOT_FOUND_PATH, async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
 
+  let mqtt: MqttHandle | null = null;
+
+  // Maintenance mode (ADR 0019): researcher dashboard/API paused with a message; sign-in, platform
+  // admin, public status/pages and device ingestion keep working, so no telemetry is lost.
+  const EXEMPT = /^\/api\/(auth\/|admin\/|platform$|public\/|status|v1\/|__)/;
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/') || EXEMPT.test(req.url)) return;
+    const s = await getPlatformSettings(ctx);
+    if (!s.maintenance.enabled) return;
+    const user = await currentUser(ctx, req).catch(() => null);
+    if (user && isPlatformAdmin(user.email)) return;
+    reply.code(503).header('retry-after', '300').send({ error: 'maintenance', message: s.maintenance.message || 'Conspectus is under maintenance; please try again later.' });
+    return reply;
+  });
+
   registerAuth(app, ctx);
   registerEvents(app, ctx);
   registerResearch(app, ctx);
@@ -98,9 +118,17 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerLorawan(app, ctx);
   registerMembers(app, ctx);
   registerPublic(app, ctx);
+  registerAdmin(app, ctx, { mqttClients: () => mqtt?.clientCount() ?? 0, wsConnections: () => wsIngest.connectionCount(), liveSubscribers: () => live.subscriberCount() });
+  setIngestObserver((a, r) => countIngest(ctx, a, r));
+
+  /** Public operator flags for banners (no internals). */
+  app.get('/api/platform', async () => {
+    const s = await getPlatformSettings(ctx);
+    return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused };
+  });
   registerIngest(app, ctx);
-  registerWsIngest(app, ctx);
-  registerLive(app, ctx);
+  const wsIngest = registerWsIngest(app, ctx);
+  const live = registerLive(app, ctx);
 
   const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(webDist)) {
@@ -112,7 +140,6 @@ export async function buildApp(): Promise<FastifyInstance> {
     return reply.code(404).send({ error: 'not_found' });
   });
 
-  let mqtt: MqttHandle | null = null;
   if (process.env.MQTT_ENABLED !== 'false') {
     app.addHook('onReady', async () => { mqtt = await startMqtt(ctx, app.log, proxies.trusts); });
   }

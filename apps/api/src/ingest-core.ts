@@ -57,6 +57,10 @@ export async function storeRejected(db: Sql, deviceId: string | null, rows: { er
   await db`DELETE FROM telemetry_rejected WHERE id <= (SELECT max(id) - ${REJECTED_KEEP} FROM telemetry_rejected)`;
 }
 
+/** Optional observer for ingestion counts (set by the app for the admin dashboard, ADR 0019). */
+let onIngest: ((accepted: number, rejected: number) => void) | null = null;
+export function setIngestObserver(fn: (accepted: number, rejected: number) => void): void { onIngest = fn; }
+
 export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[]): Promise<IngestSummary> {
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
   const now = new Date();
@@ -109,6 +113,7 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   });
 
   const count = (s: MessageStatus) => results.filter((r) => r.status === s).length;
+  onIngest?.(count('accepted'), count('rejected'));
   return { accepted: count('accepted'), duplicates: count('duplicate'), rejected: count('rejected'), results };
 }
 

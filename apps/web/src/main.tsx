@@ -8,8 +8,9 @@ import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { EventPage } from './pages/EventPage';
 import { PublicEvent } from './pages/PublicEvent';
+import { AdminPage } from './pages/Admin';
 
-export interface User { id: string; email: string }
+export interface User { id: string; email: string; platformAdmin?: boolean }
 
 function useRoute(): string {
   const [path, setPath] = useState(location.pathname);
@@ -27,18 +28,28 @@ function Shell({ user, children, onLogout }: { user: User; children: ReactNode; 
       <header className="topbar">
         <a href="/app" onClick={(e) => { e.preventDefault(); navigate('/app'); }} className="brand"><Logo size={26} /> Conspectus</a>
         <nav>
+          {user.platformAdmin && <a href="/admin" onClick={(e) => { e.preventDefault(); navigate('/admin'); }} data-testid="admin-link">Admin</a>}
           <span className="muted">{user.email}</span>
           <button className="ghost" onClick={async () => { await api.post('/api/auth/logout'); onLogout(); navigate('/'); }}>Sign out</button>
         </nav>
       </header>
+      <MaintenanceBanner />
       <main className="content">{children}</main>
     </div>
   );
 }
 
+/** Operator notices (ADR 0019): maintenance and paused sign-ups/creation. */
+function MaintenanceBanner() {
+  const [p, setP] = useState<any>(null);
+  useEffect(() => { api.get('/api/platform').then(setP, () => {}); }, []);
+  if (!p?.maintenance.enabled) return null;
+  return <div className="banner-maintenance" data-testid="maintenance-banner">{p.maintenance.message || 'Conspectus is under maintenance. Data from devices is still being received.'}</div>;
+}
+
 /** Where to go after signing in (e.g. an event host link opened while signed out). */
 function rememberNext(path: string) {
-  try { if (path.startsWith('/app/')) sessionStorage.setItem('cx_next', path); } catch { /* storage unavailable */ }
+  try { if (path.startsWith('/app/') || path === '/admin') sessionStorage.setItem('cx_next', path); } catch { /* storage unavailable */ }
 }
 function takeNext(): string | null {
   try { const p = sessionStorage.getItem('cx_next'); sessionStorage.removeItem('cx_next'); return p; } catch { return null; }
@@ -73,6 +84,7 @@ function App() {
     queueMicrotask(() => navigate('/login'));
     return null;
   }
+  if (path === '/admin') return <Shell user={user} onLogout={() => setUser(null)}>{user.platformAdmin ? <AdminPage /> : <div className="card"><h2>Not found</h2></div>}</Shell>;
   const bySlug = path.match(/^\/app\/e\/([a-z0-9-]{3,40})$/);
   if (bySlug) return <Shell user={user} onLogout={() => setUser(null)}><OpenBySlug slug={bySlug[1]} /></Shell>;
   const m = path.match(/^\/app\/events\/([0-9a-f-]{36})/);

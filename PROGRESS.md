@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S4 (Traefik routing and TLS) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S4-TRAEFIK-TLS.md`.
+**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback complete; next S6 analytics, then S7 PDF reports.
+**Next task:** S6 analytics (see ROADMAP §S6 once written).
 
 ## Log
 
@@ -47,8 +47,15 @@
 - Owner chose Traefik routing and TLS. Traefik v3.6.25 (file provider, no socket, non-root, read-only) in front of the API: HTTP :8080, HTTPS :8443, MQTTS :8883 (TCP router to the broker). ADR 0011.
 - Event subdomains via Fastify `rewriteUrl` (`hosts.ts`): ingestion and a dashboard redirect only. `/app/e/<slug>` owner lookup. Event URLs derived from `PUBLIC_BASE_URL`.
 - `scripts/dev-certs.sh` now makes a local CA and a wildcard server cert. Traefik timeouts raised for long-lived WS/MQTT (verified > 65 s idle). Proxy-only X-Forwarded-For trust.
-- Production example config (DNS-01 DigitalOcean, HSTS) in `infrastructure/traefik/production/`, documented, not validated.
+- Production example config (DNS-01, HSTS; switched from DigitalOcean to Azure DNS after the owner's hosting decision) in `infrastructure/traefik/production/`, documented, not validated.
 - Tests: 85/85 Vitest (11 new), 3/3 Playwright.
+
+### 2026-12-01: owner decision, Azure hosting
+- Production will run on Azure, not DigitalOcean. Recorded as SPEC §0.11. DEPLOYMENT.md and the production Traefik example now use Azure DNS for DNS-01 (managed identity preferred).
+
+### 2026-12-01: S5 historical playback (PR s5-historical-playback)
+- Owner chose playback, analytics and PDF reports (S5–S7). S5: per-message positions (event migration 0003 plus backfill), owner-only bounded history API, Playback tab with scrubber, speeds, range, device filter, labelled positions, trails, comparison table, alerts and annotations. ADR 0012.
+- Tests: 96/96 Vitest (11 new), 3/3 Playwright (map test extended through playback).
 
 ## Disk
 

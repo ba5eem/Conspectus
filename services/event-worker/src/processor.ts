@@ -24,10 +24,13 @@ export function compare(op: string, v: number, t: number): boolean {
   }
 }
 
-async function processRow(tx: Tx, row: any): Promise<void> {
+/** Returns the measured position (telemetry only, never the manual location) for the history columns. */
+async function processRow(tx: Tx, row: any): Promise<{ lat: number | null; lon: number | null }> {
   const schema = await schemaFor(tx, row.schema_version);
   const payload = row.payload as Record<string, unknown>;
   const sem = extractSemantics(schema, payload);
+  const measured = { lat: sem.latitude ?? null, lon: sem.longitude ?? null };
+  if (measured.lat === null || measured.lon === null) { measured.lat = null; measured.lon = null; }
   const lat = sem.latitude ?? row.manual_lat ?? null;
   const lon = sem.longitude ?? row.manual_lon ?? null;
 
@@ -35,7 +38,7 @@ async function processRow(tx: Tx, row: any): Promise<void> {
   if (st && row.measured_at < st.measured_at) {
     // Out-of-order (late) message: stored and exported, but must not move the device backwards in time.
     await tx`UPDATE device_state SET message_count = message_count + 1, late_count = late_count + 1 WHERE device_id = ${row.device_id}`;
-    return;
+    return measured;
   }
   await tx`
     INSERT INTO device_state (device_id, measured_at, received_at, geom, values, message_count)
@@ -82,6 +85,7 @@ async function processRow(tx: Tx, row: any): Promise<void> {
       VALUES (${r.id}, ${row.device_id}, ${firing}, ${row.measured_at})
       ON CONFLICT (rule_id, device_id) DO UPDATE SET firing = EXCLUDED.firing, measured_at = EXCLUDED.measured_at`;
   }
+  return measured;
 }
 
 /** Processes one batch of unprocessed raw telemetry. Returns number of rows handled. */
@@ -97,8 +101,11 @@ export async function processBatch(sql: Sql, limit = 200): Promise<number> {
     if (rows.length === 0) return 0;
     const ordered = [...rows].sort((a, b) =>
       a.device_id === b.device_id ? a.measured_at.getTime() - b.measured_at.getTime() : a.device_id < b.device_id ? -1 : 1);
-    for (const row of ordered) await processRow(tx, row);
-    await tx`UPDATE telemetry_raw SET processed_at = now() WHERE id IN ${tx(rows.map((r) => r.id))}`;
+    const positions: { id: string; lat: number | null; lon: number | null }[] = [];
+    for (const row of ordered) positions.push({ id: String(row.id), ...(await processRow(tx, row)) });
+    await tx`UPDATE telemetry_raw r SET processed_at = now(), lat = p.lat, lon = p.lon
+      FROM jsonb_to_recordset(${tx.json(positions as any)}) AS p(id bigint, lat float8, lon float8)
+      WHERE r.id = p.id`;
     return rows.length;
   }) as Promise<number>;
 }

@@ -15,7 +15,7 @@ Status: accepted (2026-12-01). Complements ADR 0006 (path-based routing stays as
 - **Cookies:** the session cookie stays host-only (no `Domain`), so browsers never send it to event hosts. Event hosts can't serve session routes anyway.
 - **TLS:** one wildcard certificate at Traefik, TLS 1.2 minimum.
   - Dev: `scripts/dev-certs.sh` creates a local CA and a server cert for `conspectus.localhost`, `*.conspectus.localhost`, `localhost`, `traefik` and `api`. The CA is kept across runs so it can be trusted once.
-  - Production example (`infrastructure/traefik/production/`): Let's Encrypt DNS-01 with DigitalOcean (§0.6), HTTP→HTTPS redirect, HSTS. Not validated until deployment.
+  - Production example (`infrastructure/traefik/production/`): Let's Encrypt DNS-01 with Azure DNS (§0.11; the owner moved hosting from DigitalOcean to Azure on 2026-12-01), HTTP→HTTPS redirect, HSTS. Not validated until deployment.
   - MQTTS is a Traefik TCP router (TLS termination, any SNI) to the broker's plain port 1883. The broker's own TLS listener remains in code but is unused in Compose.
 - **Timeouts:** Traefik v3 defaults `readTimeout` to 60 s, which cut idle WebSockets and MQTT sessions. The web, websecure and mqtts entrypoints set `readTimeout: 0` with a 180 s `idleTimeout`. Size limits remain enforced by the API.
 - **Client IPs:** Fastify `trustProxy` trusts `X-Forwarded-For` only from the resolved addresses of `TRUSTED_PROXY_HOSTS` (Traefik), so per-IP rate limits see real clients and other containers can't spoof them.

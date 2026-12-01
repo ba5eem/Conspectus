@@ -71,7 +71,7 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 ### M1 test inventory
 
-`docker compose run --rm test`: **85 tests in 14 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
+`docker compose run --rm test`: **96 tests in 16 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|
@@ -89,7 +89,9 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 | `integration/live.test.ts` | Live push: 401/403 (foreign Origin)/404 (other user, unknown)/409 (not live) before upgrade, initial snapshot matches GET /state, push on ingestion (<1.5 s), worker position, threshold alert, device registration, burst coalescing and fan-out to two dashboards, logout closes 4401, destroy closes 4409 |
 | `unit/hosts.test.ts` | Host classification (app, event, reserved, nested, look-alike), event-host path rewriting, event URLs, proxy trust |
 | `integration/routing.test.ts` | Through Traefik: app host and security headers, event URLs, event-host ingestion and redirect, control-plane routes 404 on event hosts, reserved/nested subdomains, owner-only slug lookup, host-only cookie, HTTPS wildcard cert and TLS 1.1 refused, WSS and MQTTS idle > 60 s |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, device detail panel with warning highlight |
+| `unit/playback.test.ts` | Gap threshold, binary search, measured/interpolated/last-known/stale rules, trails |
+| `integration/history.test.ts` | Playback API: summary and intervals, test-data toggle, track order with late arrivals, sampling, time windows, state at t (payload, next, no-position messages), alerts by time, annotations CRUD and validation, owner-only, input validation, migration backfill |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

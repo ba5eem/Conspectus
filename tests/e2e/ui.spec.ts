@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { API, client, destroyAll, ingest, login, readCode, waitForState } from '../helpers.ts';
 
-/** Browser tests for M1 items 1 (sign-in UI), 7 (live map + device detail) and 12 (landing page). */
+/** Browser tests for M1 items 1 (sign-in UI), 7 (live map + device detail), 12 (landing page) and S3 (live push). */
 
 test('landing page is branded and links to sign-in', async ({ page }) => {
   await page.goto('/');
@@ -50,10 +50,15 @@ test('live map shows devices, updates, and opens the device detail panel', async
     const box = await page.locator('[data-testid="map"]').boundingBox();
     expect(box!.height).toBeGreaterThan(300);
 
-    // Live update: telemetry ingested after the page loaded appears through polling.
+    // Live update: telemetry ingested after the page loaded is pushed over the live WebSocket (ADR 0010),
+    // with no polling requests while the socket is up.
+    await expect(page.getByTestId('live-status')).toHaveAttribute('data-mode', 'live', { timeout: 15_000 });
+    const polls: string[] = [];
+    page.on('request', (req) => { if (/\/api\/events\/[^/]+\/(state|alerts)$/.test(new URL(req.url()).pathname)) polls.push(req.url()); });
     const sent = await ingest(ev.slug, dev.token, { message_id: 'e2e-1', timestamp: new Date().toISOString(), lat: center.lat, lon: center.lon, temperature: 42.5 });
     expect(sent.body.accepted).toBe(1);
-    await expect(page.locator('.stats')).toContainText('1accepted', { timeout: 15_000 });
+    await expect(page.locator('.stats')).toContainText('1accepted', { timeout: 5_000 });
+    expect(polls).toEqual([]);
 
     await page.getByRole('button', { name: /drone-e2e/ }).click();
     const detail = page.getByTestId('device-detail');

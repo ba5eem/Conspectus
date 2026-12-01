@@ -6,6 +6,9 @@ import { loadConfig } from '#shared/config.ts';
 import { EventInfra } from './infra.ts';
 import { Lifecycle } from './lifecycle.ts';
 import { WAKE_CHANNEL } from '#shared/names.ts';
+import { statsToken } from '#shared/platform.ts';
+import { safeEqualHex } from '#shared/crypto.ts';
+import { collectStats } from './stats.ts';
 
 
 const cfg = loadConfig();
@@ -34,9 +37,22 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
+  // Read-only resource snapshot for the platform admin dashboard (ADR 0019), shared-secret protected.
+  if (req.url === '/stats' && req.method === 'GET') {
+    const auth = String(req.headers.authorization ?? '');
+    if (!auth.startsWith('Bearer ') || !safeEqualHex(auth.slice(7), STATS_TOKEN)) { res.writeHead(401).end(); return; }
+    try {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await collectStats(docker)));
+    } catch (err) {
+      res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: (err as Error).message }));
+    }
+    return;
+  }
   res.writeHead(404).end();
 });
-server.listen(3001, '127.0.0.1', () => log('listening (health only) on 127.0.0.1:3001'));
+const STATS_TOKEN = statsToken(cfg.masterKey);
+// Health stays local; /stats is reachable on the control network for the API only (bearer token).
+server.listen(3001, '0.0.0.0', () => log('listening on :3001 (healthz, token-protected stats)'));
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {

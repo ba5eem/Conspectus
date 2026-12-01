@@ -15,7 +15,9 @@ const SQUARE: [number, number][] = [
   [CENTER.lon - d, CENTER.lat - d], [CENTER.lon + d, CENTER.lat - d], [CENTER.lon + d, CENTER.lat + d], [CENTER.lon - d, CENTER.lat + d],
 ];
 
-describe('full event lifecycle (provision → ingest → teardown)', () => {
+// Real provisioning and teardown wait up to 150 s, so the per-test limit matches (the 30 s default
+// is too short on a loaded host; that mismatch caused occasional failures).
+describe('full event lifecycle (provision → ingest → teardown)', { timeout: 180_000 }, () => {
   let c: Client;
   let ev: any;
   let names: Awaited<ReturnType<typeof resourceNamesFor>>;
@@ -284,5 +286,5 @@ describe('full event lifecycle (provision → ingest → teardown)', () => {
     for (const [kind, name] of [['container', n.db], ['container', n.worker], ['network', n.network], ['volume', n.volume]] as const) {
       expect(await dockerExists(kind, name)).toBe(false);
     }
-  }, 150_000); // provisioning + a 20 s event window + teardown can exceed the 30 s default on a busy host
+  });
 });

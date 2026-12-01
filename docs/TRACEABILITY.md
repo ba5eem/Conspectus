@@ -163,3 +163,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 3 | Dashboard and ingestion IP allowlists, separate | `ipallow.ts`, `access.ts`, `resolveLiveEvent(…, ip)` | public.test dashboard denial, ingestion matrix; `unit/ipallow.test.ts` | ✅ |
 | 4 | Trusted-proxy client IPs; no blind trust of forwarded headers | Fastify trustProxy (ADR 0011), MQTT PROXY protocol listener | public.test spoofed X-Forwarded-For direct and through Traefik; MQTTS through the proxy | ✅ |
 | 5 | Owner-only, validated, audited settings; lockout guard | `PATCH /visibility` | public.test "only the owner changes…" | ✅ |
+
+## S12: Platform administration
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Separate secure admin dashboard, least privilege | `PLATFORM_ADMIN_EMAILS`, `routes/admin.ts` (404 for others), `pages/Admin.tsx` | admin.test "invisible…"; e2e admin | ✅ |
+| 2 | Event states, devices, ingestion rate, queue, storage, capacity, health, deletions | `/api/admin/overview`, ingest counters | admin.test "overview…" (no payloads) | ✅ |
+| 3 | CPU, memory, disk, network, container consumption | orchestrator `/stats` (read-only, token) | admin.test "resources…" | ✅ |
+| 4 | Pause registrations or creation, capacity, quotas, maintenance | `platform_settings`, enforcement in auth, events and onRequest | admin.test settings, maintenance, registrations | ✅ |
+| 5 | Suspend accounts; retry provisioning or destruction; manage reservations | admin operations | admin.test suspend, retry, removal | ✅ |
+| 6 | Audit of administrative actions; no research data | `audit_log`, no telemetry routes | admin.test audit, payload check | ✅ |
+| 7 | Not a Docker management UI | fixed read-only stats only | admin.test (Conspectus containers only, token required) | ✅ |

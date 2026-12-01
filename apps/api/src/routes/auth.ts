@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { randomToken, safeEqualHex, sha256, sixDigitCode } from '#shared/crypto.ts';
 import { HttpError, parseBody, rateLimit, type Ctx } from '../context.ts';
+import { isPlatformAdmin } from '#shared/platform.ts';
+import { getPlatformSettings } from '../platform.ts';
 
 export const SESSION_COOKIE = 'cx_session';
 const CODE_TTL_MIN = 10;
@@ -19,7 +21,7 @@ export async function currentUser(ctx: Ctx, req: FastifyRequest): Promise<User |
   if (!token) return null;
   const [row] = await ctx.sql`
     SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ${sha256(token)} AND s.expires_at > now()`;
+    WHERE s.token_hash = ${sha256(token)} AND s.expires_at > now() AND u.suspended_at IS NULL`;
   return row ? { id: row.id, email: row.email } : null;
 }
 
@@ -35,6 +37,18 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
     if (!(await rateLimit(ctx.redis, `rl:code:ip:${req.ip}`, PER_IP, 900)) ||
         !(await rateLimit(ctx.redis, `rl:code:email:${sha256(email)}`, PER_EMAIL, 900))) {
       throw new HttpError(429, 'rate_limited', 'too many code requests; try again later');
+    }
+    // Operator controls (ADR 0019). The response is the same either way (no account enumeration);
+    // the email explains why no code was sent.
+    const [existing] = await ctx.sql`SELECT id, suspended_at FROM users WHERE email = ${email}`;
+    const notice = existing?.suspended_at ? 'This Conspectus account is suspended. Contact the platform operator if you think this is a mistake.'
+      : !existing && !isPlatformAdmin(email) && (await getPlatformSettings(ctx)).registrationsPaused
+        && !(await ctx.sql`SELECT 1 FROM event_members WHERE email = ${email} LIMIT 1`).length
+        ? 'New sign-ups to Conspectus are paused at the moment. Please try again later.' : null;
+    if (notice) {
+      await ctx.mailer.sendMail({ from: ctx.cfg.mailFrom, to: email, subject: 'Conspectus sign-in', text: `${notice}\n\nIf you did not request this, ignore this email.` }).catch(() => {});
+      reply.code(202);
+      return { ok: true, expiresInMinutes: CODE_TTL_MIN };
     }
     const code = sixDigitCode();
     await ctx.sql`INSERT INTO login_codes (email, code_hash, expires_at)
@@ -67,7 +81,8 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
     if (!consumed.length) throw new HttpError(401, 'invalid_code', 'code is invalid or expired');
     const [user] = await ctx.sql`
       INSERT INTO users (email, last_login_at) VALUES (${email}, now())
-      ON CONFLICT (email) DO UPDATE SET last_login_at = now() RETURNING id, email`;
+      ON CONFLICT (email) DO UPDATE SET last_login_at = now() RETURNING id, email, suspended_at`;
+    if (user.suspended_at) throw new HttpError(403, 'account_suspended', 'this account is suspended');
     const token = randomToken(32);
     await ctx.sql`INSERT INTO sessions (token_hash, user_id, expires_at)
       VALUES (${sha256(token)}, ${user.id}, now() + ${`${SESSION_DAYS} days`}::interval)`;
@@ -77,7 +92,7 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
     return { user: { id: user.id, email: user.email } };
   });
 
-  app.get('/api/auth/me', async (req) => ({ user: await requireUser(ctx, req) }));
+  app.get('/api/auth/me', async (req) => { const user = await requireUser(ctx, req); return { user: { ...user, platformAdmin: isPlatformAdmin(user.email) } }; });
 
   app.post('/api/auth/logout', async (req, reply) => {
     const token = req.cookies[SESSION_COOKIE];

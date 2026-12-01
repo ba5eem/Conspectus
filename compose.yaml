@@ -23,6 +23,8 @@ x-app-env: &app-env
   ORCHESTRATOR_INTERVAL_MS: ${ORCHESTRATOR_INTERVAL_MS:-2000}
   # Dev only: every test logs in from one container IP. Production default is 30 per 15 min.
   AUTH_LIMIT_PER_IP: ${AUTH_LIMIT_PER_IP:-1000}
+  # Platform operators (ADR 0019): comma-separated emails. Dev default only; set your own in .env.
+  PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-platform-admin@example.test}
 
 x-app: &app
   image: conspectus/app:dev

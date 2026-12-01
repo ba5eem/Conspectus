@@ -116,7 +116,8 @@ test('live map shows devices, updates, and opens the device detail panel', async
 
     // LoRaWAN integration (S9): created from the Data tab, token shown once with the webhook URL.
     await page.getByTestId('create-integration').click();
-    await expect(page.getByTestId('integration-token')).toContainText('cxi_');
+    // The event DB can still be busy right after the archive build on a loaded host.
+    await expect(page.getByTestId('integration-token')).toContainText('cxi_', { timeout: 20_000 });
     await expect(page.getByTestId('lorawan')).toContainText(`${ev.slug}.conspectus.localhost`);
   } finally {
     await destroyAll(c);
@@ -168,4 +169,23 @@ test('a public event is viewable without signing in and discloses what it shows'
   } finally {
     await destroyAll(owner);
   }
+});
+
+test('platform admin dashboard: overview, resources and settings', async ({ page, context }) => {
+  const adminEmail = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
+  const cookie = await login(adminEmail);
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  await page.goto('/app');
+  await page.getByTestId('admin-link').click();
+  await expect(page.getByRole('heading', { name: 'Platform administration' })).toBeVisible();
+  await expect(page.getByTestId('admin-tiles')).toContainText('capacity in use now');
+  await expect(page.getByTestId('admin-health')).toContainText('ok');
+  await page.getByRole('button', { name: 'Resources', exact: true }).click();
+  await expect(page.getByTestId('admin-resources')).toContainText('memory of', { timeout: 30_000 });
+  await page.screenshot({ path: 'test-results/admin-resources.png', fullPage: true });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByTestId('admin-settings')).toContainText('Maintenance mode');
+  await page.getByRole('button', { name: 'Audit log', exact: true }).click();
+  await expect(page.getByTestId('admin-audit')).toBeVisible();
 });

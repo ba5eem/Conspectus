@@ -10,6 +10,7 @@ import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { requireUser } from './auth.ts';
 import { loadEventFor } from '../access.ts';
 import { disclosure } from './public.ts';
+import { effectiveMaxConcurrent, getPlatformSettings } from '../platform.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
 export function eventDto(ctx: Ctx, e: any, receipt?: any) {
@@ -79,16 +80,24 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const postEvent = b.postEventSeconds ?? DEFAULT_POST_EVENT_SECONDS;
     const { provisionAt, expiresAt } = computeWindows(b.startsAt, b.endsAt, preflight, postEvent);
 
+    // Operator controls (ADR 0019): paused creation, per-owner quota, global capacity override.
+    const platform = await getPlatformSettings(ctx);
+    if (platform.eventCreationPaused) throw new HttpError(403, 'event_creation_paused', 'creating new events is temporarily paused by the platform operator');
+    const maxConcurrent = effectiveMaxConcurrent(ctx, platform);
     const ev = await ctx.sql.begin(async (tx) => {
       // Serialize admission decisions.
       await tx`SELECT pg_advisory_xact_lock(4242)`;
+      if (platform.eventsPerOwner > 0) {
+        const [{ mine }] = await tx`SELECT count(*)::int AS mine FROM events WHERE owner_id = ${user.id} AND state <> 'destroyed'`;
+        if (mine >= platform.eventsPerOwner) throw new HttpError(403, 'quota_exceeded', `you can have at most ${platform.eventsPerOwner} events at a time`);
+      }
       const [{ n }] = await tx`
         SELECT count(*)::int AS n FROM events
         WHERE state IN ${tx(CAPACITY_STATES as string[])} AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
-      if (n >= ctx.cfg.maxConcurrentEvents) {
+      if (n >= maxConcurrent) {
         throw new HttpError(409, 'capacity_unavailable',
-          `capacity reached: ${n} event(s) already overlap this window (max ${ctx.cfg.maxConcurrentEvents})`,
-          { overlapping: n, max: ctx.cfg.maxConcurrentEvents });
+          `capacity reached: ${n} event(s) already overlap this window (max ${maxConcurrent})`,
+          { overlapping: n, max: maxConcurrent });
       }
       const [taken] = await tx`SELECT 1 FROM events WHERE slug = ${b.slug} AND state <> 'destroyed'`;
       if (taken) throw new HttpError(409, 'slug_taken', `slug "${b.slug}" is in use`);
@@ -115,7 +124,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       SELECT e.*, CASE WHEN e.owner_id = ${user.id} THEN 'owner' ELSE m.role END AS my_role
       FROM events e LEFT JOIN event_members m ON m.event_id = e.id AND m.email = ${user.email}
       WHERE e.owner_id = ${user.id} OR m.email IS NOT NULL ORDER BY e.created_at DESC LIMIT 200`;
-    return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: ctx.cfg.maxConcurrentEvents } };
+    return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: effectiveMaxConcurrent(ctx, await getPlatformSettings(ctx)) } };
   });
 
   /** Event host "/" lands here (via /app/e/<slug>): the owner's most recent event with this slug. */

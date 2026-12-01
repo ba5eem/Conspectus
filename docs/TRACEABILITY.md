@@ -185,3 +185,13 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 3 | Report bugs, features and usability problems | `routes/feedback.ts`, `Feedback.tsx` | status-feedback.test feedback; e2e feedback dialog | ✅ |
 | 4 | Optional diagnostics with consent and preview; nothing private attached | strict diagnostics schema, path stripping, preview | status-feedback.test (strict allowlist, stripped paths) | ✅ |
 | 5 | Operator review: categorize, track resolution | admin Feedback tab, `PATCH /api/admin/feedback/:id`, audit | status-feedback.test "operators categorize…" | ✅ |
+
+## S14: Public live demo
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Launch Live Demo on the landing page, no registration | `Landing.tsx`, `pages/Demo.tsx` | e2e demo flow | ✅ |
+| 2 | Four preconfigured scenarios | `packages/shared/src/demo.ts` | `unit/demo.test.ts` | ✅ |
+| 3 | Live telemetry, maps, geofences, alerts, statistics, analytics, playback | demo viewer, `/api/demo/*` | demo.test state, meta, tracks; e2e replay | ✅ |
+| 4 | Isolated from researchers; synthetic; quotas; abuse prevention; no per-visitor stacks | `is_demo` events (migration 0006), admission excludes demo, fixed device counts and rates, rate-limited read-only API | demo.test capacity, read-only, no tokens | ✅ |
+| 5 | Genuine ingestion with predictable consumption | `apps/api/src/demo.ts` through `ingestMessages` | demo.test "runs a real isolated event…" | ✅ |

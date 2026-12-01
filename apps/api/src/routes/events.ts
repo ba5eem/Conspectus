@@ -93,7 +93,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       }
       const [{ n }] = await tx`
         SELECT count(*)::int AS n FROM events
-        WHERE state IN ${tx(CAPACITY_STATES as string[])} AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+        WHERE state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
       if (n >= maxConcurrent) {
         throw new HttpError(409, 'capacity_unavailable',
           `capacity reached: ${n} event(s) already overlap this window (max ${maxConcurrent})`,

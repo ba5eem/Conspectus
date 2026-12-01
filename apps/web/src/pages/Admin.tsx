@@ -150,6 +150,10 @@ function Settings({ o, reload, setMsg }: { o: any; reload: () => void; setMsg: (
       <label>Status page notice level<select value={s.statusNotice?.level ?? ''} onChange={(e) => setS({ ...s, statusNotice: e.target.value ? { level: e.target.value, message: s.statusNotice?.message ?? '' } : null })}>
         <option value="">No notice</option><option value="info">Information</option><option value="degraded">Degraded service</option><option value="outage">Outage</option></select></label>
       {s.statusNotice && <label>Status page notice<input value={s.statusNotice.message} maxLength={500} onChange={(e) => setS({ ...s, statusNotice: { ...s.statusNotice, message: e.target.value } })} /></label>}
+      <label className="check"><input type="checkbox" checked={s.demo?.enabled ?? false} onChange={(e) => setS({ ...s, demo: { ...(s.demo ?? { scenarios: ['drones'] }), enabled: e.target.checked } })} /> Public live demo (each scenario runs one small isolated event stack)</label>
+      <div className="row wrap small">{['drones', 'environment', 'robots', 'search-rescue'].map((id) => (
+        <label key={id} className="check"><input type="checkbox" checked={(s.demo?.scenarios ?? []).includes(id)} onChange={(e) => setS({ ...s, demo: { enabled: s.demo?.enabled ?? false, scenarios: e.target.checked ? [...(s.demo?.scenarios ?? []), id] : (s.demo?.scenarios ?? []).filter((x: string) => x !== id) } })} /> {id}</label>
+      ))}</div>
       <label>Event quota per owner (0 = unlimited)<input type="number" min={0} max={1000} value={s.eventsPerOwner} onChange={(e) => setS({ ...s, eventsPerOwner: Number(e.target.value) })} /></label>
       <button onClick={save} data-testid="admin-save">Save settings</button>
     </div>

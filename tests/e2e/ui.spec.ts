@@ -207,3 +207,24 @@ test('public status page and in-app feedback with diagnostics preview', async ({
   await page.getByTestId('feedback-send').click();
   await expect(page.getByTestId('feedback-done')).toContainText('Thank you');
 });
+
+test('a visitor launches the live demo from the landing page without signing in', async ({ page }) => {
+  test.setTimeout(240_000);
+  const admin = client(await login((process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim()));
+  await admin.put('/api/admin/settings', { demo: { enabled: true, scenarios: ['drones'] } });
+  try {
+    await page.goto('/');
+    await page.getByTestId('launch-demo').click();
+    await expect(page.getByTestId('demo-list')).toContainText('Drone swarm research');
+    await page.getByTestId('open-drones').click();
+    await expect(page.getByTestId('demo-devices')).toContainText('Drone 5', { timeout: 150_000 });
+    await expect(page.getByTestId('demo-banner')).toContainText('synthetic data');
+    await expect(page.locator('.maplibregl-canvas')).toBeVisible();
+    await page.waitForTimeout(8000); // a few more ticks for trails
+    await page.screenshot({ path: 'test-results/demo.png' });
+    await page.getByTestId('demo-replay').click();
+    await expect(page.getByTestId('demo-banner')).toContainText('Replay');
+  } finally {
+    await admin.put('/api/admin/settings', { demo: { enabled: false, scenarios: ['drones'] } });
+  }
+});

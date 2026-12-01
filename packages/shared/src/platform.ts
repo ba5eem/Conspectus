@@ -12,12 +12,15 @@ export const platformSettingsSchema = z.object({
   eventsPerOwner: z.number().int().min(0).max(1000),
   /** Operator notice on the public status page (ADR 0020). */
   statusNotice: z.object({ level: z.enum(['info', 'degraded', 'outage']), message: z.string().trim().min(1).max(500) }).nullable(),
+  /** Public demo (ADR 0021): which scenarios run (each is one small event stack; at most 4). */
+  demo: z.object({ enabled: z.boolean(), scenarios: z.array(z.enum(['drones', 'environment', 'robots', 'search-rescue'])).max(4) }),
 });
 export type PlatformSettings = z.output<typeof platformSettingsSchema>;
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   registrationsPaused: false, eventCreationPaused: false,
   maintenance: { enabled: false, message: '' },
   maxConcurrentEvents: null, eventsPerOwner: 0, statusNotice: null,
+  demo: { enabled: false, scenarios: ['drones'] },
 };
 
 /** Shared secret for the orchestrator's read-only stats endpoint, derived from the master key. */

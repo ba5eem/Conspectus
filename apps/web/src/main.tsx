@@ -10,6 +10,7 @@ import { EventPage } from './pages/EventPage';
 import { PublicEvent } from './pages/PublicEvent';
 import { AdminPage } from './pages/Admin';
 import { StatusPage } from './pages/Status';
+import { DemoList, DemoViewer } from './pages/Demo';
 import { FeedbackButton } from './Feedback';
 
 export interface User { id: string; email: string; platformAdmin?: boolean }
@@ -80,6 +81,9 @@ function App() {
 
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
   if (path === '/status') return <StatusPage />;
+  if (path === '/demo') return <DemoList />;
+  const demo = path.match(/^\/demo\/([a-z-]{3,30})$/);
+  if (demo) return <DemoViewer id={demo[1]} />;
   const pub = path.match(/^\/p\/([a-z0-9-]{3,40})$/);
   if (pub) return <PublicEvent slug={pub[1]} />;
   if (path === '/login') return <Login onLogin={(u) => { setUser(u); navigate(takeNext() ?? '/app'); }} />;

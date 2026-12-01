@@ -13,6 +13,8 @@ Direct dependencies and runtime images. Transitive npm dependencies are pinned i
 | dockerode | Apache-2.0 |
 | nodemailer | MIT-0 |
 | zod | MIT |
+| aedes (embedded MQTT broker) | MIT |
+| mqtt (MQTT.js: simulator and tests) | MIT |
 
 ## npm (build, dev and frontend bundle)
 

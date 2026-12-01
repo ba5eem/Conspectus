@@ -380,6 +380,15 @@ function DataTab({ ev }: { ev: any }) {
         <h3>Send telemetry</h3>
         <p className="muted small">HTTPS REST. A 200 response with <code>accepted</code> means the message is durably stored. Re-sending the same <code>message_id</code> is safe (reported as <code>duplicate</code>). Batch up to 500 with <code>{'{"messages": [...]}'}</code>.</p>
         <pre className="mono small">{curl}</pre>
+        <h3>Send telemetry over MQTT</h3>
+        <table className="kv"><tbody>
+          <tr><th>Broker</th><td><code>{ev.mqtt.url}</code> · TLS <code>{ev.mqtt.tlsUrl}</code></td></tr>
+          <tr><th>Username</th><td><code>{ev.mqtt.username}</code></td></tr>
+          <tr><th>Password</th><td>the device token</td></tr>
+          <tr><th>Publish</th><td><code>{ev.mqtt.telemetryTopic}</code></td></tr>
+          <tr><th>Results</th><td><code>{ev.mqtt.ackTopic}</code></td></tr>
+        </tbody></table>
+        <p className="muted small">Use QoS 1: the PUBACK is sent only after the data is durably stored. Same payload format as REST. Retained messages are refused.</p>
         <p className="muted small">Simulator: <code>docker compose --profile sim run --rm simulator --event {ev.slug} --device drone-001:&lt;token&gt;</code></p>
       </div>
       <div className="card">

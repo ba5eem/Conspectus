@@ -53,9 +53,13 @@ Source: `tests/integration/lifecycle.test.ts` prints a `MEASUREMENTS` line on ev
 
 Capacity check for the 4 GB production target: 2 events × ~145 MiB plus ~270 MiB control plane is about 560 MiB measured. The worst case at the configured limits is 2 × 320 MiB plus about 830 MiB, roughly 1.5 GiB. Dedicated per-event containers fit, so the shared-PostGIS fallback isn't needed (ADR 0007).
 
+### S1: MQTT (2026-12-01)
+
+API memory with the embedded MQTT broker after the full suite: about 58 MiB (it was 48 MiB before MQTT). No new container.
+
 ### M1 test inventory
 
-`docker compose run --rm test`: **48 tests in 9 files, all passing** (about 95 s locally).
+`docker compose run --rm test`: **57 tests in 10 files, all passing** (about 2 min locally). The MQTT TLS test needs `sh scripts/dev-certs.sh` first; CI runs it, and the test is skipped (and reported) without a certificate.
 
 | File | Covers |
 |---|---|
@@ -68,6 +72,7 @@ Capacity check for the 4 GB production target: 2 events × ~145 MiB plus ~270 Mi
 | `integration/lifecycle.test.ts` | Real provisioning, schema versions, devices (manual/CSV/revoke), ingestion semantics, out-of-order, geofence and threshold alerts, simulator, JSONL/CSV export, memory, manual destroy with verified removal, no re-provisioning, automatic expiry destroy |
 | `integration/isolation.test.ts` | Cross-user API access, cross-event tokens, separate containers/volumes/credentials, no network path from event A to event B or the control plane, independent teardown |
 | `integration/web.test.ts` | SPA bundle (landing page, MapLibre + OpenFreeMap), SPA route fallback |
+| `integration/mqtt.test.ts` | MQTT: auth refusals, topic ACL (foreign/wildcard subscribe denied, foreign/retained publish disconnects), PUBACK only after commit, ack-topic results, duplicates, invalid JSON, QoS 0, shared pipeline/exports, cross-event isolation, revoke/rotate disconnect, TLS, simulator over MQTT, destroy disconnects |
 | `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update by polling, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)

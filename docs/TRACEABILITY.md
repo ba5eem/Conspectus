@@ -32,3 +32,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 13 | Automated tests incl. cross-event isolation + lifecycle | `tests/` | `integration/isolation.test.ts`, lifecycle | ✅ |
 | 14 | Measured per-event memory, provision and teardown time | lifecycle `MEASUREMENTS`, `scripts/demo-lifecycle.ts` | TESTING.md measurements | ✅ |
 
+## S1: MQTT ingestion
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | `mqtt://` :1883 and `mqtts://` :8883 | `apps/api/src/mqtt.ts`, `compose.yaml`, `scripts/dev-certs.sh` | `integration/mqtt.test.ts` (TLS case) | ✅ |
+| 2 | Device auth (slug + token), refusals | `mqtt.ts` authenticate | mqtt.test "rejects bad credentials" | ✅ |
+| 3 | Topic ACL, no retain or wildcards | `mqtt.ts` authorizeSubscribe/authorizePublish | mqtt.test "topic ACLs", "isolation" | ✅ |
+| 4 | Shared pipeline with REST | `apps/api/src/ingest-core.ts` | mqtt.test "shares the pipeline", full REST suite | ✅ |
+| 5 | Ack only after commit; results topic; documented semantics | `mqtt.ts`, ADR 0008 | mqtt.test "QoS 1: PUBACK…" | ✅ |
+| 6 | Revoke, rotate and destroy disconnect | `mqtt.ts` sweep | mqtt.test "revoking or rotating", "destroying" | ✅ |
+| 7 | Simulator over MQTT | `services/simulator` | mqtt.test "simulator" | ✅ |
+| 8 | Automated tests incl. isolation and TLS | `tests/integration/mqtt.test.ts` | 9 tests | ✅ |

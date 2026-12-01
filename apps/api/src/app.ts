@@ -13,6 +13,7 @@ import { registerAuth } from './routes/auth.ts';
 import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
+import { startMqtt, type MqttHandle } from './mqtt.ts';
 
 const UNAVAILABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'CONNECT_TIMEOUT', 'ECONNRESET', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '57P01']);
 
@@ -75,7 +76,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     return reply.code(404).send({ error: 'not_found' });
   });
 
+  let mqtt: MqttHandle | null = null;
+  if (process.env.MQTT_ENABLED !== 'false') {
+    app.addHook('onReady', async () => { mqtt = await startMqtt(ctx, app.log); });
+  }
+
   app.addHook('onClose', async () => {
+    if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();
     await ctx.sql.end({ timeout: 2 });
     ctx.redis.disconnect();

@@ -14,6 +14,8 @@ const { values } = parseArgs({
     interval: { type: 'string', default: '1000' },
     'step-seconds': { type: 'string', default: '1' },
     'live': { type: 'boolean', default: false },
+    protocol: { type: 'string', default: 'http' },
+    mqtt: { type: 'string', default: process.env.MQTT_URL ?? 'mqtt://api:1883' },
     help: { type: 'boolean', default: false },
   },
 });
@@ -30,7 +32,9 @@ Usage: docker compose --profile sim run --rm simulator --event <slug> --device <
   --steps N            number of steps (default 60)
   --interval MS        wall-clock delay between steps (default 1000)
   --step-seconds S     measurement spacing between steps (default 1)
-  --live               timestamp messages with the current time (default: back-filled history)`);
+  --live               timestamp messages with the current time (default: back-filled history)
+  --protocol P         http (default) or mqtt
+  --mqtt URL           MQTT broker URL (default mqtt://api:1883; use mqtts://... for TLS)`);
   process.exit(values.help ? 0 : 1);
 }
 
@@ -48,6 +52,7 @@ const stats = await runSimulation({
   apiUrl: values.api!, slug: values.event, devices, center: { lat: Number(values.lat), lon: Number(values.lon) },
   steps, intervalMs: Number(values.interval), stepSeconds: Number(values['step-seconds']),
   startTime: values.live ? new Date() : undefined, log: console.log,
+  protocol: values.protocol === 'mqtt' ? 'mqtt' : 'http', mqttUrl: values.mqtt,
 });
 console.log(JSON.stringify(stats, null, 2));
 process.exit(stats.errors.length ? 2 : 0);

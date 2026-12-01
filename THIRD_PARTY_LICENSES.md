@@ -1,0 +1,41 @@
+# Third-party license inventory
+
+Direct dependencies and runtime images. Transitive npm dependencies are pinned in `package-lock.json`. To regenerate a full report:
+`docker compose run --rm tools npx --yes license-checker-rseidelsohn --summary`.
+
+## npm (runtime)
+
+| Package | License |
+|---|---|
+| fastify, @fastify/cookie, @fastify/static | MIT |
+| postgres (porsager) | Unlicense |
+| ioredis | MIT |
+| dockerode | Apache-2.0 |
+| nodemailer | MIT-0 |
+| zod | MIT |
+
+## npm (build, dev and frontend bundle)
+
+| Package | License |
+|---|---|
+| react, react-dom | MIT |
+| maplibre-gl | BSD-3-Clause |
+| vite, @vitejs/plugin-react, vitest | MIT |
+| typescript | Apache-2.0 |
+| @types/* | MIT |
+
+## Container images
+
+| Image | License |
+|---|---|
+| node:24-alpine | MIT (Node.js), Alpine packages under their own licenses |
+| postgres:17-bookworm + postgresql-17-postgis-3 | PostgreSQL License; PostGIS GPL-2.0 (used unmodified as a separate program) |
+| valkey/valkey:8-alpine (Redis-compatible) | BSD-3-Clause |
+| axllent/mailpit | MIT |
+| zricethezav/gitleaks (CI only) | MIT |
+
+## Services
+
+| Service | Terms |
+|---|---|
+| OpenFreeMap tiles | Free and open; data © OpenStreetMap contributors (ODbL), attribution shown on the map |

@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists, S12 platform admin, S13 status and feedback, S14 public demo complete. Waiting for the owner to choose what's next.
-**Next task:** none until the owner picks. See `docs/HANDOFF-PUBLIC-ADMIN.md`.
+**Current milestone:** S15–S17 "researcher features" (owner-selected 2026-12-01): device groups, event templates, installable app. S15 device groups complete.
+**Next task:** S16 event templates.
 
 ## Log
 
@@ -108,3 +108,6 @@ None.
 ### 2026-12-01: S14 public live demo (PR s14-public-demo)
 - Control migration 0006 (`is_demo`, `demo_scenario`). Four deterministic synthetic scenarios; API demo manager feeding them through the genuine ingestion core into shared isolated stacks (operator-enabled, default off, outside researcher capacity); read-only, rate-limited demo API; Launch live demo, scenario list and viewer with replay. ADR 0021, group handoff `docs/HANDOFF-PUBLIC-ADMIN.md`.
 - Tests: 159/159 Vitest (5 new), 8/8 Playwright (new live demo flow).
+
+### 2026-12-01: S15 device groups (PR s15-device-groups)
+- Event migration 0008 (groups, membership, rule targets, change triggers); groups API; CSV `group` column; map chips and colours; playback chips; rule target selector; analytics group aggregates and table; report table; archive `device-groups.json`. ADR 0022.

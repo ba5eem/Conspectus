@@ -129,14 +129,20 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
 
     let deviceRows = 0;
     add('devices.csv', 'text/csv', 'Registered devices with message counts. Device tokens are never exported.', async function* () {
-      yield csvRow(['device_id', 'name', 'description', 'manual_latitude', 'manual_longitude', 'registered_at', 'revoked_at', 'messages', 'first_measured_at', 'last_measured_at']);
+      yield csvRow(['device_id', 'name', 'description', 'manual_latitude', 'manual_longitude', 'registered_at', 'revoked_at', 'messages', 'first_measured_at', 'last_measured_at', 'groups']);
       const rows = await tx`
         SELECT d.device_key, d.name, d.description, d.manual_lat, d.manual_lon, d.created_at, d.revoked_at,
-               count(r.id)::int AS n, min(r.measured_at) AS first, max(r.measured_at) AS last
+               count(r.id)::int AS n, min(r.measured_at) AS first, max(r.measured_at) AS last,
+               (SELECT string_agg(g.name, ';' ORDER BY g.name) FROM device_group_members m JOIN device_groups g ON g.id = m.group_id WHERE m.device_id = d.id) AS groups
         FROM devices d LEFT JOIN telemetry_raw r ON r.device_id = d.id GROUP BY d.id ORDER BY d.device_key`;
-      for (const r of rows) { deviceRows++; yield csvRow([r.device_key, r.name, r.description, r.manual_lat, r.manual_lon, r.created_at, r.revoked_at, r.n, r.first, r.last]); }
+      for (const r of rows) { deviceRows++; yield csvRow([r.device_key, r.name, r.description, r.manual_lat, r.manual_lon, r.created_at, r.revoked_at, r.n, r.first, r.last, r.groups ?? '']); }
     }, { rows: () => deviceRows });
-    add('device-groups.json', 'application/json', 'Device groups (not supported yet).', once(json({ groups: [], note: 'Conspectus does not support device groups yet; every device is listed individually in devices.csv.' })));
+    add('device-groups.json', 'application/json', 'Device groups with their member device IDs.', async function* () {
+      const groups = await tx`
+        SELECT g.name, g.color, g.description, g.created_at, coalesce(array_agg(d.device_key ORDER BY d.device_key) FILTER (WHERE d.id IS NOT NULL), '{}') AS devices
+        FROM device_groups g LEFT JOIN device_group_members m ON m.group_id = g.id LEFT JOIN devices d ON d.id = m.device_id GROUP BY g.id ORDER BY g.name`;
+      yield json({ groups: groups.map((g: any) => ({ name: g.name, color: g.color, description: g.description, created_at: g.created_at, devices: g.devices })) });
+    });
 
     let jsonlRows = 0;
     add('telemetry/raw-messages.jsonl', 'application/x-ndjson', 'Every accepted message (including preflight test data, flagged is_test): metadata envelope plus the payload exactly as received.', async function* () {
@@ -308,7 +314,7 @@ This archive is yours: every accepted message is included in open formats, indep
 | \`telemetry/telemetry.parquet\` | Typed columns: device_id, message_id, measured_at and received_at (UTC timestamps), schema_version, is_test, position_lat/position_lon (measured, from the schema mapping), \`value_<field>\` for each numeric schema field, and \`payload_json\` (original payload). Snappy-compressed. |
 | \`telemetry/locations.geojson\` | Every measured position as a GeoJSON Point (WGS 84, [longitude, latitude]). |
 | \`devices.csv\` | Registered devices, manual locations, revocation, message counts. No credentials. |
-| \`device-groups.json\` | Device groups (none; not supported yet). |
+| \`device-groups.json\` | Device groups and their member devices. |
 | \`geofences.geojson\` | Geofence polygons. |
 | \`alerts.json\` | Geofence enter/exit and threshold alerts. |
 | \`annotations.json\` | Research annotations. |

@@ -228,3 +228,34 @@ test('a visitor launches the live demo from the landing page without signing in'
     await admin.put('/api/admin/settings', { demo: { enabled: false, scenarios: ['drones'] } });
   }
 });
+
+test('device groups: create a group, set members, filter the map', async ({ page, context }) => {
+  const cookie = await login('e2e-groups@example.test');
+  const owner = client(cookie);
+  await destroyAll(owner);
+  const r = await owner.post('/api/events', { name: 'E2E groups', slug: `e2e-grp-${Date.now().toString(36)}`, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
+  const ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+  try {
+    await owner.post(`/api/events/${ev.id}/devices/csv`, 'device_id\nalpha\nbravo\ncharlie\n');
+    const [name, value] = cookie.split('=');
+    await context.addCookies([{ name, value, url: API }]);
+    await page.goto(`/app/events/${ev.id}`);
+    await page.getByRole('button', { name: 'Devices', exact: true }).click();
+    await page.getByTestId('group-name').fill('Recon');
+    await page.getByRole('button', { name: 'Add group' }).click();
+    await page.getByTestId('groups').getByRole('button', { name: 'Members' }).click();
+    await page.getByTestId('groups').getByLabel('alpha').check();
+    await page.getByTestId('groups').getByLabel('charlie').check();
+    await page.getByTestId('save-members').click();
+    await expect(page.getByTestId('groups')).toContainText('2 device(s): alpha, charlie');
+    await page.getByRole('button', { name: 'Map', exact: true }).click();
+    const chips = page.getByTestId('group-filter');
+    await expect(chips).toContainText('Recon');
+    await chips.getByRole('button', { name: 'Recon' }).click();
+    await expect(page.locator('.side .device-row')).toHaveCount(2);
+    await chips.getByRole('button', { name: 'All' }).click();
+    await expect(page.locator('.side .device-row')).toHaveCount(3);
+  } finally {
+    await destroyAll(owner);
+  }
+});

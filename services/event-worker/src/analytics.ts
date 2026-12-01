@@ -286,6 +286,30 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
       }
     }
 
+    // ---- Device groups: aggregates of the member devices ----
+    const groupRows = await tx`
+      SELECT g.id, g.name, g.color, coalesce(array_agg(d.device_key ORDER BY d.device_key) FILTER (WHERE d.id IS NOT NULL), '{}') AS devices
+      FROM device_groups g LEFT JOIN device_group_members m ON m.group_id = g.id LEFT JOIN devices d ON d.id = m.device_id GROUP BY g.id ORDER BY g.name`;
+    const groups = groupRows.map((g: any) => {
+      const members = devices.filter((d) => g.devices.includes(d.deviceId));
+      const avail = members.filter((d) => d.availability !== null);
+      const dist = members.filter((d) => d.distanceMeters !== null);
+      const fieldMeans = Object.fromEntries(numeric.map((f) => {
+        const st = members.map((d) => d.fields[f.name]).filter((s) => s && s.n > 0 && s.mean !== null);
+        const n = st.reduce((a, s) => a + s.n, 0);
+        return [f.name, n ? st.reduce((a, s) => a + s.mean! * s.n, 0) / n : null];
+      }));
+      return {
+        id: g.id, name: g.name, color: g.color, devices: g.devices,
+        messages: members.reduce((a, d) => a + d.messages, 0),
+        meanAvailability: avail.length ? avail.reduce((a, d) => a + d.availability!, 0) / avail.length : null,
+        distanceMeters: dist.length ? dist.reduce((a, d) => a + d.distanceMeters!, 0) : null,
+        outliers: members.reduce((a, d) => a + d.outliers, 0),
+        fieldMeans,
+      };
+    });
+    if (groups.length) methods.push('Group figures aggregate the member devices: message totals, mean availability, total distance, outlier counts, and field means weighted by each device\'s sample count. A device in several groups counts in each.');
+
     // ---- Overview ----
     const [ov] = await tx`
       SELECT count(*)::int AS n, count(lat)::int AS pos, min(measured_at) AS first, max(measured_at) AS last, count(DISTINCT device_id)::int AS devs
@@ -313,7 +337,7 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
         version: schemaRow?.version ?? null, mapping,
         numericFields: numeric.map((f) => ({ name: f.name, label: f.label ?? f.name, unit: f.unit ?? null, semantic: semanticOf[f.name] ?? null })),
       },
-      devices, fields, outliers: outliersTop, geofences, alerts, spatial, methods, limitations,
+      devices, groups, fields, outliers: outliersTop, geofences, alerts, spatial, methods, limitations,
     } satisfies AnalyticsResult;
   }) as Promise<AnalyticsResult>;
 }

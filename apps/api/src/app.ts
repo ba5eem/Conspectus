@@ -25,6 +25,7 @@ import { registerAdmin } from './routes/admin.ts';
 import { registerStatus, startStatusSampler } from './routes/status.ts';
 import { registerFeedback } from './routes/feedback.ts';
 import { registerDemo, startDemoManager } from './demo.ts';
+import { registerGroups } from './routes/groups.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
 import { setIngestObserver } from './ingest-core.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
@@ -114,6 +115,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAuth(app, ctx);
   registerEvents(app, ctx);
   registerResearch(app, ctx);
+  registerGroups(app, ctx);
   registerHistory(app, ctx);
   registerAnalytics(app, ctx);
   registerReports(app, ctx);

@@ -63,6 +63,7 @@ export function MapView(p: Props) {
         paint: {
           'circle-radius': 6, 'circle-stroke-width': 2, 'circle-stroke-color': '#0b1220',
           'circle-color': ['case', ['get', 'playback'], ['case', ['==', ['get', 'status'], 'measured'], '#d97706', '#fde68a'],
+            ['!=', ['get', 'color'], ''], ['get', 'color'],
             ['==', ['get', 'source'], 'manual'], '#a78bfa', ['get', 'online'], '#14b8a6', '#94a3b8'],
           'circle-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1],
           'circle-stroke-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1],
@@ -90,7 +91,7 @@ export function MapView(p: Props) {
       features: p.devices.filter((d) => d.position).map((d) => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [d.position.lon, d.position.lat] },
         properties: { deviceId: d.deviceId, online: d.online, source: d.position.source, selected: d.deviceId === p.selected,
-          playback: p.variant === 'playback', status: d.status ?? 'measured' },
+          playback: p.variant === 'playback', status: d.status ?? 'measured', color: d.color ?? '' },
       })),
     });
   }, [loaded, p.devices, p.selected, p.variant]);

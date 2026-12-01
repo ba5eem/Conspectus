@@ -71,7 +71,9 @@ async function processRow(tx: Tx, row: any): Promise<{ lat: number | null; lon: 
   const rules = await tx`
     SELECT r.id, r.name, r.field, r.op, r.threshold, s.firing AS prev
     FROM alert_rules r LEFT JOIN alert_rule_state s ON s.rule_id = r.id AND s.device_id = ${row.device_id}
-    WHERE r.active`;
+    WHERE r.active
+      AND (r.target_device_id IS NULL OR r.target_device_id = ${row.device_id})
+      AND (r.target_group_id IS NULL OR EXISTS (SELECT 1 FROM device_group_members m WHERE m.group_id = r.target_group_id AND m.device_id = ${row.device_id}))`;
   for (const r of rules) {
     const v = payload[r.field];
     if (typeof v !== 'number') continue;

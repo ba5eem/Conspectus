@@ -108,7 +108,8 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 | `integration/status-feedback.test.ts` | Status page (real samples, no internals, notices, maintenance) and feedback (kinds, auth, strict diagnostics, path stripping, operator email, triage, audit) |
 | `unit/demo.test.ts` | Demo scenarios valid, bounded, continuous, deterministic |
 | `integration/demo.test.ts` | Demo off by default; real event provisioned and fed through ingestion; anonymous state, meta and tracks; no tokens; read-only; researcher capacity unaffected; system account suspended; disabling destroys |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 8 browser tests (incl. observer view, anonymous public page, platform admin, status page and feedback, live demo): landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, LoRaWAN integration creation, device detail panel with warning highlight |
+| `integration/groups.test.ts` | Device groups: CSV grouping, CRUD and validation, group- and device-targeted rules, analytics aggregates, observer read-only, delete cascade |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 9 browser tests (incl. observer view, anonymous public page, platform admin, status page and feedback, live demo, device groups): landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, LoRaWAN integration creation, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

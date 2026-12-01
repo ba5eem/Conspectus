@@ -58,6 +58,8 @@ export interface AnalyticsResult {
   outliers: { deviceId: string; field: string; measuredAt: string; messageId: string; value: number; score: number }[];
   geofences: { name: string; enters: number; exits: number; timeInside: { deviceId: string; seconds: number }[] }[];
   alerts: { total: number; byKind: Record<string, number>; bySource: { source: string; count: number }[]; byDevice: { deviceId: string; count: number }[]; timeline: { t: string; count: number }[] };
+  /** Device groups (ADR 0022): aggregates of member devices, for group comparison. */
+  groups?: { id: string; name: string; color: string; devices: string[]; messages: number; meanAvailability: number | null; distanceMeters: number | null; outliers: number; fieldMeans: Record<string, number | null> }[];
   spatial: null | { bbox: [number, number, number, number]; hullAreaKm2: number | null; cellSizeDeg: number; cells: [number, number, number][] };
   methods: string[];
   limitations: string[];

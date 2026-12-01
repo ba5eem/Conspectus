@@ -95,7 +95,13 @@ services:
     <<: *app
     command: ["node", "apps/api/src/main.ts"]
     restart: unless-stopped
-    ports: ["127.0.0.1:8080:3000"]
+    ports: ["127.0.0.1:8080:3000", "127.0.0.1:1883:1883", "127.0.0.1:8883:8883"]
+    environment:
+      <<: *app-env
+      MQTT_TLS_CERT_FILE: /run/certs/mqtt.crt
+      MQTT_TLS_KEY_FILE: /run/certs/mqtt.key
+    # Dev TLS certificate from scripts/dev-certs.sh (git-ignored). TLS listener is off if absent.
+    volumes: ["./infrastructure/dev-certs:/run/certs:ro"]
     labels:
       io.conspectus.managed: "true"
       io.conspectus.role: api
@@ -140,8 +146,11 @@ services:
       <<: *app-env
       API_URL: http://api:3000
       MAILPIT_URL: http://mailpit:8025
+      MQTT_URL: mqtt://api:1883
+      MQTTS_URL: mqtts://api:8883
+      MQTT_CA_FILE: /run/certs/mqtt.crt
     # Socket is used only to verify that event resources are created and removed.
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock", "./infrastructure/dev-certs:/run/certs:ro"]
     depends_on:
       api: { condition: service_healthy }
       orchestrator: { condition: service_healthy }
@@ -171,6 +180,7 @@ services:
     restart: "no"
     environment:
       API_URL: http://api:3000
+      MQTT_URL: mqtt://api:1883
 
   tools:
     # Dependency management: docker compose run --rm tools npm install <pkg>

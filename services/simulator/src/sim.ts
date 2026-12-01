@@ -22,6 +22,10 @@ export interface SimOptions {
   seed?: number;
   fields?: { latitude: string; longitude: string };
   log?: (msg: string) => void;
+  /** Transport: REST (default) or MQTT (QoS 1, results read from the device's ack topic). */
+  protocol?: 'http' | 'mqtt';
+  mqttUrl?: string;
+  mqttCa?: string | Buffer;
 }
 
 export interface SimStats { generated: number; sent: number; accepted: number; duplicates: number; rejected: number; requests: number; retries: number; errors: string[] }
@@ -73,7 +77,47 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
   const lastSent = o.devices.map(() => null as Record<string, unknown> | null);
   const url = `${o.apiUrl.replace(/\/$/, '')}/api/v1/ingest/${encodeURIComponent(o.slug)}/telemetry`;
 
+  // ---- MQTT transport ----
+  const mqttClients = new Map<string, any>();
+  let mqttPublishes = 0;
+  let mqttAcks = 0;
+  async function mqttClient(dev: SimDevice): Promise<any> {
+    let c = mqttClients.get(dev.deviceId);
+    if (c) return c;
+    const mqtt: any = await import('mqtt');
+    const base = `conspectus/v1/${o.slug}/devices/${dev.deviceId}`;
+    c = await mqtt.connectAsync(o.mqttUrl ?? 'mqtt://localhost:1883', {
+      username: o.slug, password: dev.token, clientId: `sim-${dev.deviceId}-${runId}`, reconnectPeriod: 1000, connectTimeout: 10_000,
+      ...(o.mqttCa ? { ca: o.mqttCa } : {}),
+    });
+    c.on('message', (_t: string, payload: Buffer) => {
+      const body = JSON.parse(payload.toString());
+      mqttAcks++;
+      stats.accepted += body.accepted ?? 0;
+      stats.duplicates += body.duplicates ?? 0;
+      stats.rejected += body.rejected ?? 0;
+    });
+    await c.subscribeAsync(`${base}/ack`, { qos: 1 });
+    mqttClients.set(dev.deviceId, c);
+    return c;
+  }
+  async function publishMqtt(dev: SimDevice, batch: Record<string, unknown>[]): Promise<boolean> {
+    try {
+      const c = await mqttClient(dev);
+      stats.requests++;
+      // Resolves on PUBACK, which the platform sends only after the batch is committed.
+      await c.publishAsync(`conspectus/v1/${o.slug}/devices/${dev.deviceId}/telemetry`, JSON.stringify({ messages: batch }), { qos: 1 });
+      mqttPublishes++;
+      stats.sent += batch.length;
+      return true;
+    } catch (e) {
+      stats.errors.push(`${dev.deviceId}: MQTT ${(e as Error).message}`);
+      return false;
+    }
+  }
+
   async function post(dev: SimDevice, batch: Record<string, unknown>[]): Promise<boolean> {
+    if (o.protocol === 'mqtt') return publishMqtt(dev, batch);
     for (let attempt = 0; attempt < 6; attempt++) {
       if (attempt > 0) { stats.retries++; await sleep(Math.min(100 * 2 ** attempt, 3000)); }
       try {
@@ -123,6 +167,12 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
       if (!(await post(o.devices[i], batch))) break;
       buffers[i].splice(0, batch.length);
     }
+  }
+  if (o.protocol === 'mqtt') {
+    const deadline = Date.now() + 15_000;
+    while (mqttAcks < mqttPublishes && Date.now() < deadline) await sleep(100);
+    if (mqttAcks < mqttPublishes) stats.errors.push(`missing ${mqttPublishes - mqttAcks} ack messages`);
+    await Promise.all([...mqttClients.values()].map((c) => c.endAsync()));
   }
   o.log(`simulation done: ${JSON.stringify(stats)}`);
   return stats;

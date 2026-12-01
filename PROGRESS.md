@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** M1 complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-M1.md`.
+**Current milestone:** S1 (MQTT ingestion) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S1-MQTT.md`.
 
 ## Log
 
@@ -25,6 +25,12 @@
 - Lifecycle demo with Docker resource snapshots: `docs/demo/m1-lifecycle-demo.md`.
 - Verified that a recreated API container is re-attached to live event networks by reconcile.
 - Handoff: `docs/HANDOFF-M1.md`.
+
+### 2026-12-01: S1 MQTT ingestion (PR s1/mqtt-ingestion)
+- Owner chose MQTT ingestion. Embedded Aedes broker in `api` (ADR 0008): slug and token auth, topic ACL, commit-before-PUBACK, ack-topic results, revocation sweep, TLS on 8883.
+- Extracted `apps/api/src/ingest-core.ts`, shared by REST and MQTT.
+- Simulator `--protocol mqtt`; UI Data tab shows MQTT connection details.
+- Tests: 57/57 Vitest (9 new MQTT), 3/3 Playwright.
 
 ## Disk
 

@@ -1,5 +1,7 @@
 # M1 handoff (MVP)
 
+> Update 2026-12-01: stretch milestone **S1 MQTT ingestion** is complete. See [HANDOFF-S1-MQTT.md](HANDOFF-S1-MQTT.md).
+
 Date: 2026-12-01 · Scope: spec §0.1 milestones M0 and M1 · Everything below was verified locally on the dev Mac (Apple Silicon, Docker Desktop at 4 GB) and in GitHub Actions CI unless marked otherwise.
 
 ## 1. What works (verified)

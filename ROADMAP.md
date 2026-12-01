@@ -25,6 +25,17 @@ Monorepo, persistent docs, Compose stack (PostGIS, Redis, Mailpit), containerize
 
 M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdomains (Traefik routing is stretch), live map refreshed by polling instead of WebSockets, owner-only roles.
 
+## S1: MQTT ingestion (owner-selected, 2026-12-01)
+
+1. Broker endpoint: `mqtt://` :1883 and `mqtts://` :8883 (TLS when a certificate is configured)
+2. Device auth: username = event slug, password = device token; unknown, revoked or non-live gets refused
+3. Topic ACL: publish own telemetry topic only, subscribe own ack topic only; no retain or wildcards
+4. Same pipeline as REST: validation, idempotency, duplicates, batches, out-of-order, event window
+5. QoS 1/2 acknowledgement only after commit; per-message results on the ack topic; semantics documented
+6. Revocation, rotation and event destruction disconnect live sessions
+7. Simulator `--protocol mqtt`
+8. Automated tests for all of the above, including isolation and TLS
+
 ## Stretch (owner picks the order)
 
-MQTT and WebSocket ingestion; LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Traefik subdomain routing and TLS; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+WebSocket ingestion; LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Traefik subdomain routing and TLS; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

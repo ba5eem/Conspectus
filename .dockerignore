@@ -8,3 +8,4 @@ docs
 artifacts
 *.md
 !README.md
+infrastructure/dev-certs

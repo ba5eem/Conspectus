@@ -18,6 +18,13 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
     provisionedAt: e.provisioned_at, destroyedAt: e.destroyed_at, destroyRequestedAt: e.destroy_requested_at,
     provisionMs: e.provision_ms, teardownMs: e.teardown_ms, lastError: e.last_error,
     ingestUrl: `${ctx.cfg.publicBaseUrl}/api/v1/ingest/${e.slug}/telemetry`,
+    mqtt: {
+      url: process.env.PUBLIC_MQTT_URL ?? 'mqtt://localhost:1883',
+      tlsUrl: process.env.PUBLIC_MQTTS_URL ?? 'mqtts://localhost:8883',
+      username: e.slug,
+      telemetryTopic: `conspectus/v1/${e.slug}/devices/<device_id>/telemetry`,
+      ackTopic: `conspectus/v1/${e.slug}/devices/<device_id>/ack`,
+    },
     ...(receipt ? { deletionReceipt: receipt } : {}),
   };
 }

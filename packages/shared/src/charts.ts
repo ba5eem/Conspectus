@@ -43,17 +43,17 @@ const timeLabel = (ms: number, span: number) => {
 };
 
 /** Single-series line over time (e.g. mean per time bucket). */
-export function lineChart(o: { points: { t: number; v: number; n?: number }[]; unit?: string | null; label: string; width?: number; height?: number; theme?: ChartTheme }): string {
+export function lineChart(o: { points: { t: number; v: number; n?: number }[]; unit?: string | null; label: string; width?: number; height?: number; theme?: ChartTheme; zeroBased?: boolean; emptyText?: string }): string {
   const th = o.theme ?? PRINT_THEME;
   const w = o.width ?? 520;
   const h = o.height ?? 180;
   const m = { l: 48, r: 12, t: 10, b: 24 };
-  if (o.points.length === 0) return frame(w, h, `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${th.muted}">No data</text>`, o.label, th);
+  if (o.points.length === 0 || (o.emptyText && o.points.every((p) => p.v === 0))) return frame(w, h, `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${th.muted}">${esc(o.emptyText ?? 'No data')}</text>`, o.label, th);
   const ts = o.points.map((p) => p.t);
   const vs = o.points.map((p) => p.v);
   const t0 = Math.min(...ts);
   const t1 = Math.max(...ts) === t0 ? t0 + 1 : Math.max(...ts);
-  const yt = niceTicks(Math.min(...vs), Math.max(...vs));
+  const yt = niceTicks(o.zeroBased ? Math.min(0, ...vs) : Math.min(...vs), Math.max(...vs, o.zeroBased ? 1 : -Infinity));
   const y0 = yt[0];
   const y1 = yt[yt.length - 1] === y0 ? y0 + 1 : yt[yt.length - 1];
   const X = (t: number) => m.l + ((t - t0) / (t1 - t0)) * (w - m.l - m.r);

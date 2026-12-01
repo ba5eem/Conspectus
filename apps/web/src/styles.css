@@ -1,6 +1,7 @@
 :root {
   --bg: #f6f8fb; --panel: #ffffff; --panel-2: #eef2f7; --text: #0f172a; --muted: #5b6b82; --border: #dbe2ec;
   --accent: #0d9488; --accent-2: #14b8a6; --accent-ink: #ffffff; --warn: #b45309; --danger: #dc2626; --violet: #7c3aed;
+  --viz-1: #2a78d6; --viz-2: #eb6834; --viz-alert: #e34948;
   --radius: 10px; --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 16px rgba(15, 23, 42, .05);
   color-scheme: light;
 }
@@ -8,6 +9,7 @@
   :root {
     --bg: #0b1220; --panel: #111a2e; --panel-2: #17223a; --text: #e6edf7; --muted: #8ea2c0; --border: #22304d;
     --accent: #2dd4bf; --accent-2: #5eead4; --accent-ink: #042f2e; --warn: #f59e0b; --danger: #f87171; --violet: #a78bfa;
+    --viz-1: #3987e5; --viz-2: #d95926; --viz-alert: #e66767;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3); color-scheme: dark;
   }
 }
@@ -133,3 +135,22 @@ button.link { background: none; border: 0; color: var(--accent); padding: 0; fon
 .controls .dates { display: grid; grid-template-columns: 1fr; gap: .4rem; margin-bottom: .5rem; }
 .controls .dates input { min-width: 0; }
 table.compare td.warn { color: var(--warn); font-weight: 600; }
+
+/* Analytics (ADR 0013) */
+.controls-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.controls-row label.inline { flex-direction: row; align-items: center; gap: .4rem; flex: 0 0 auto; }
+.controls-row label.inline select, .controls-row label.inline input { width: auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; margin-bottom: .5rem; }
+.tiles > div { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .8rem; display: flex; flex-direction: column; }
+.tiles strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.tiles span { font-size: .78rem; color: var(--muted); }
+.table-scroll { overflow-x: auto; }
+table.data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.data-table th, table.data-table td { padding: .3rem .5rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+table.data-table th:first-child, table.data-table tbody th { text-align: left; }
+.chart svg { width: 100%; height: auto; display: block; }
+.analytics label.inline { flex-direction: row; align-items: center; gap: .4rem; flex: 0 0 auto; }
+.analytics label.inline select { width: auto; }
+.small-map { height: 260px; position: relative; border-radius: var(--radius); overflow: hidden; }
+ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .35rem; }
+.warn-text { color: var(--warn); }

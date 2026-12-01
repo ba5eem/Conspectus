@@ -85,6 +85,16 @@ test('live map shows devices, updates, and opens the device detail panel', async
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByTestId('annotations')).toContainText('Drone launched');
     await page.screenshot({ path: 'test-results/event-playback.png' });
+
+    // Analytics (S6): computed on demand by the event worker, with methods and limitations.
+    await page.getByRole('button', { name: 'Analytics', exact: true }).click();
+    await page.getByTestId('run-analytics').click();
+    await expect(page.getByTestId('analytics-status')).toContainText('Generated', { timeout: 30_000 });
+    await expect(page.getByTestId('analytics-overview')).toContainText('2messages');
+    await expect(page.getByTestId('analytics-devices')).toContainText('drone-e2e');
+    await expect(page.getByTestId('trend-chart').locator('svg')).toBeVisible();
+    await expect(page.getByTestId('limitations')).toContainText('bounded diagnostic store');
+    await page.screenshot({ path: 'test-results/event-analytics.png', fullPage: true });
   } finally {
     await destroyAll(c);
   }

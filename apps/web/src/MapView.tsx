@@ -17,6 +17,10 @@ interface Props {
   /** Playback (ADR 0012): recorded positions are drawn in amber with trails, never like live ones. */
   variant?: 'live' | 'playback';
   trails?: { deviceId: string; coords: [number, number][] }[];
+  /** Analytics heat grid: [lat, lon, count] cell centres. */
+  heat?: [number, number, number][];
+  /** [west, south, east, north]: fit the view once loaded. */
+  fitBounds?: [number, number, number, number];
 }
 
 export function MapView(p: Props) {
@@ -35,6 +39,11 @@ export function MapView(p: Props) {
       m.addSource('draft', { type: 'geojson', data: empty });
       m.addSource('devices', { type: 'geojson', data: empty });
       m.addSource('trails', { type: 'geojson', data: empty });
+      m.addSource('heat', { type: 'geojson', data: empty });
+      m.addLayer({ id: 'heat', type: 'heatmap', source: 'heat', paint: {
+        'heatmap-weight': ['interpolate', ['linear'], ['get', 'w'], 0, 0, 1, 1], 'heatmap-radius': 22, 'heatmap-opacity': 0.75,
+        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(42,120,214,0)', 0.3, '#9ec5f0', 0.6, '#2a78d6', 1, '#0d3a75'],
+      } });
       m.addLayer({ id: 'fences-fill', type: 'fill', source: 'fences', paint: { 'fill-color': '#2dd4bf', 'fill-opacity': 0.12 } });
       m.addLayer({ id: 'fences-line', type: 'line', source: 'fences', paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-dasharray': [2, 1] } });
       m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#f59e0b', 'line-width': 2 } });
@@ -85,6 +94,19 @@ export function MapView(p: Props) {
       })),
     });
   }, [loaded, p.devices, p.selected, p.variant]);
+
+  useEffect(() => {
+    if (!loaded || !map.current) return;
+    const max = Math.max(1, ...(p.heat ?? []).map((c) => c[2]));
+    (map.current.getSource('heat') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: (p.heat ?? []).map(([lat, lon, n]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { w: n / max } })),
+    });
+    if (p.fitBounds) {
+      const [w, s, e, n] = p.fitBounds;
+      map.current.fitBounds([[w, s], [e, n]], { padding: 30, maxZoom: 17, duration: 0 });
+    }
+  }, [loaded, p.heat, p.fitBounds]);
 
   useEffect(() => {
     if (!loaded || !map.current) return;

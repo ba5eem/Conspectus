@@ -129,7 +129,7 @@ export function AnalyticsTab({ ev }: { ev: any }) {
               <h4>By source</h4>
               <Svg svg={hbars({ theme: CSS_THEME, label: 'Alerts by source', items: r.alerts.bySource.slice(0, 10).map((x) => ({ label: x.source, value: x.count })) })} />
               <h4>Over time</h4>
-              <Svg svg={lineChart({ theme: CSS_THEME, label: 'Alerts over time', height: 140, points: r.alerts.timeline.map((x) => ({ t: new Date(x.t).getTime(), v: x.count })) })} />
+              <Svg svg={lineChart({ theme: CSS_THEME, label: 'Alerts over time', height: 140, zeroBased: true, emptyText: 'No alerts in the window', points: r.alerts.timeline.map((x) => ({ t: new Date(x.t).getTime(), v: x.count })) })} />
             </div>
             <div className="card">
               <h3>Geofences</h3>

@@ -107,3 +107,4 @@ None.
 
 ### 2026-12-01: S14 public live demo (PR s14-public-demo)
 - Control migration 0006 (`is_demo`, `demo_scenario`). Four deterministic synthetic scenarios; API demo manager feeding them through the genuine ingestion core into shared isolated stacks (operator-enabled, default off, outside researcher capacity); read-only, rate-limited demo API; Launch live demo, scenario list and viewer with replay. ADR 0021, group handoff `docs/HANDOFF-PUBLIC-ADMIN.md`.
+- Tests: 159/159 Vitest (5 new), 8/8 Playwright (new live demo flow).

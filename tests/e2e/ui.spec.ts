@@ -104,6 +104,15 @@ test('live map shows devices, updates, and opens the device detail panel', async
     const pdf = await page.request.get(await preview.getAttribute('href') as string);
     expect(pdf.headers()['content-type']).toBe('application/pdf');
     expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+
+    // Complete event archive (S8): built by the event worker, downloadable from the Data tab.
+    await page.getByRole('button', { name: 'Data', exact: true }).click();
+    await page.getByTestId('request-archive').click();
+    const dl = page.getByTestId('archives').getByRole('link', { name: 'Download' });
+    await expect(dl).toBeVisible({ timeout: 90_000 });
+    const zip = await page.request.get(await dl.getAttribute('href') as string);
+    expect(zip.headers()['content-type']).toBe('application/zip');
+    expect((await zip.body()).subarray(0, 2).toString()).toBe('PK');
   } finally {
     await destroyAll(c);
   }

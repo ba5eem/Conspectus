@@ -23,6 +23,7 @@
     "aedes": "^1.2.0",
     "dockerode": "^4.0.4",
     "fastify": "^5.2.1",
+    "hyparquet-writer": "^0.18.1",
     "ioredis": "^5.4.2",
     "mqtt": "^5.17.0",
     "nodemailer": "^6.10.0",
@@ -30,6 +31,7 @@
     "postgres": "^3.4.5",
     "svg-to-pdfkit": "^0.1.8",
     "ws": "^8.23.1",
+    "yazl": "^3.3.1",
     "zod": "^3.24.2"
   },
   "devDependencies": {
@@ -40,6 +42,7 @@
     "@types/pdfkit": "^0.17.7",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
+    "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "maplibre-gl": "^5.1.1",
     "react": "^19.0.0",

@@ -69,9 +69,13 @@ Ingestion to pushed snapshot: under 1.5 s end to end in tests, including the 200
 
 Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 MiB. Idle WSS and MQTTS connections through Traefik stay up for more than 65 s (the Traefik v3 default read timeout would cut them at 60 s).
 
+### S8: Event archive (2026-12-01)
+
+`scripts/measure-archive.ts`: 50,000 messages, archive in 20 s, 3.4 MiB, worker 44 → 86 MiB peak; 120,000 messages, 24 s, 8.0 MiB, 45 → 94 MiB peak (limit 128 MiB). Memory is roughly flat in dataset size (streamed).
+
 ### M1 test inventory
 
-`docker compose run --rm test`: **109 tests in 19 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
+`docker compose run --rm test`: **115 tests in 20 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|
@@ -94,7 +98,8 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 | `unit/charts.test.ts` | SVG chart builders: ticks, number formatting, escaping, tooltips, empty states |
 | `integration/analytics.test.ts` | Analytics with hand-derived expectations: intervals, gaps, availability formula, loss (regular vs irregular), distance, derived speed, battery rate, field stats/histogram/trend, z-score and IQR outliers, geofence time with gap cap, alert breakdowns, spatial grid, preflight exclusion, single active run, JSON download, owner-only, validation |
 | `integration/reports.test.ts` | PDF reports: worker generation, single active job, inline/attachment headers, page-count range, decoded text for every section, data and honest labels (provisional, silent devices, time zone, no tokens), owner-only, file-name validation |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, device detail panel with warning highlight |
+| `integration/archive.test.ts` | Event archive: worker build, single job, download size and SHA-256, unzip, layout, manifest checksums and completeness, original payload key order, CSV quoting, Parquet read-back, Excel rows, GeoJSON, alerts, annotations, analytics, report, diagnostics, credential scan, 24 h expiry (410), delete, owner-only, GeoJSON export |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

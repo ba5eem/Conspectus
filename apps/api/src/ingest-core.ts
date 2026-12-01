@@ -78,6 +78,8 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
       row: {
         device_id: device.id, message_id: v.messageId, measured_at: v.measuredAt!.toISOString(),
         schema_version: schemaRow?.version ?? null, is_test: v.measuredAt! < ev.starts_at, payload: msg,
+        // As received (key order and every field kept); jsonb alone normalizes (ADR 0015).
+        payload_text: JSON.stringify(msg),
       },
     });
   });
@@ -85,10 +87,10 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   await db.begin(async (tx) => {
     if (toInsert.length) {
       const inserted = await tx`
-        INSERT INTO telemetry_raw (device_id, message_id, measured_at, schema_version, is_test, payload)
-        SELECT device_id, message_id, measured_at, schema_version, is_test, payload
+        INSERT INTO telemetry_raw (device_id, message_id, measured_at, schema_version, is_test, payload, payload_text)
+        SELECT device_id, message_id, measured_at, schema_version, is_test, payload, payload_text
         FROM jsonb_to_recordset(${tx.json(toInsert.map((t) => t.row) as any)})
-          AS x(device_id uuid, message_id text, measured_at timestamptz, schema_version int, is_test boolean, payload jsonb)
+          AS x(device_id uuid, message_id text, measured_at timestamptz, schema_version int, is_test boolean, payload jsonb, payload_text text)
         ON CONFLICT (device_id, message_id) DO NOTHING
         RETURNING message_id`;
       const fresh = new Set(inserted.map((r: any) => r.message_id));

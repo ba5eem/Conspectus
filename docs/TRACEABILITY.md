@@ -118,3 +118,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 5 | Data quality, limitations, methodology, provisional label | data-quality page, banner | reports.test ("PROVISIONAL", silent device, "No AI") | ✅ |
 | 6 | Preview and download, owner-only | inline/attachment, Reports tab | reports.test headers and 404s; e2e fetch | ✅ |
 | 7 | Automated tests decoding the PDF | `tests/pdf.ts` | 3 + 2 + e2e | ✅ |
+
+## S8: Complete event archive
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | §17 archive layout and formats | `event-worker/src/archive.ts`, `xlsx.ts` | archive.test "documented layout…", "every message in each telemetry format" | ✅ |
+| 2 | Original payloads; no credentials | migration `0006` `payload_text`, `ingest-core.ts`, `exportrows.ts` | archive.test key-order check; credential scan of every file | ✅ |
+| 3 | Manifest with checksums and completeness | manifest entry | archive.test recomputes every SHA-256 and size | ✅ |
+| 4 | Streaming, bounded memory, beside ingestion | separate worker pool, cursors, chunk sink | `scripts/measure-archive.ts` (50k/120k, peak 86/94 MiB) | ✅ |
+| 5 | Owner-only, 24 h expiry, retention, quota, deletion | `routes/archives.ts`, housekeeping | archive.test "expires…, can be deleted, owner-only" | ✅ |
+| 6 | Individual GeoJSON export | `routes/research.ts` `export.geojson` | archive.test "individual GeoJSON export" | ✅ |
+| 7 | Automated tests | `archive.test.ts`, e2e | 6 + 1 | ✅ |

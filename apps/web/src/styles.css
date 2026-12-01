@@ -109,3 +109,27 @@ table { border-collapse: collapse; width: 100%; }
 .live-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa3ad; display: inline-block; }
 .live-status .dot.live { background: #2fb36d; box-shadow: 0 0 0 3px rgba(47, 179, 109, 0.2); }
 .live-status .dot.polling { background: #e0a526; }
+
+/* Historical playback (ADR 0012): amber, so recorded positions never look live. */
+.playback-banner { background: color-mix(in srgb, #f59e0b 16%, var(--panel)); border: 1px solid #f59e0b; color: var(--text); border-radius: var(--radius); padding: .5rem .8rem; margin-bottom: .75rem; font-size: .88rem; }
+.controls .row { display: flex; gap: .5rem; align-items: flex-end; margin-bottom: .5rem; }
+.controls label.inline { flex-direction: row; align-items: center; gap: .4rem; flex: 0 0 auto; }
+.controls label.inline select { width: auto; }
+.scrubber { position: relative; padding-bottom: 14px; margin: .4rem 0 .6rem; }
+.scrubber input[type=range] { width: 100%; padding: 0; accent-color: #d97706; background: transparent; border: 0; }
+.scrubber .ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; }
+.tick { position: absolute; width: 4px; height: 12px; padding: 0; border-radius: 2px; transform: translateX(-2px); border: 0; cursor: pointer; }
+.alert-tick { background: var(--danger); }
+.note-tick { background: var(--violet); }
+label.check { flex-direction: row; align-items: center; gap: .35rem; color: var(--text); }
+label.check input { width: auto; }
+table.compare { width: 100%; }
+table.compare tr { cursor: pointer; }
+table.compare tr.sel { background: color-mix(in srgb, #f59e0b 12%, transparent); }
+table.compare th, table.compare td { padding: .25rem .35rem; text-align: left; white-space: nowrap; }
+ul.notes { list-style: none; padding: 0; margin: 0 0 .5rem; }
+ul.notes li { display: flex; align-items: center; gap: .35rem; padding: .2rem 0; border-bottom: 1px solid var(--border); }
+button.link { background: none; border: 0; color: var(--accent); padding: 0; font-size: inherit; }
+.controls .dates { display: grid; grid-template-columns: 1fr; gap: .4rem; margin-bottom: .5rem; }
+.controls .dates input { min-width: 0; }
+table.compare td.warn { color: var(--warn); font-weight: 600; }

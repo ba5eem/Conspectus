@@ -67,6 +67,24 @@ test('live map shows devices, updates, and opens the device detail panel', async
     await expect(detail).toContainText('10.31050, 123.97840');
     await expect(detail.locator('tr.warn')).toContainText('temperature');
     await page.screenshot({ path: 'test-results/event-map.png' });
+
+    // Historical playback (S5): a separate, clearly labelled mode with a scrubber, values and annotations.
+    await ingest(ev.slug, dev.token, { message_id: 'e2e-2', timestamp: new Date(Date.now() + 1000).toISOString(), lat: center.lat + 0.002, lon: center.lon + 0.002, temperature: 30 });
+    await page.getByRole('button', { name: 'Playback', exact: true }).click();
+    await expect(page.getByTestId('playback-banner')).toContainText('These are not current positions');
+    const scrubber = page.getByTestId('scrubber');
+    await expect(scrubber).toBeVisible();
+    await scrubber.focus();
+    await scrubber.press('End');
+    await expect(page.getByTestId('playback-values')).toContainText('30 °C');
+    await scrubber.press('Home'); // range starts on the whole second before the first measurement
+    await expect(page.getByTestId('playback-values')).toContainText('no data yet');
+    await scrubber.press('ArrowRight');
+    await expect(page.getByTestId('playback-values')).toContainText('42.5 °C');
+    await page.getByPlaceholder(/^Note at/).fill('Drone launched');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByTestId('annotations')).toContainText('Drone launched');
+    await page.screenshot({ path: 'test-results/event-playback.png' });
   } finally {
     await destroyAll(c);
   }

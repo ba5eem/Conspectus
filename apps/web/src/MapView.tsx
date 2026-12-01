@@ -14,6 +14,9 @@ interface Props {
   drawing: boolean;
   draft: [number, number][];
   onDraftPoint: (p: [number, number]) => void;
+  /** Playback (ADR 0012): recorded positions are drawn in amber with trails, never like live ones. */
+  variant?: 'live' | 'playback';
+  trails?: { deviceId: string; coords: [number, number][] }[];
 }
 
 export function MapView(p: Props) {
@@ -31,19 +34,29 @@ export function MapView(p: Props) {
       m.addSource('fences', { type: 'geojson', data: empty });
       m.addSource('draft', { type: 'geojson', data: empty });
       m.addSource('devices', { type: 'geojson', data: empty });
+      m.addSource('trails', { type: 'geojson', data: empty });
       m.addLayer({ id: 'fences-fill', type: 'fill', source: 'fences', paint: { 'fill-color': '#2dd4bf', 'fill-opacity': 0.12 } });
       m.addLayer({ id: 'fences-line', type: 'line', source: 'fences', paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-dasharray': [2, 1] } });
       m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#f59e0b', 'line-width': 2 } });
       m.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 4, 'circle-color': '#f59e0b' } });
+      m.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#d97706', 'line-width': ['case', ['get', 'selected'], 4, 2.5], 'line-opacity': 0.75 } });
       m.addLayer({
         id: 'devices-halo', type: 'circle', source: 'devices',
-        paint: { 'circle-radius': ['case', ['get', 'selected'], 16, 11], 'circle-color': ['case', ['get', 'online'], '#2dd4bf', '#94a3b8'], 'circle-opacity': 0.25 },
+        paint: {
+          'circle-radius': ['case', ['get', 'selected'], 16, 11],
+          'circle-color': ['case', ['get', 'playback'], '#f59e0b', ['get', 'online'], '#2dd4bf', '#94a3b8'],
+          'circle-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.08, 0.25],
+        },
       });
       m.addLayer({
         id: 'devices', type: 'circle', source: 'devices',
         paint: {
           'circle-radius': 6, 'circle-stroke-width': 2, 'circle-stroke-color': '#0b1220',
-          'circle-color': ['case', ['==', ['get', 'source'], 'manual'], '#a78bfa', ['get', 'online'], '#14b8a6', '#94a3b8'],
+          'circle-color': ['case', ['get', 'playback'], ['case', ['==', ['get', 'status'], 'measured'], '#d97706', '#fde68a'],
+            ['==', ['get', 'source'], 'manual'], '#a78bfa', ['get', 'online'], '#14b8a6', '#94a3b8'],
+          'circle-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1],
+          'circle-stroke-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1],
         },
       });
       m.addLayer({
@@ -67,10 +80,21 @@ export function MapView(p: Props) {
       type: 'FeatureCollection',
       features: p.devices.filter((d) => d.position).map((d) => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [d.position.lon, d.position.lat] },
-        properties: { deviceId: d.deviceId, online: d.online, source: d.position.source, selected: d.deviceId === p.selected },
+        properties: { deviceId: d.deviceId, online: d.online, source: d.position.source, selected: d.deviceId === p.selected,
+          playback: p.variant === 'playback', status: d.status ?? 'measured' },
       })),
     });
-  }, [loaded, p.devices, p.selected]);
+  }, [loaded, p.devices, p.selected, p.variant]);
+
+  useEffect(() => {
+    if (!loaded || !map.current) return;
+    (map.current.getSource('trails') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: (p.trails ?? []).filter((t) => t.coords.length > 1).map((t) => ({
+        type: 'Feature', geometry: { type: 'LineString', coordinates: t.coords }, properties: { deviceId: t.deviceId, selected: t.deviceId === p.selected },
+      })),
+    });
+  }, [loaded, p.trails, p.selected]);
 
   useEffect(() => {
     if (!loaded || !map.current) return;

@@ -1,5 +1,6 @@
 import { Aedes, type Client } from 'aedes';
-import { createServer, type Server } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
+import { normalizeIp } from './ipallow.ts';
 import { createServer as createTlsServer } from 'node:tls';
 import { existsSync, readFileSync } from 'node:fs';
 import type { FastifyBaseLogger } from 'fastify';
@@ -29,7 +30,38 @@ export const mqttTopics = (slug: string, deviceKey: string) => ({
   ack: `conspectus/v1/${slug}/devices/${deviceKey}/ack`,
 });
 
-interface Session { eventId: string; slug: string; device: DeviceIdentity; telemetry: string; ack: string }
+interface Session { eventId: string; slug: string; ip: string; device: DeviceIdentity; telemetry: string; ack: string }
+
+/** Client IP: from the PROXY protocol header (trusted proxy listener) or the socket itself. */
+const clientIp = (c: Client): string => normalizeIp((c.conn as any)?.cxClientIp ?? (c.conn as any)?.remoteAddress);
+
+/**
+ * Reads a PROXY protocol v1 header ("PROXY TCP4 src dst sport dport\\r\\n") sent by the reverse
+ * proxy, records the original client address on the socket, then hands the socket to the broker.
+ * Only the trusted proxy may use this listener; anything else is closed (ADR 0018).
+ */
+export function proxyProtocolHandler(trusts: (addr: string) => boolean, handle: (s: Socket) => void, log: FastifyBaseLogger) {
+  return (socket: Socket) => {
+    if (!trusts(socket.remoteAddress ?? '')) { socket.destroy(); return; }
+    let buf = Buffer.alloc(0);
+    const timer = setTimeout(() => socket.destroy(), 5000);
+    const onData = (chunk: Buffer) => {
+      buf = Buffer.concat([buf, chunk]);
+      const end = buf.indexOf('\r\n');
+      if (end < 0) { if (buf.length > 108) socket.destroy(); return; }
+      socket.off('data', onData);
+      clearTimeout(timer);
+      const m = /^PROXY (TCP4|TCP6) ([0-9a-fA-F.:]+) [0-9a-fA-F.:]+ \d+ \d+$/.exec(buf.subarray(0, end).toString('latin1'));
+      if (!m) { log.warn('mqtt proxy listener: bad PROXY header'); socket.destroy(); return; }
+      (socket as any).cxClientIp = m[2];
+      const rest = buf.subarray(end + 2);
+      if (rest.length) socket.unshift(rest);
+      handle(socket);
+    };
+    socket.on('data', onData);
+    socket.on('error', () => {});
+  };
+}
 
 function authError(code: 3 | 4 | 5, message: string) {
   return Object.assign(new Error(message), { returnCode: code as any });
@@ -37,7 +69,7 @@ function authError(code: 3 | 4 | 5, message: string) {
 
 export interface MqttHandle { close(): Promise<void>; clientCount(): number }
 
-export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger): Promise<MqttHandle> {
+export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (addr: string) => boolean = () => false): Promise<MqttHandle> {
   const sessions = new WeakMap<Client, Session>();
   const connected = new Set<Client>();
 
@@ -51,17 +83,18 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger): Promise<MqttH
       (async () => {
         const slug = username ?? '';
         const token = password?.toString('utf8') ?? '';
+        const ip = clientIp(client);
         let ev: any;
         try {
-          ev = await resolveLiveEvent(ctx, slug);
+          ev = await resolveLiveEvent(ctx, slug, ip);
         } catch (e) {
-          if (e instanceof HttpError) return done(authError(e.status === 409 ? 5 : 4, 'bad credentials'), null);
+          if (e instanceof HttpError) return done(authError(e.status === 409 || e.status === 403 ? 5 : 4, e.status === 403 ? 'not authorized from this network' : 'bad credentials'), null);
           throw e;
         }
         const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
         if (!device) return done(authError(4, 'bad credentials'), null);
         const t = mqttTopics(slug, device.device_key);
-        sessions.set(client, { eventId: ev.id, slug, device, telemetry: t.telemetry, ack: t.ack });
+        sessions.set(client, { eventId: ev.id, slug, ip, device, telemetry: t.telemetry, ack: t.ack });
         done(null, true);
       })().catch((err) => {
         log.warn({ code: err?.code }, 'mqtt authenticate failed');
@@ -85,7 +118,7 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger): Promise<MqttH
       if (payload.length > MAX_MQTT_PAYLOAD) return cb(new Error('payload too large'));
 
       (async (): Promise<IngestSummary> => {
-        const ev = await resolveLiveEvent(ctx, s.slug);
+        const ev = await resolveLiveEvent(ctx, s.slug, s.ip);
         if (ev.id !== s.eventId) throw new HttpError(409, 'event_changed');
         const db = ctx.eventDbs.get(ev);
         if (!(await deviceStillValid(db, s.device))) throw new HttpError(401, 'device_revoked');
@@ -128,7 +161,7 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger): Promise<MqttH
       const s = sessions.get(c);
       if (!s) continue;
       try {
-        const ev = await resolveLiveEvent(ctx, s.slug);
+        const ev = await resolveLiveEvent(ctx, s.slug, s.ip);
         if (ev.id !== s.eventId || !(await deviceStillValid(ctx.eventDbs.get(ev), s.device))) c.close();
       } catch (e) {
         if (e instanceof HttpError) c.close();
@@ -139,6 +172,9 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger): Promise<MqttH
   const servers: Server[] = [];
   const port = Number(process.env.MQTT_PORT ?? 1883);
   servers.push(createServer(broker.handle).listen(port, '0.0.0.0'));
+  // Behind the TLS-terminating proxy: PROXY protocol carries the device's address (ADR 0018).
+  const proxyPort = Number(process.env.MQTT_PROXY_PORT ?? 0);
+  if (proxyPort) servers.push(createServer(proxyProtocolHandler(trustsProxy, (s) => broker.handle(s as any), log)).listen(proxyPort, '0.0.0.0'));
   const certFile = process.env.MQTT_TLS_CERT_FILE;
   const keyFile = process.env.MQTT_TLS_KEY_FILE;
   if (certFile && keyFile && existsSync(certFile) && existsSync(keyFile)) {

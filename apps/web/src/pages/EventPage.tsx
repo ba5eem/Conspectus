@@ -56,7 +56,7 @@ export function EventPage({ id }: { id: string }) {
           {tab === 'Alerts & rules' && <AlertsTab ev={ev} />}
           {tab === 'Data' && <DataTab ev={ev} />}
           {tab === 'Team' && canEdit(ev) && <TeamTab ev={ev} />}
-          {tab === 'Settings' && isOwner(ev) && <DangerZone ev={ev} onDone={load} />}
+          {tab === 'Settings' && isOwner(ev) && <><AccessSettings ev={ev} onSaved={load} /><DangerZone ev={ev} onDone={load} /></>}
         </>
       ) : null}
       {['scheduled', 'failed'].includes(ev.state) && <DangerZone ev={ev} onDone={load} />}
@@ -598,6 +598,57 @@ function TeamTab({ ev }: { ev: any }) {
           <div className="card"><h3>Audit log</h3><ul className="recent small" data-testid="audit">{audit.map((a, i) => <li key={i}>{new Date(a.at).toLocaleString()} · {a.actor} · <code>{a.action}</code> {a.detail?.email ?? ''}{a.detail?.role ? ` (${a.detail.from ? `${a.detail.from} → ` : ''}${a.detail.role})` : ''}</li>)}</ul></div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Visibility and IP restrictions (ADR 0018), owner only. */
+function AccessSettings({ ev, onSaved }: { ev: any; onSaved: () => void }) {
+  const a = ev.access ?? { public: { fields: [], alerts: false }, dashboardCidrs: [], ingestCidrs: [], disclosure: [] };
+  const [visibility, setVisibility] = useState(ev.visibility ?? 'private');
+  const [fields, setFields] = useState<string[]>(a.public.fields);
+  const [alerts, setAlerts] = useState<boolean>(a.public.alerts);
+  const [dash, setDash] = useState((a.dashboardCidrs as string[]).join('\n'));
+  const [ingest, setIngest] = useState((a.ingestCidrs as string[]).join('\n'));
+  const [schemaFields, setSchemaFields] = useState<any[]>([]);
+  const [result, setResult] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { api.get(`/api/events/${ev.id}/schema`).then((r) => setSchemaFields(r.schema?.definition.fields ?? []), () => {}); }, [ev.id]);
+  const lines = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+  async function save() {
+    try {
+      const r = await api.patch(`/api/events/${ev.id}/visibility`, { visibility, public: { fields, alerts }, dashboardCidrs: lines(dash), ingestCidrs: lines(ingest) });
+      setResult(r); setMsg('Saved.'); onSaved();
+    } catch (e) { setMsg(errorText(e)); }
+  }
+  const disclosure: string[] = result?.disclosure ?? a.disclosure;
+  return (
+    <div className="grid-2">
+      <div className="card form" data-testid="visibility">
+        <h3>Visibility</h3>
+        <label className="check"><input type="radio" name="vis" checked={visibility === 'private'} onChange={() => setVisibility('private')} /> Private: only you and your team</label>
+        <label className="check"><input type="radio" name="vis" checked={visibility === 'public'} onChange={() => setVisibility('public')} /> Public read-only page{ev.publicUrl && <> at <a href={ev.publicUrl}>{ev.publicUrl}</a></>}</label>
+        {visibility === 'public' && (
+          <>
+            <p className="small">Values shown publicly (positions are always shown):</p>
+            <div className="row wrap">{schemaFields.map((f: any) => (
+              <label key={f.name} className="check small"><input type="checkbox" checked={fields.includes(f.name)} onChange={(e) => setFields((x) => (e.target.checked ? [...x, f.name] : x.filter((y) => y !== f.name)))} /> {f.label ?? f.name}</label>
+            ))}{schemaFields.length === 0 && <span className="muted small">Define a schema to choose fields.</span>}</div>
+            <label className="check small"><input type="checkbox" checked={alerts} onChange={(e) => setAlerts(e.target.checked)} /> Show alerts</label>
+          </>
+        )}
+        <div className="card notice small"><strong>{visibility === 'public' ? 'Anyone with the link can see:' : 'If you make this event public, anyone with the link could see:'}</strong>
+          <ul className="methods">{disclosure.map((d) => <li key={d}>{d}</li>)}</ul></div>
+      </div>
+      <div className="card form">
+        <h3>IP restrictions</h3>
+        <p className="muted small">One IP address or CIDR range per line (for example <code>203.0.113.0/24</code>). Empty means no restriction.{result?.yourIp && <> Your address: <code>{result.yourIp}</code>.</>}</p>
+        <label>Dashboard and public page<textarea rows={3} value={dash} onChange={(e) => setDash(e.target.value)} placeholder="unrestricted" /></label>
+        <label>Device ingestion (REST, WebSocket, MQTT, LoRaWAN webhooks)<textarea rows={3} value={ingest} onChange={(e) => setIngest(e.target.value)} placeholder="unrestricted" /></label>
+        <p className="muted small">The dashboard list applies to everyone, including you; saving a list that excludes your current address is refused. LoRaWAN webhooks come from your network server's addresses.</p>
+        <button data-testid="save-access" onClick={save}>Save visibility and restrictions</button>
+        {msg && <p className="small" data-testid="access-msg">{msg}</p>}
+      </div>
     </div>
   );
 }

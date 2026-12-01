@@ -47,7 +47,7 @@ export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
   /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
   async function scope(req: FastifyRequest, need: Need = needFor(req)) {
     const user = await requireUser(ctx, req);
-    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    const { ev, role } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, need);
     return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);

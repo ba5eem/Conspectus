@@ -12,7 +12,7 @@ export function registerReports(app: FastifyInstance, ctx: Ctx): void {
   /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
   async function scope(req: FastifyRequest, need: Need = needFor(req)) {
     const user = await requireUser(ctx, req);
-    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    const { ev, role } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, need);
     return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const dto = (r: any) => ({ id: Number(r.id), status: r.status, requestedBy: r.requested_by, requestedAt: r.requested_at, startedAt: r.started_at, finishedAt: r.finished_at, bytes: r.bytes, pages: r.pages, error: r.error, includeTest: !!r.params?.includeTest });

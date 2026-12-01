@@ -28,10 +28,10 @@ const MAX_PENDING = 16;
 
 /** Application close codes (4000–4999 are free for applications). */
 export const WS_CLOSE = {
-  badRequest: 4400, unauthorized: 4401, notFound: 4404, notLive: 4409, tooManyPending: 4429, unavailable: 1011, shutdown: 1001,
+  badRequest: 4400, unauthorized: 4401, forbidden: 4403, notFound: 4404, notLive: 4409, tooManyPending: 4429, unavailable: 1011, shutdown: 1001,
 } as const;
 
-interface Conn { ws: WebSocket; slug: string; eventId?: string; device?: DeviceIdentity; queue: Promise<void>; pending: number; alive: boolean }
+interface Conn { ws: WebSocket; slug: string; ip: string; eventId?: string; device?: DeviceIdentity; queue: Promise<void>; pending: number; alive: boolean }
 
 const send = (ws: WebSocket, obj: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj)); };
 const closeWith = (ws: WebSocket, code: number, reason: string) => { if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(code, reason); };
@@ -41,6 +41,7 @@ function closeForError(ws: WebSocket, err: unknown) {
     if (err.status === 404) return closeWith(ws, WS_CLOSE.notFound, 'event not found');
     if (err.status === 409) return closeWith(ws, WS_CLOSE.notLive, err.message.slice(0, 100));
     if (err.status === 401) return closeWith(ws, WS_CLOSE.unauthorized, 'invalid or revoked device token');
+    if (err.status === 403) return closeWith(ws, WS_CLOSE.forbidden, 'connection not allowed from this network');
   }
   closeWith(ws, WS_CLOSE.unavailable, 'temporarily unavailable; reconnect and resend');
 }
@@ -50,7 +51,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
   const conns = new Set<Conn>();
 
   async function authenticate(conn: Conn, token: string): Promise<void> {
-    const ev = await resolveLiveEvent(ctx, conn.slug);
+    const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
     const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
     if (!device) throw new HttpError(401, 'unauthorized');
     conn.eventId = ev.id;
@@ -60,7 +61,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
 
   async function handleTelemetry(conn: Conn, frame: any): Promise<void> {
     const ref = typeof frame.ref === 'string' || typeof frame.ref === 'number' ? frame.ref : null;
-    const ev = await resolveLiveEvent(ctx, conn.slug);
+    const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
     if (ev.id !== conn.eventId) throw new HttpError(409, 'event_changed', 'event changed');
     const db = ctx.eventDbs.get(ev);
     if (!(await deviceStillValid(db, conn.device!))) throw new HttpError(401, 'device_revoked');
@@ -84,7 +85,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
     if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
       if (conn.device) {
         // Kept for the Data tab's rejected list, like REST and MQTT envelope errors.
-        const ev = await resolveLiveEvent(ctx, conn.slug);
+        const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
         await storeRejected(ctx.eventDbs.get(ev), conn.device.id, [{ errors: ['frame is not a JSON object'], payload: { raw: raw.slice(0, 1024) } }]);
       }
       return send(conn.ws, { type: 'error', ref: null, code: 'bad_frame', message: 'each frame must be a JSON object with a "type"' });
@@ -109,7 +110,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
       const { slug } = req.params as { slug: string };
       const auth = req.headers.authorization ?? '';
       const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-      const ev = await resolveLiveEvent(ctx, slug);
+      const ev = await resolveLiveEvent(ctx, slug, req.ip);
       if (token) {
         const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
         if (!device) throw new HttpError(401, 'unauthorized', 'invalid or revoked device token');
@@ -118,7 +119,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
     },
   }, (socket, req) => {
     const { slug } = req.params as { slug: string };
-    const conn: Conn = { ws: socket, slug, queue: Promise.resolve(), pending: 0, alive: true };
+    const conn: Conn = { ws: socket, slug, ip: req.ip, queue: Promise.resolve(), pending: 0, alive: true };
     conns.add(conn);
     const pre = (req as any).cxAuth as { eventId: string; device: DeviceIdentity } | undefined;
     let authTimer: NodeJS.Timeout | undefined;
@@ -162,7 +163,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
     for (const c of conns) {
       if (!c.device) continue;
       try {
-        const ev = await resolveLiveEvent(ctx, c.slug);
+        const ev = await resolveLiveEvent(ctx, c.slug, c.ip);
         if (ev.id !== c.eventId) closeWith(c.ws, WS_CLOSE.notLive, 'event changed');
         else if (!(await deviceStillValid(ctx.eventDbs.get(ev), c.device))) closeWith(c.ws, WS_CLOSE.unauthorized, 'device token revoked or rotated');
       } catch (e) {

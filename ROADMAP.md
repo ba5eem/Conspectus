@@ -127,6 +127,13 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 5. Shared events in the collaborator's dashboard; role-aware UI and Team tab
 6. Automated tests for the full role matrix
 
+## S11–S14: Public and admin (owner-selected, 2026-12-01; scope check agreed: four PRs)
+
+- **S11 Public events and IP allowlists:** private by default; owner-chosen public read-only page with explicit disclosure; separate dashboard and ingestion CIDR allowlists enforced on every surface (HTTP, WebSocket, MQTT with PROXY protocol, LoRaWAN); trusted-proxy client IPs; tests.
+- **S12 Platform administrator and admin dashboard** (planned)
+- **S13 Status page and feedback** (planned)
+- **S14 Public demo** (planned)
+
 ## Stretch (owner picks the order)
 
 event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

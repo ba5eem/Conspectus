@@ -153,3 +153,13 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 4 | Observer read-only, no exports or credentials; revoke closes live | route needs, token prefix hidden, live tick | collaborators.test | ✅ |
 | 5 | Shared listing, role-aware UI, Team tab | `routes/events.ts`, `EventPage.tsx` | e2e observer test | ✅ |
 | 6 | Automated tests | `collaborators.test.ts`, e2e | 5 + 1 | ✅ |
+
+## S11: Public events and IP allowlists
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Private by default; public read-only events | migration `0003_visibility.sql`, `routes/public.ts`, `PublicEvent.tsx` | public.test "private by default", "public event shows only…"; e2e public page | ✅ |
+| 2 | No credentials, config, admin or exports publicly; disclosure | public DTOs, `disclosure()` | public.test (hidden fields, manual locations, redaction, no tokens, member APIs 401) | ✅ |
+| 3 | Dashboard and ingestion IP allowlists, separate | `ipallow.ts`, `access.ts`, `resolveLiveEvent(…, ip)` | public.test dashboard denial, ingestion matrix; `unit/ipallow.test.ts` | ✅ |
+| 4 | Trusted-proxy client IPs; no blind trust of forwarded headers | Fastify trustProxy (ADR 0011), MQTT PROXY protocol listener | public.test spoofed X-Forwarded-For direct and through Traefik; MQTTS through the proxy | ✅ |
+| 5 | Owner-only, validated, audited settings; lockout guard | `PATCH /visibility` | public.test "only the owner changes…" | ✅ |

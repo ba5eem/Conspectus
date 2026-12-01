@@ -13,7 +13,7 @@ export function registerArchives(app: FastifyInstance, ctx: Ctx): void {
   /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
   async function scope(req: FastifyRequest, need: Need = 'edit') {
     const user = await requireUser(ctx, req);
-    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    const { ev, role } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, need);
     return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const COLS = 'id, status, requested_by, requested_at, started_at, finished_at, expires_at, progress, bytes, sha256, error, params, jsonb_array_length(coalesce(files, \'[]\')) AS file_count';

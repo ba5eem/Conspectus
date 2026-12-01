@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S10 (collaborator roles) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks. See `docs/HANDOFF-S10-COLLABORATORS.md`.
+**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists complete.
+**Next task:** S12 platform administrator and admin dashboard.
 
 ## Log
 
@@ -82,6 +82,10 @@
 - `event_members` (control migration 0002), one access check (`access.ts`) used by every event route and the live socket, team API (invite by email with notification, role change, revoke, audit log), role-aware UI and Team tab. ADR 0017.
 - Tests: 133 Vitest (5 new) and 4/4 Playwright (new observer test). Full local run: 132/133. The automatic-expiry lifecycle test hit the default 30 s per-test timeout while waiting up to 90 s for expiry (a test bug that likely also explains the earlier one-off lifecycle failure). Its timeout now matches its wait; the lifecycle file passes 11/11.
 - Local provisioning was slow during this run (5–38 s) because of host load (Spotlight indexing). CI shows 7.5 s (S1) and 8.4 s (S9), so there's no regression.
+
+### 2026-12-01: S11 public events and IP allowlists (PR s11-public-events)
+- Owner chose "public and admin"; scope check answered "do all four" (S11–S14).
+- Control migration 0003: visibility, public settings, dashboard and ingestion CIDRs. Public API and page with disclosure. Allowlists enforced in `loadEventFor`, `resolveLiveEvent` (REST, WebSocket, MQTT, LoRaWAN). MQTT PROXY-protocol listener behind Traefik. Settings UI. ADR 0018.
 
 ## Disk
 

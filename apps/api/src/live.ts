@@ -116,7 +116,7 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
     preValidation: async (req) => {
       if (!originAllowed(req.headers.origin, req.headers.host, ctx.cfg.publicBaseUrl)) throw new HttpError(403, 'forbidden_origin');
       const user = await requireUser(ctx, req);
-      const { ev } = await loadEventFor(ctx, user, (req.params as { id: string }).id, 'view');
+      const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'view');
       ctx.eventDbs.get(ev); // 409 unless the event environment is live
       if (total >= MAX_TOTAL || (channels.get(ev.id)?.subs.size ?? 0) >= MAX_PER_EVENT) throw new HttpError(429, 'too_many_live_connections');
       (req as any).cxLive = { ev, user, sessionHash: sha256(req.cookies[SESSION_COOKIE]!) };

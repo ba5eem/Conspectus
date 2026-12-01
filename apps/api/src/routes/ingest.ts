@@ -11,7 +11,7 @@ export { MAX_BATCH };
 export function registerIngest(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/v1/ingest/:slug/telemetry', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const { slug } = req.params as { slug: string };
-    const ev = await resolveLiveEvent(ctx, slug);
+    const ev = await resolveLiveEvent(ctx, slug, req.ip);
 
     const auth = req.headers.authorization ?? '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';

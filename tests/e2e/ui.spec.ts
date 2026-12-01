@@ -145,3 +145,27 @@ test('an observer sees a read-only dashboard; the owner manages the team', async
     await destroyAll(owner);
   }
 });
+
+test('a public event is viewable without signing in and discloses what it shows', async ({ page }) => {
+  const owner = client(await login('e2e-public-owner@example.test'));
+  await destroyAll(owner);
+  const slug = `e2e-pub-${Date.now().toString(36)}`;
+  const r = await owner.post('/api/events', { name: 'E2E public', slug, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, mapCenter: { lat: 10.31, lon: 123.97, zoom: 13 } });
+  const ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+  try {
+    await owner.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temperature', type: 'number', unit: '°C' }, { name: 'hidden', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon' } });
+    const dev = (await owner.post(`/api/events/${ev.id}/devices`, { deviceId: 'pub-drone' })).body.device;
+    await ingest(slug, dev.token, { message_id: 'p1', timestamp: new Date().toISOString(), lat: 10.31, lon: 123.97, temperature: 27.5, hidden: 123 });
+    expect((await owner.patch(`/api/events/${ev.id}/visibility`, { visibility: 'public', public: { fields: ['temperature'], alerts: false } })).status).toBe(200);
+    await page.goto(`/p/${slug}`); // no cookie: anonymous visitor
+    await expect(page.getByTestId('public-badge')).toHaveText('Public read-only view');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('E2E public');
+    await expect(page.getByTestId('public-devices')).toContainText('27.5 °C', { timeout: 15_000 });
+    await expect(page.getByTestId('public-devices')).not.toContainText('123');
+    await expect(page.getByTestId('public-disclosure')).toContainText('Latest values of: temperature');
+    await expect(page.locator('.maplibregl-canvas')).toBeVisible();
+    await page.screenshot({ path: 'test-results/public-event.png' });
+  } finally {
+    await destroyAll(owner);
+  }
+});

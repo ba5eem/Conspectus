@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback and S6 analytics complete; next S7 PDF reports.
-**Next task:** S7 PDF reports.
+**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback, S6 analytics and S7 PDF reports complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks. See `docs/HANDOFF-S5-PLAYBACK.md`, `docs/HANDOFF-S6-ANALYTICS.md`, `docs/HANDOFF-S7-REPORTS.md`.
 
 ## Log
 

@@ -88,6 +88,16 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 6. Analytics tab with charts, JSON download
 7. Automated tests with hand-derived expectations
 
+## S7: PDF research reports (owner-selected, 2026-12-01)
+
+1. Generated on request by the event's own worker; stored in the event DB; deleted with the event
+2. Overview, duration, device summaries and availability, battery
+3. Movement map with geofences (measured positions; no basemap, stated), distance and speed
+4. Telemetry charts and statistics, outliers; geofence activity; alert history; annotations
+5. Data quality observations, limitations and methodology; Final/PROVISIONAL label
+6. Preview and download (owner-only)
+7. Automated tests that decode the PDF text
+
 ## Stretch (owner picks the order)
 
-LoRaWAN adapters; PDF reports (S7, in progress); Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+LoRaWAN adapters; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

@@ -92,9 +92,10 @@ export async function renderReport(sql: Sql, params: ReportParams): Promise<{ pd
     const rowH = size + 6;
     const header = () => {
       let x = left;
+      const y = doc.y;
       doc.font('Helvetica-Bold').fontSize(size).fillColor(MUTED);
-      cols.forEach((c, i) => { doc.text(pdfText(c.h), x + 2, doc.y, { width: ws[i] - 4, align: c.align ?? 'left', lineBreak: false }); x += ws[i]; });
-      doc.y += rowH - size + 1;
+      cols.forEach((c, i) => { doc.text(pdfText(c.h), x + 2, y, { width: ws[i] - 4, align: c.align ?? 'left', lineBreak: false, ellipsis: true }); x += ws[i]; });
+      doc.y = y + rowH;
       doc.moveTo(left, doc.y - 2).lineTo(left + width, doc.y - 2).lineWidth(0.6).strokeColor(RULE).stroke();
     };
     ensure(rowH * 3);
@@ -196,8 +197,8 @@ export async function renderReport(sql: Sql, params: ReportParams): Promise<{ pd
     for (const f of fields.slice(0, MAX_FIELDS_IN_REPORT)) {
       const fr = a.fields[f.name];
       h2(`${f.label}${f.unit ? ` (${f.unit})` : ''}${f.semantic ? ` - mapped as ${f.semantic}` : ''}`);
-      svg(lineChart({ theme: PRINT_THEME, label: `${f.name} trend`, unit: f.unit, width: 520, height: 150, points: fr.trend.map((x) => ({ t: new Date(x.t).getTime(), v: x.mean, n: x.n })) }), width, 150 * (width / 520));
-      p('Mean per time bucket (60 equal buckets, UTC axis).', { muted: true, size: 7.5 });
+      svg(lineChart({ theme: PRINT_THEME, timeZone: tz, label: `${f.name} trend`, unit: f.unit, width: 520, height: 150, points: fr.trend.map((x) => ({ t: new Date(x.t).getTime(), v: x.mean, n: x.n })) }), width, 150 * (width / 520));
+      p(`Mean per time bucket (60 equal buckets; times in ${tz}).`, { muted: true, size: 7.5 });
       svg(histogram({ theme: PRINT_THEME, label: `${f.name} distribution`, unit: f.unit, width: 520, height: 120, bins: fr.histogram }), width, 120 * (width / 520));
       const per = a.devices.filter((d) => d.fields[f.name]);
       if (per.length > 1) table([{ h: 'Device', w: 1.5 }, { h: 'n', w: 0.6, align: 'right' }, { h: 'min', w: 0.8, align: 'right' }, { h: 'max', w: 0.8, align: 'right' }, { h: 'mean', w: 0.8, align: 'right' }, { h: 'median', w: 0.8, align: 'right' }, { h: 'std dev', w: 0.8, align: 'right' }],
@@ -216,7 +217,7 @@ export async function renderReport(sql: Sql, params: ReportParams): Promise<{ pd
   h1('Alerts and research annotations');
   p(`${a.alerts.total} alert(s): ${Object.entries(a.alerts.byKind).map(([k, n]) => `${k.replace('_', ' ')} ${n}`).join(', ') || 'none'}.`);
   if (a.alerts.total) {
-    svg(lineChart({ theme: PRINT_THEME, label: 'Alerts over time', width: 520, height: 120, zeroBased: true, points: a.alerts.timeline.map((x) => ({ t: new Date(x.t).getTime(), v: x.count })) }), width, 120 * (width / 520));
+    svg(lineChart({ theme: PRINT_THEME, timeZone: tz, label: 'Alerts over time', width: 520, height: 120, zeroBased: true, points: a.alerts.timeline.map((x) => ({ t: new Date(x.t).getTime(), v: x.count })) }), width, 120 * (width / 520));
     h2(`Alert history (${extra.alerts.length < a.alerts.total ? `latest ${extra.alerts.length} of ${a.alerts.total}` : 'all'})`);
     table([{ h: 'Measured', w: 1.5 }, { h: 'Device', w: 1 }, { h: 'Kind', w: 0.9 }, { h: 'Message', w: 3 }],
       extra.alerts.map((x: any) => [fmtTime(new Date(x.measured_at).toISOString(), tz), x.device_key, x.kind.replace('_', ' '), x.message]), 7.5);
@@ -248,10 +249,14 @@ export async function renderReport(sql: Sql, params: ReportParams): Promise<{ pd
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
+    // The footer sits in the bottom margin; lift the margin so pdfkit doesn't start a new page for it.
+    const saved = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
     const y = doc.page.height - 40;
     doc.font('Helvetica').fontSize(7.5).fillColor(MUTED);
     doc.text(pdfText(`${ev.name} (${ev.slug}) · Conspectus research report · generated ${fmtTime(a.generatedAt, tz)}`), left, y, { width: width - 60, lineBreak: false });
     doc.text(`Page ${i + 1} of ${range.count}`, left + width - 60, y, { width: 60, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = saved;
   }
   doc.end();
   await done;

@@ -37,13 +37,14 @@ function frame(w: number, h: number, body: string, label: string, th: ChartTheme
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(label)}" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="${th.text}">${body}</svg>`;
 }
 
-const timeLabel = (ms: number, span: number) => {
-  const d = new Date(ms);
-  return span > 2 * 86400_000 ? d.toISOString().slice(5, 10) : d.toISOString().slice(11, span > 3 * 3600_000 ? 16 : 19);
+const timeLabel = (ms: number, span: number, timeZone?: string) => {
+  const opts: Intl.DateTimeFormatOptions = span > 2 * 86400_000 ? { month: '2-digit', day: '2-digit' }
+    : span > 3 * 3600_000 ? { hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false };
+  try { return new Intl.DateTimeFormat('en-GB', { ...opts, timeZone }).format(new Date(ms)); } catch { return new Date(ms).toISOString().slice(11, 19); }
 };
 
 /** Single-series line over time (e.g. mean per time bucket). */
-export function lineChart(o: { points: { t: number; v: number; n?: number }[]; unit?: string | null; label: string; width?: number; height?: number; theme?: ChartTheme; zeroBased?: boolean; emptyText?: string }): string {
+export function lineChart(o: { points: { t: number; v: number; n?: number }[]; unit?: string | null; label: string; width?: number; height?: number; theme?: ChartTheme; zeroBased?: boolean; emptyText?: string; /** IANA zone for axis labels (default: viewer's). */ timeZone?: string }): string {
   const th = o.theme ?? PRINT_THEME;
   const w = o.width ?? 520;
   const h = o.height ?? 180;
@@ -60,7 +61,7 @@ export function lineChart(o: { points: { t: number; v: number; n?: number }[]; u
   const Y = (v: number) => h - m.b - ((v - y0) / (y1 - y0)) * (h - m.t - m.b);
   let s = '';
   for (const v of yt) s += `<line x1="${m.l}" x2="${w - m.r}" y1="${r2(Y(v))}" y2="${r2(Y(v))}" stroke="${th.grid}" stroke-width="1"/><text x="${m.l - 6}" y="${r2(Y(v)) + 4}" text-anchor="end" fill="${th.muted}">${esc(fmtNum(v))}</text>`;
-  for (let i = 0; i <= 3; i++) { const t = t0 + ((t1 - t0) * i) / 3; s += `<text x="${r2(X(t))}" y="${h - 6}" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="${th.muted}">${esc(timeLabel(t, t1 - t0))}</text>`; }
+  for (let i = 0; i <= 3; i++) { const t = t0 + ((t1 - t0) * i) / 3; s += `<text x="${r2(X(t))}" y="${h - 6}" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}" fill="${th.muted}">${esc(timeLabel(t, t1 - t0, o.timeZone))}</text>`; }
   s += `<path d="${o.points.map((p, i) => `${i ? 'L' : 'M'}${r2(X(p.t))},${r2(Y(p.v))}`).join('')}" fill="none" stroke="${th.series}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
   const step = Math.max(1, Math.floor((w - m.l - m.r) / Math.max(o.points.length, 1)));
   for (const p of o.points) {

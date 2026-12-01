@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify';
-import fastifyWebsocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { HttpError, type Ctx } from './context.ts';
 import {
@@ -46,8 +45,8 @@ function closeForError(ws: WebSocket, err: unknown) {
   closeWith(ws, WS_CLOSE.unavailable, 'temporarily unavailable; reconnect and resend');
 }
 
-export async function registerWsIngest(app: FastifyInstance, ctx: Ctx): Promise<{ connectionCount(): number }> {
-  await app.register(fastifyWebsocket, { options: { maxPayload: MAX_WS_FRAME, perMessageDeflate: false } });
+/** Needs @fastify/websocket registered first (app.ts) with maxPayload = MAX_WS_FRAME. */
+export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCount(): number } {
   const conns = new Set<Conn>();
 
   async function authenticate(conn: Conn, token: string): Promise<void> {

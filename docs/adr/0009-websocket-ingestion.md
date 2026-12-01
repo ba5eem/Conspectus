@@ -28,4 +28,4 @@ Status: accepted (2026-12-01)
 - A third transport costs about 3 MiB in `api` (61 MiB measured) and no new service.
 - WebSocket shares the API's failure domain, like MQTT. That's acceptable at the target scale.
 - Per-connection serial processing limits each device's throughput to one commit at a time. That's fine for telemetry rates of a few messages per second, and devices can batch up to 500 messages per frame.
-- This is for device ingestion only. Pushing live map updates to the dashboard over WebSocket (replacing 2 s polling, ADR 0006) is separate work.
+- This is for device ingestion only. Live map updates to the dashboard are pushed over their own WebSocket (ADR 0010).

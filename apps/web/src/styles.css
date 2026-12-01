@@ -104,3 +104,8 @@ table { border-collapse: collapse; width: 100%; }
   .timeline { grid-template-columns: repeat(2, 1fr); }
   .row { flex-direction: column; align-items: stretch; }
 }
+
+.live-status { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+.live-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa3ad; display: inline-block; }
+.live-status .dot.live { background: #2fb36d; box-shadow: 0 0 0 3px rgba(47, 179, 109, 0.2); }
+.live-status .dot.polling { background: #e0a526; }

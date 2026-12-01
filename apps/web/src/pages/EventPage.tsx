@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorText, fmt, navigate, relative } from '../api';
 import { MapView } from '../MapView';
+import { useLiveState } from '../live';
 import { StateBadge } from './Dashboard';
 
 const LIVE = ['preflight', 'active', 'post_event'];
@@ -63,9 +64,8 @@ function Timeline({ ev }: { ev: any }) {
 }
 
 function MapTab({ ev }: { ev: any }) {
-  const [state, setState] = useState<any>(null);
+  const { state, alerts, mode, error: liveError } = useLiveState(ev.id);
   const [fences, setFences] = useState<any[]>([]);
-  const [alerts, setAlerts] = useState<any[]>([]);
   const [schema, setSchema] = useState<any>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [recent, setRecent] = useState<any[]>([]);
@@ -74,23 +74,15 @@ function MapTab({ ev }: { ev: any }) {
   const [fenceName, setFenceName] = useState('');
   const [error, setError] = useState('');
 
-  const refresh = useCallback(async () => {
-    try {
-      const [s, a] = await Promise.all([api.get(`/api/events/${ev.id}/state`), api.get(`/api/events/${ev.id}/alerts`)]);
-      setState(s); setAlerts(a.alerts);
-    } catch (e) { setError(errorText(e)); }
-  }, [ev.id]);
   const loadFences = () => api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
   useEffect(() => {
-    refresh(); loadFences();
+    loadFences();
     api.get(`/api/events/${ev.id}/schema`).then((r) => setSchema(r.schema?.definition ?? null));
-    const t = setInterval(refresh, 2000);
-    return () => clearInterval(t);
-  }, [refresh]);
+  }, [ev.id]);
   useEffect(() => {
     if (!selected) return;
     const f = () => api.get(`/api/events/${ev.id}/telemetry?device=${encodeURIComponent(selected)}&limit=10`).then((r) => setRecent(r.messages));
-    f(); const t = setInterval(f, 3000); return () => clearInterval(t);
+    f(); // re-fetched whenever a new message arrives (pushed or polled counts)
   }, [selected, state?.counts?.accepted]);
 
   async function saveFence() {
@@ -119,7 +111,10 @@ function MapTab({ ev }: { ev: any }) {
         </div>
       </div>
       <aside className="side">
-        {error && <p className="error small">{error}</p>}
+        {(error || liveError) && <p className="error small">{error || liveError}</p>}
+        <p className="muted small live-status" data-testid="live-status" data-mode={mode}>
+          <span className={`dot ${mode}`} /> {mode === 'live' ? 'Live: updates pushed' : mode === 'polling' ? 'Reconnecting: refreshing every 2 s' : 'Connecting…'}
+        </p>
         <div className="stats">
           <div><strong>{state?.devices.length ?? 0}</strong><span>devices</span></div>
           <div><strong>{state?.counts.accepted ?? 0}</strong><span>accepted</span></div>

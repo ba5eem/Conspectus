@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyCookie from '@fastify/cookie';
+import fastifyWebsocket from '@fastify/websocket';
 import postgres from 'postgres';
 import { Redis } from 'ioredis';
 import nodemailer from 'nodemailer';
@@ -14,7 +15,8 @@ import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
-import { registerWsIngest } from './ws-ingest.ts';
+import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
+import { registerLive } from './live.ts';
 
 const UNAVAILABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'CONNECT_TIMEOUT', 'ECONNRESET', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '57P01']);
 
@@ -34,6 +36,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     trustProxy: false,
   });
   await app.register(fastifyCookie);
+  await app.register(fastifyWebsocket, { options: { maxPayload: MAX_WS_FRAME, perMessageDeflate: false } });
   app.addContentTypeParser('text/csv', { parseAs: 'string', bodyLimit: 1_048_576 }, (_req, body, done) => done(null, body));
 
   app.setErrorHandler((err: any, req, reply) => {
@@ -66,7 +69,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerEvents(app, ctx);
   registerResearch(app, ctx);
   registerIngest(app, ctx);
-  await registerWsIngest(app, ctx);
+  registerWsIngest(app, ctx);
+  registerLive(app, ctx);
 
   const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(webDist)) {

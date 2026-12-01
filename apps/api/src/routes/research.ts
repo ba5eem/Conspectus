@@ -22,6 +22,42 @@ export async function latestSchema(db: any): Promise<{ version: number; definiti
   return row ? { version: row.version, definition: row.definition } : null;
 }
 
+/** Map state snapshot: device positions and latest values, plus counters. */
+export async function loadState(ev: any, db: any) {
+  const rows = await db`
+    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon,
+           s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count
+    FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key`;
+  const [counts] = await db`SELECT
+    (SELECT count(*)::int FROM telemetry_raw) AS accepted,
+    (SELECT count(*)::int FROM telemetry_raw WHERE processed_at IS NULL) AS pending,
+    (SELECT count(*)::int FROM telemetry_rejected) AS rejected,
+    (SELECT count(*)::int FROM alerts) AS alerts`;
+  const now = Date.now();
+  return {
+    event: { id: ev.id, state: ev.state, mapCenter: { lat: ev.map_center_lat, lon: ev.map_center_lon, zoom: ev.map_zoom } },
+    counts,
+    devices: rows.map((r: any) => {
+      const lat = r.lat ?? r.manual_lat;
+      const lon = r.lon ?? r.manual_lon;
+      return {
+        deviceId: r.device_key, name: r.name, revoked: r.revoked_at !== null,
+        position: lat === null || lat === undefined ? null : { lat, lon, source: r.lat !== null ? 'telemetry' : 'manual' },
+        lastMeasuredAt: r.measured_at, lastReceivedAt: r.received_at, values: r.values ?? {},
+        messageCount: Number(r.message_count ?? 0), lateCount: Number(r.late_count ?? 0),
+        online: r.received_at ? now - new Date(r.received_at).getTime() < 5 * 60_000 : false,
+      };
+    }),
+  };
+}
+
+export async function loadAlerts(db: any) {
+  const rows = await db`
+    SELECT a.id, a.kind, d.device_key, a.geofence_id, a.rule_id, a.measured_at, a.value, a.message, a.created_at
+    FROM alerts a JOIN devices d ON d.id = a.device_id ORDER BY a.id DESC LIMIT 200`;
+  return rows.map((a: any) => ({ id: Number(a.id), kind: a.kind, deviceId: a.device_key, geofenceId: a.geofence_id, ruleId: a.rule_id, measuredAt: a.measured_at, value: a.value, message: a.message, createdAt: a.created_at }));
+}
+
 const newDeviceToken = () => `cxd_${randomToken(24)}`;
 
 export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
@@ -123,34 +159,10 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     return { device: { deviceId, token } };
   });
 
-  // ---- Live state for the map ----
+  // ---- Live state for the map (also pushed over /api/events/:id/live) ----
   app.get('/api/events/:id/state', async (req) => {
     const { ev, db } = await scope(req);
-    const rows = await db`
-      SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon,
-             s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count
-      FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key`;
-    const [counts] = await db`SELECT
-      (SELECT count(*)::int FROM telemetry_raw) AS accepted,
-      (SELECT count(*)::int FROM telemetry_raw WHERE processed_at IS NULL) AS pending,
-      (SELECT count(*)::int FROM telemetry_rejected) AS rejected,
-      (SELECT count(*)::int FROM alerts) AS alerts`;
-    const now = Date.now();
-    return {
-      event: { id: ev.id, state: ev.state, mapCenter: { lat: ev.map_center_lat, lon: ev.map_center_lon, zoom: ev.map_zoom } },
-      counts,
-      devices: rows.map((r: any) => {
-        const lat = r.lat ?? r.manual_lat;
-        const lon = r.lon ?? r.manual_lon;
-        return {
-          deviceId: r.device_key, name: r.name, revoked: r.revoked_at !== null,
-          position: lat === null || lat === undefined ? null : { lat, lon, source: r.lat !== null ? 'telemetry' : 'manual' },
-          lastMeasuredAt: r.measured_at, lastReceivedAt: r.received_at, values: r.values ?? {},
-          messageCount: Number(r.message_count ?? 0), lateCount: Number(r.late_count ?? 0),
-          online: r.received_at ? now - new Date(r.received_at).getTime() < 5 * 60_000 : false,
-        };
-      }),
-    };
+    return loadState(ev, db);
   });
 
   app.get('/api/events/:id/telemetry', async (req) => {
@@ -237,10 +249,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   // ---- Alerts ----
   app.get('/api/events/:id/alerts', async (req) => {
     const { db } = await scope(req);
-    const rows = await db`
-      SELECT a.id, a.kind, d.device_key, a.geofence_id, a.rule_id, a.measured_at, a.value, a.message, a.created_at
-      FROM alerts a JOIN devices d ON d.id = a.device_id ORDER BY a.id DESC LIMIT 200`;
-    return { alerts: rows.map((a: any) => ({ id: Number(a.id), kind: a.kind, deviceId: a.device_key, geofenceId: a.geofence_id, ruleId: a.rule_id, measuredAt: a.measured_at, value: a.value, message: a.message, createdAt: a.created_at })) };
+    return { alerts: await loadAlerts(db) };
   });
 
   // ---- Exports (streamed, never stored) ----

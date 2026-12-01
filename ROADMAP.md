@@ -23,7 +23,7 @@ Monorepo, persistent docs, Compose stack (PostGIS, Redis, Mailpit), containerize
 13. Automated tests for everything, including cross-event isolation and a full lifecycle test
 14. Measured per-event memory, provisioning time and teardown time in TESTING.md
 
-M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdomains (Traefik routing is stretch), live map refreshed by polling instead of WebSockets, owner-only roles.
+M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdomains (Traefik routing is stretch), live map refreshed by polling instead of WebSockets (replaced by push in S3), owner-only roles.
 
 ## S1: MQTT ingestion (owner-selected, 2026-12-01)
 
@@ -46,6 +46,15 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 6. Revocation, rotation and event destruction close live connections; heartbeat drops half-open ones
 7. Simulator `--protocol ws`; connection details in the event's Data tab
 8. Automated tests for all of the above, including isolation
+
+## S3: Live dashboard push (owner-selected, 2026-12-01)
+
+1. Owner-only `GET /api/events/<id>/live` WebSocket: session cookie, Origin check, 401/403/404/409 before the upgrade
+2. Event DB announces changes (NOTIFY from statement-level triggers); no new network paths
+3. One coalesced snapshot stream per event, fanned out to every open dashboard; same shapes as the REST endpoints
+4. Logout or session expiry closes the socket (4401); event leaving the live states closes it (4409)
+5. Map tab uses push, falls back to 2 s polling while disconnected, reconnects with backoff, shows live status
+6. Automated tests: auth and isolation, push on ingestion, processing, alerts and device changes, coalescing, closes; browser test with no polling while live
 
 ## Stretch (owner picks the order)
 

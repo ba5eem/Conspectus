@@ -58,5 +58,5 @@ ws.onmessage = (e) => { const f = JSON.parse(e.data); console.log(f);
 - WebSocket runs in the API process, like MQTT.
 - Each connection processes one frame at a time. Throughput per device is one commit at a time, so batch for high rates. Measured locally: 10 pipelined frames acknowledged in about 40 ms. No load benchmark yet.
 - `wss://` in production depends on the TLS and Traefik work in the deployment milestone. Development is plain `ws://` on localhost.
-- The dashboard still refreshes by 2 s polling (ADR 0006). WebSocket push for the live map is separate work.
+- The dashboard map is now pushed over WebSocket too (S3, ADR 0010).
 - The simulator (built-in WebSocket client, the same calls as the snippet above) and the `ws` library are tested against the real stack. The snippet itself wasn't run separately. ESP32 or Arduino WebSocket clients haven't been tested on hardware.

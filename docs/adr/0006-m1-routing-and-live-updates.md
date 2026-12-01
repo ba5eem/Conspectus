@@ -1,6 +1,6 @@
 # ADR 0006: Path-based event URLs and polling for live updates (M1)
 
-Status: accepted (2026-12-01)
+Status: accepted (2026-12-01). The polling part is superseded by [ADR 0010](0010-live-dashboard-push.md) (S3); polling remains only as the fallback while the live socket is down.
 
 ## Decision
 For M1, events are addressed by path (`/app/events/<id>`, ingestion at `/api/v1/ingest/<slug>/…`) on a single origin (`conspectus.localhost:8080`). Traefik wildcard subdomain routing (`<slug>.conspectus.localhost`) and TLS move to stretch, alongside production deployment. The live map refreshes device state and alerts by polling every 2 seconds instead of WebSockets.

@@ -57,3 +57,14 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 6 | Revoke, rotate and destroy close connections | `ws-ingest.ts` sweep | websocket.test "revoking or rotating", "destroying" | ✅ |
 | 7 | Simulator over WebSocket; UI details | `services/simulator`, `EventPage.tsx` | websocket.test "simulator"; Playwright suite still green | ✅ |
 | 8 | Automated tests incl. isolation | `tests/integration/websocket.test.ts` | 11 tests | ✅ |
+
+## S3: Live dashboard push
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Owner-only live socket, Origin check, refusals before upgrade | `apps/api/src/live.ts` | live.test "refuses anonymous, foreign-origin, other users…" | ✅ |
+| 2 | Event DB announces changes | `services/event-worker/migrations/0002_live_notify.sql` | live.test "pushes ingestion, worker processing and alerts" | ✅ |
+| 3 | Coalesced snapshots, fan-out, same shapes as REST | `live.ts` channel, `routes/research.ts` `loadState`/`loadAlerts` | live.test "initial snapshot…", "coalesces bursts and fans out…" | ✅ |
+| 4 | Session end → 4401; event not live → 4409 | `live.ts` tick and flush | live.test "closes with 4401…", "closes with 4409…" | ✅ |
+| 5 | Map uses push with polling fallback, live status | `apps/web/src/live.ts`, `EventPage.tsx` | `e2e/ui.spec.ts` (live mode, zero polls while live) | ✅ |
+| 6 | Automated tests | `tests/integration/live.test.ts`, `e2e/ui.spec.ts` | 6 + 1 tests | ✅ |

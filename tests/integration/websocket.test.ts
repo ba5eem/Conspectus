@@ -73,7 +73,7 @@ describe('WebSocket ingestion', () => {
 
   it('exposes the WebSocket URL in the event details', async () => {
     const ev = (await c.get(`/api/events/${a.id}`)).body.event;
-    expect(ev.websocketUrl).toMatch(new RegExp(`^wss?://.+/api/v1/ingest/${a.slug}/ws$`));
+    expect(ev.websocketUrl).toMatch(new RegExp(`^wss?://${a.slug}\\.[^/]+/api/v1/ws$`));
   });
 
   it('refuses bad tokens, unknown events and tokens from another event before upgrading', async () => {

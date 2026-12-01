@@ -1,0 +1,51 @@
+# Traefik dynamic configuration, development.
+http:
+  routers:
+    app-http:
+      entryPoints: [web]
+      rule: "PathPrefix(`/`)"
+      middlewares: [secure-headers]
+      service: api
+    app-https:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`/`)"
+      middlewares: [secure-headers]
+      service: api
+      tls: {}
+  middlewares:
+    secure-headers:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+        # HSTS is production-only (production/dynamic.yml): pinning https on *.localhost is unhelpful in dev.
+  services:
+    api:
+      loadBalancer:
+        passHostHeader: true
+        servers: [{ url: "http://api:3000" }]
+
+tcp:
+  routers:
+    # MQTT over TLS: Traefik terminates TLS (any SNI, e.g. <slug>.conspectus.localhost) and
+    # forwards plain MQTT to the embedded broker. Device auth stays slug + token (ADR 0008).
+    mqtts:
+      entryPoints: [mqtts]
+      rule: "HostSNI(`*`)"
+      service: mqtt
+      tls: {}
+  services:
+    mqtt:
+      loadBalancer:
+        servers: [{ address: "api:1883" }]
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+  stores:
+    default:
+      # From scripts/dev-certs.sh. If absent, Traefik serves its own self-signed default.
+      defaultCertificate:
+        certFile: /certs/server.crt
+        keyFile: /certs/server.key

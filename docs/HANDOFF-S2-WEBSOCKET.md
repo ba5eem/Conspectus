@@ -4,7 +4,7 @@ Date: 2026-12-01 · Scope: the S2 acceptance criteria in ROADMAP.md · Verified 
 
 ## What works
 
-- **Endpoint:** `ws://conspectus.localhost:8080/api/v1/ingest/<slug>/ws` in development. It is `wss://` in production once TLS terminates in front of the API (deployment milestone). The event's Data tab and `websocketUrl` in the event API show the exact URL.
+- **Endpoint:** `ws://<slug>.conspectus.localhost:8080/api/v1/ws` in development (`wss://…:8443` through Traefik since S4). The path form `/api/v1/ingest/<slug>/ws` on the app host still works. The event's Data tab and `websocketUrl` in the event API show the exact URL.
 - **Authentication** (the token is never in the URL):
   - `Authorization: Bearer <device token>` on the upgrade, for devices, Python and Node.
   - Or a first frame `{"type":"auth","token":"…"}` within 5 s, for browsers.
@@ -57,6 +57,6 @@ ws.onmessage = (e) => { const f = JSON.parse(e.data); console.log(f);
 
 - WebSocket runs in the API process, like MQTT.
 - Each connection processes one frame at a time. Throughput per device is one commit at a time, so batch for high rates. Measured locally: 10 pipelined frames acknowledged in about 40 ms. No load benchmark yet.
-- `wss://` in production depends on the TLS and Traefik work in the deployment milestone. Development is plain `ws://` on localhost.
+- `wss://` works through Traefik since S4. A production certificate comes with the deployment milestone.
 - The dashboard map is now pushed over WebSocket too (S3, ADR 0010).
 - The simulator (built-in WebSocket client, the same calls as the snippet above) and the `ws` library are tested against the real stack. The snippet itself wasn't run separately. ESP32 or Arduino WebSocket clients haven't been tested on hardware.

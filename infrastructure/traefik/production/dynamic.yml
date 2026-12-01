@@ -1,0 +1,40 @@
+# Traefik dynamic configuration, PRODUCTION EXAMPLE (not validated against a real server yet).
+http:
+  routers:
+    app-https:
+      entryPoints: [websecure]
+      rule: "Host(`conspectus.cyclebyte.dev`) || HostRegexp(`^[a-z0-9-]+\\.conspectus\\.cyclebyte\\.dev$`)"
+      middlewares: [secure-headers]
+      service: api
+      tls: { certResolver: letsencrypt }
+  middlewares:
+    secure-headers:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+  services:
+    api:
+      loadBalancer:
+        passHostHeader: true
+        servers: [{ url: "http://api:3000" }]
+
+tcp:
+  routers:
+    mqtts:
+      entryPoints: [mqtts]
+      rule: "HostSNI(`conspectus.cyclebyte.dev`) || HostSNIRegexp(`^[a-z0-9-]+\\.conspectus\\.cyclebyte\\.dev$`)"
+      service: mqtt
+      tls: { certResolver: letsencrypt }
+  services:
+    mqtt:
+      loadBalancer:
+        servers: [{ address: "api:1883" }]
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true

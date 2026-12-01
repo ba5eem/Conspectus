@@ -35,6 +35,26 @@ function Shell({ user, children, onLogout }: { user: User; children: ReactNode; 
   );
 }
 
+/** Where to go after signing in (e.g. an event host link opened while signed out). */
+function rememberNext(path: string) {
+  try { if (path.startsWith('/app/')) sessionStorage.setItem('cx_next', path); } catch { /* storage unavailable */ }
+}
+function takeNext(): string | null {
+  try { const p = sessionStorage.getItem('cx_next'); sessionStorage.removeItem('cx_next'); return p; } catch { return null; }
+}
+
+/** /app/e/<slug>: target of https://<slug>.<domain>/ (ADR 0011). Owner-only lookup. */
+function OpenBySlug({ slug }: { slug: string }) {
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    api.get(`/api/events/by-slug/${slug}`).then((r) => history.replaceState(null, '', `/app/events/${r.id}`), () => setMissing(true))
+      .then(() => window.dispatchEvent(new PopStateEvent('popstate')));
+  }, [slug]);
+  return missing
+    ? <div className="card"><h2>Event not found</h2><p className="muted">No event called <code>{slug}</code> in your account.</p><a href="/app">Back to your events</a></div>
+    : <div className="center muted">Opening {slug}…</div>;
+}
+
 function App() {
   const path = useRoute();
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -43,12 +63,15 @@ function App() {
   }, []);
 
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
-  if (path === '/login') return <Login onLogin={(u) => { setUser(u); navigate('/app'); }} />;
+  if (path === '/login') return <Login onLogin={(u) => { setUser(u); navigate(takeNext() ?? '/app'); }} />;
   if (user === undefined) return <div className="center muted">Loading…</div>;
   if (user === null) {
+    rememberNext(path);
     queueMicrotask(() => navigate('/login'));
     return null;
   }
+  const bySlug = path.match(/^\/app\/e\/([a-z0-9-]{3,40})$/);
+  if (bySlug) return <Shell user={user} onLogout={() => setUser(null)}><OpenBySlug slug={bySlug[1]} /></Shell>;
   const m = path.match(/^\/app\/events\/([0-9a-f-]{36})/);
   return (
     <Shell user={user} onLogout={() => setUser(null)}>

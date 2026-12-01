@@ -1,0 +1,53 @@
+# Traefik static configuration, PRODUCTION EXAMPLE (ADR 0011, DEPLOYMENT.md).
+# Not used by the development stack and not yet validated against a real server.
+# Wildcard certificate via ACME DNS-01 with DigitalOcean DNS (conspectus.cyclebyte.dev delegated
+# to DigitalOcean, §0.6). Needs DO_AUTH_TOKEN in Traefik's environment (never committed).
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint: { to: websecure, scheme: https, permanent: true }
+  websecure:
+    address: ":443"
+    http:
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: conspectus.cyclebyte.dev
+            sans: ["*.conspectus.cyclebyte.dev"]
+    transport:
+      respondingTimeouts: { readTimeout: 0, idleTimeout: 180s }
+  mqtts:
+    address: ":8883"
+    transport:
+      respondingTimeouts: { readTimeout: 0 }
+  ping:
+    address: "127.0.0.1:8082"
+
+ping:
+  entryPoint: ping
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      # email: set TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL in the environment (kept out of git)
+      storage: /letsencrypt/acme.json  # persistent volume, mode 600
+      dnsChallenge:
+        provider: digitalocean
+        resolvers: ["1.1.1.1:53", "8.8.8.8:53"]
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: false
+
+api:
+  dashboard: false
+
+log:
+  level: INFO

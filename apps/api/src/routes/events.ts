@@ -8,6 +8,7 @@ import {
 } from '#shared/lifecycle.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { requireUser } from './auth.ts';
+import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
 export function eventDto(ctx: Ctx, e: any, receipt?: any) {
   return {
@@ -17,11 +18,13 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
     mapCenter: { lat: e.map_center_lat, lon: e.map_center_lon, zoom: e.map_zoom },
     provisionedAt: e.provisioned_at, destroyedAt: e.destroyed_at, destroyRequestedAt: e.destroy_requested_at,
     provisionMs: e.provision_ms, teardownMs: e.teardown_ms, lastError: e.last_error,
-    ingestUrl: `${ctx.cfg.publicBaseUrl}/api/v1/ingest/${e.slug}/telemetry`,
-    websocketUrl: `${ctx.cfg.publicBaseUrl.replace(/^http/, 'ws')}/api/v1/ingest/${e.slug}/ws`,
+    // Event host (ADR 0011); the path-based /api/v1/ingest/<slug>/... form on the app host still works.
+    eventUrl: eventBaseUrl(ctx.cfg.publicBaseUrl, e.slug),
+    ingestUrl: `${eventBaseUrl(ctx.cfg.publicBaseUrl, e.slug)}/api/v1/telemetry`,
+    websocketUrl: `${eventBaseUrl(ctx.cfg.publicBaseUrl, e.slug).replace(/^http/, 'ws')}/api/v1/ws`,
     mqtt: {
       url: process.env.PUBLIC_MQTT_URL ?? 'mqtt://localhost:1883',
-      tlsUrl: process.env.PUBLIC_MQTTS_URL ?? 'mqtts://localhost:8883',
+      tlsUrl: process.env.PUBLIC_MQTTS_URL ?? `mqtts://${e.slug}.${baseHostOf(ctx.cfg.publicBaseUrl)}:8883`,
       username: e.slug,
       telemetryTopic: `conspectus/v1/${e.slug}/devices/<device_id>/telemetry`,
       ackTopic: `conspectus/v1/${e.slug}/devices/<device_id>/ack`,
@@ -108,6 +111,16 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const user = await requireUser(ctx, req);
     const rows = await ctx.sql`SELECT * FROM events WHERE owner_id = ${user.id} ORDER BY created_at DESC LIMIT 200`;
     return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: ctx.cfg.maxConcurrentEvents } };
+  });
+
+  /** Event host "/" lands here (via /app/e/<slug>): the owner's most recent event with this slug. */
+  app.get('/api/events/by-slug/:slug', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { slug } = req.params as { slug: string };
+    if (validateSlug(slug) !== null) throw new HttpError(404, 'not_found');
+    const [ev] = await ctx.sql`SELECT id FROM events WHERE slug = ${slug} AND owner_id = ${user.id} ORDER BY (state = 'destroyed'), created_at DESC LIMIT 1`;
+    if (!ev) throw new HttpError(404, 'not_found');
+    return { id: ev.id };
   });
 
   app.get('/api/events/:id', async (req) => {

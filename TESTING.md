@@ -65,9 +65,13 @@ API memory after the full suite with WebSocket ingestion added: about 61 MiB (58
 
 Ingestion to pushed snapshot: under 1.5 s end to end in tests, including the 200 ms debounce (was up to 2 s polling plus request time). A burst of 30 requests produced far fewer than 30 snapshots. API memory after the full suite: about 57 MiB, within the normal range.
 
+### S4: Traefik (2026-12-01)
+
+Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 MiB. Idle WSS and MQTTS connections through Traefik stay up for more than 65 s (the Traefik v3 default read timeout would cut them at 60 s).
+
 ### M1 test inventory
 
-`docker compose run --rm test`: **74 tests in 12 files, all passing** (about 2 min locally). The MQTT TLS test needs `sh scripts/dev-certs.sh` first; CI runs it, and the test is skipped (and reported) without a certificate.
+`docker compose run --rm test`: **85 tests in 14 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|
@@ -83,6 +87,8 @@ Ingestion to pushed snapshot: under 1.5 s end to end in tests, including the 200
 | `integration/mqtt.test.ts` | MQTT: auth refusals, topic ACL (foreign/wildcard subscribe denied, foreign/retained publish disconnects), PUBACK only after commit, ack-topic results, duplicates, invalid JSON, QoS 0, shared pipeline/exports, cross-event isolation, revoke/rotate disconnect, TLS, simulator over MQTT, destroy disconnects |
 | `integration/websocket.test.ts` | WebSocket: refusals before upgrade (bad token, unknown event, other event's token), first-frame auth (wrong token, early telemetry, 5 s timeout), ack only after commit, per-message results, duplicates, in-order acks for pipelined frames, ping, unknown type, bad JSON stored as rejected, oversized batch, 1 MiB frame limit (1009), shared pipeline/exports, cross-event isolation, revoke/rotate close (4401), simulator over WebSocket, destroy closes |
 | `integration/live.test.ts` | Live push: 401/403 (foreign Origin)/404 (other user, unknown)/409 (not live) before upgrade, initial snapshot matches GET /state, push on ingestion (<1.5 s), worker position, threshold alert, device registration, burst coalescing and fan-out to two dashboards, logout closes 4401, destroy closes 4409 |
+| `unit/hosts.test.ts` | Host classification (app, event, reserved, nested, look-alike), event-host path rewriting, event URLs, proxy trust |
+| `integration/routing.test.ts` | Through Traefik: app host and security headers, event URLs, event-host ingestion and redirect, control-plane routes 404 on event hosts, reserved/nested subdomains, owner-only slug lookup, host-only cookie, HTTPS wildcard cert and TLS 1.1 refused, WSS and MQTTS idle > 60 s |
 | `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)

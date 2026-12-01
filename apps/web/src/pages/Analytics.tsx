@@ -3,6 +3,7 @@ import { api, errorText } from '../api';
 import { CSS_THEME, fmtNum, histogram, hbars, lineChart } from '#shared/charts.ts';
 import type { AnalyticsResult } from '#shared/analytics.ts';
 import { MapView } from '../MapView';
+import { canEdit } from './EventPage';
 
 /** Research analytics (ADR 0013): request a run (computed by the event's worker), show results with methods. */
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(1)} %`);
@@ -52,7 +53,7 @@ export function AnalyticsTab({ ev }: { ev: any }) {
         <label className="inline small">Threshold
           <input className="small-input" type="number" step="0.5" min="0.5" max="10" placeholder={method === 'zscore' ? '3' : '1.5'} value={threshold} onChange={(e) => setThreshold(e.target.value)} />
         </label>
-        <button data-testid="run-analytics" onClick={run} disabled={!!data?.active}>{data?.active ? (data.active.status === 'running' ? 'Computing…' : 'Queued…') : 'Run analysis'}</button>
+        {canEdit(ev) && <button data-testid="run-analytics" onClick={run} disabled={!!data?.active}>{data?.active ? (data.active.status === 'running' ? 'Computing…' : 'Queued…') : 'Run analysis'}</button>}
         {r && <a className="button ghost" href={`/api/events/${ev.id}/analytics.json`}>Download JSON</a>}
         <span className="muted small right" data-testid="analytics-status">
           {data?.latest ? <>Generated {new Date(data.latest.finishedAt).toLocaleString()}{data.stale && <strong className="warn-text"> · new data since this analysis</strong>}</> : 'Not computed yet'}

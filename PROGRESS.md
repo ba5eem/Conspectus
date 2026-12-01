@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S9 (LoRaWAN adapters) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks. See `docs/HANDOFF-S9-LORAWAN.md`.
+**Current milestone:** S10 (collaborator roles) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks. See `docs/HANDOFF-S10-COLLABORATORS.md`.
 
 ## Log
 
@@ -77,6 +77,11 @@
 - The Things Stack v3 and ChirpStack v4 webhook adapters (pure, shared), integration tokens and DevEUI devices (event migration 0007), built-in Cayenne LPP decoder, radio metadata, status counters, Data-tab panel with setup steps, simulator `--protocol ttn|chirpstack`, guide `docs/integrations/lorawan.md`. ADR 0016.
 - Validated against documented formats and the simulator; not yet against a live network server.
 - Tests: 128/128 Vitest (13 new), 3/3 Playwright (creates a LoRaWAN integration).
+
+### 2026-12-01: S10 collaborator roles (PR s10-collaborators)
+- `event_members` (control migration 0002), one access check (`access.ts`) used by every event route and the live socket, team API (invite by email with notification, role change, revoke, audit log), role-aware UI and Team tab. ADR 0017.
+- Tests: 133 Vitest (5 new) and 4/4 Playwright (new observer test). Full local run: 132/133. The automatic-expiry lifecycle test hit the default 30 s per-test timeout while waiting up to 90 s for expiry (a test bug that likely also explains the earlier one-off lifecycle failure). Its timeout now matches its wait; the lifecycle file passes 11/11.
+- Local provisioning was slow during this run (5–38 s) because of host load (Spotlight indexing). CI shows 7.5 s (S1) and 8.4 s (S9), so there's no regression.
 
 ## Disk
 

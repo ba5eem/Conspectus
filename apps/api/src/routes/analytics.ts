@@ -1,18 +1,19 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { analyticsParamsSchema } from '#shared/analytics.ts';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
-import { loadOwnedEvent } from './events.ts';
 
 /**
  * Research analytics (ADR 0013). The API only queues a run in the event DB; the event's own worker
  * computes it between telemetry batches, inside its CPU/memory limits. One active run per event.
  */
 export function registerAnalytics(app: FastifyInstance, ctx: Ctx): void {
-  async function scope(req: FastifyRequest) {
+  /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
+  async function scope(req: FastifyRequest, need: Need = needFor(req)) {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
-    return { user, ev, db: ctx.eventDbs.get(ev) };
+    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const runDto = (r: any, withResult: boolean) => ({
     id: Number(r.id), status: r.status, params: r.params, requestedBy: r.requested_by,

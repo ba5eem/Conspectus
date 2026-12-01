@@ -2,8 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
-import { loadOwnedEvent } from './events.ts';
 
 /**
  * Historical playback (ADR 0012). Owner-only, read-only queries against the event DB, each in a
@@ -44,10 +44,11 @@ const annotationSchema = z.object({
 });
 
 export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
-  async function scope(req: FastifyRequest) {
+  /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
+  async function scope(req: FastifyRequest, need: Need = needFor(req)) {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
-    return { user, ev, db: ctx.eventDbs.get(ev) };
+    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
 

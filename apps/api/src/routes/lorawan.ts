@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { randomToken, sha256 } from '#shared/crypto.ts';
 import { LORAWAN_DECODERS, LORAWAN_KINDS, fromChirpstack, fromTtn, type LorawanDecoder, type LorawanKind } from '#shared/lorawan.ts';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { loadEventFor, needFor, type Need } from '../access.ts';
 import { deviceByDevEui, ingestMessages, resolveLiveEvent, storeRejected } from '../ingest-core.ts';
 import { eventBaseUrl } from '../hosts.ts';
 import { requireUser } from './auth.ts';
-import { loadOwnedEvent } from './events.ts';
 
 /**
  * LoRaWAN network-server integrations (ADR 0016). The Things Stack / ChirpStack call
@@ -22,10 +22,11 @@ const createSchema = z.object({
 const MAX_REJECTED_BODY = 16_384;
 
 export function registerLorawan(app: FastifyInstance, ctx: Ctx): void {
-  async function scope(req: FastifyRequest) {
+  /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
+  async function scope(req: FastifyRequest, need: Need = 'edit') {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
-    return { ev, db: ctx.eventDbs.get(ev) };
+    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const urls = (ev: any, kind: string) => ({
     webhookUrl: `${eventBaseUrl(ctx.cfg.publicBaseUrl, ev.slug)}/api/v1/lorawan/${kind}`,

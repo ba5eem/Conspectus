@@ -122,3 +122,26 @@ test('live map shows devices, updates, and opens the device detail panel', async
     await destroyAll(c);
   }
 });
+
+test('an observer sees a read-only dashboard; the owner manages the team', async ({ page, context }) => {
+  const owner = client(await login('e2e-team-owner@example.test'));
+  await destroyAll(owner);
+  const r = await owner.post('/api/events', { name: 'E2E team', slug: `e2e-team-${Date.now().toString(36)}`, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
+  const ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+  try {
+    expect((await owner.post(`/api/events/${ev.id}/members`, { email: 'e2e-team-observer@example.test', role: 'observer' })).status).toBe(201);
+    const cookie = await login('e2e-team-observer@example.test');
+    const [name, value] = cookie.split('=');
+    await context.addCookies([{ name, value, url: API }]);
+    await page.goto(`/app/events/${ev.id}`);
+    await expect(page.getByTestId('observer-note')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Team', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Draw geofence' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Data', exact: true }).click();
+    await expect(page.getByText('Raw data exports, archives and network-server integrations are available to the event owner')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Raw JSONL/ })).toHaveCount(0);
+  } finally {
+    await destroyAll(owner);
+  }
+});

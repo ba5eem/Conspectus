@@ -8,10 +8,13 @@ import {
 } from '#shared/lifecycle.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { requireUser } from './auth.ts';
+import { loadEventFor } from '../access.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
 export function eventDto(ctx: Ctx, e: any, receipt?: any) {
   return {
+    /** The caller's role (ADR 0017), when known. */
+    role: e.my_role ?? 'owner',
     id: e.id, name: e.name, slug: e.slug, description: e.description, timezone: e.timezone,
     state: e.state, startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at,
     preflightSeconds: e.preflight_seconds, postEventSeconds: e.post_event_seconds, expectedDevices: e.expected_devices,
@@ -33,13 +36,6 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
   };
 }
 
-/** Loads an event only if the user owns it; otherwise 404 (no existence leak). */
-export async function loadOwnedEvent(ctx: Ctx, userId: string, id: string): Promise<any> {
-  if (!UUID_RE.test(id)) throw new HttpError(404, 'not_found');
-  const [ev] = await ctx.sql`SELECT * FROM events WHERE id = ${id} AND owner_id = ${userId}`;
-  if (!ev) throw new HttpError(404, 'not_found');
-  return ev;
-}
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -109,7 +105,11 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/events', async (req) => {
     const user = await requireUser(ctx, req);
-    const rows = await ctx.sql`SELECT * FROM events WHERE owner_id = ${user.id} ORDER BY created_at DESC LIMIT 200`;
+    // Own events and events shared with this account (ADR 0017).
+    const rows = await ctx.sql`
+      SELECT e.*, CASE WHEN e.owner_id = ${user.id} THEN 'owner' ELSE m.role END AS my_role
+      FROM events e LEFT JOIN event_members m ON m.event_id = e.id AND m.email = ${user.email}
+      WHERE e.owner_id = ${user.id} OR m.email IS NOT NULL ORDER BY e.created_at DESC LIMIT 200`;
     return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: ctx.cfg.maxConcurrentEvents } };
   });
 
@@ -118,21 +118,23 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const user = await requireUser(ctx, req);
     const { slug } = req.params as { slug: string };
     if (validateSlug(slug) !== null) throw new HttpError(404, 'not_found');
-    const [ev] = await ctx.sql`SELECT id FROM events WHERE slug = ${slug} AND owner_id = ${user.id} ORDER BY (state = 'destroyed'), created_at DESC LIMIT 1`;
+    const [ev] = await ctx.sql`
+      SELECT e.id FROM events e LEFT JOIN event_members m ON m.event_id = e.id AND m.email = ${user.email}
+      WHERE e.slug = ${slug} AND (e.owner_id = ${user.id} OR m.email IS NOT NULL) ORDER BY (e.state = 'destroyed'), e.created_at DESC LIMIT 1`;
     if (!ev) throw new HttpError(404, 'not_found');
     return { id: ev.id };
   });
 
   app.get('/api/events/:id', async (req) => {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
+    const { ev } = await loadEventFor(ctx, user, (req.params as { id: string }).id, 'view');
     const [r] = await ctx.sql`SELECT receipt, issued_at FROM deletion_receipts WHERE event_id = ${ev.id}`;
     return { event: eventDto(ctx, ev, r ? { ...r.receipt, issuedAt: r.issued_at } : undefined) };
   });
 
   app.post('/api/events/:id/destroy', async (req, reply) => {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
+    const { ev } = await loadEventFor(ctx, user, (req.params as { id: string }).id, 'own');
     const { confirmSlug } = parseBody(z.object({ confirmSlug: z.string() }), req.body);
     if (confirmSlug !== ev.slug) throw new HttpError(400, 'confirmation_mismatch', 'type the event slug to confirm destruction');
     if (['destroying', 'destroyed'].includes(ev.state)) throw new HttpError(409, 'already_destroyed', `event is already ${ev.state}`);

@@ -8,8 +8,12 @@ import { ReportsTab } from './Reports';
 import { StateBadge } from './Dashboard';
 
 const LIVE = ['preflight', 'active', 'post_event'];
-const TABS = ['Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Settings'] as const;
+const TABS = ['Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Team', 'Settings'] as const;
 type Tab = (typeof TABS)[number];
+/** Role-based UI (ADR 0017); the server enforces the same rules. */
+export const canEdit = (ev: any) => ev.role === 'owner' || ev.role === 'admin';
+export const isOwner = (ev: any) => ev.role === 'owner';
+const tabsFor = (ev: any): readonly Tab[] => TABS.filter((t) => (t === 'Settings' ? isOwner(ev) : t === 'Team' ? canEdit(ev) : true));
 
 export function EventPage({ id }: { id: string }) {
   const [ev, setEv] = useState<any>(null);
@@ -41,7 +45,8 @@ export function EventPage({ id }: { id: string }) {
       )}
       {['destroying', 'destroyed'].includes(ev.state) ? <Receipt ev={ev} /> : live ? (
         <>
-          <div className="tabs">{TABS.map((t) => <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
+          {!canEdit(ev) && <p className="card notice small" data-testid="observer-note">You are an <strong>observer</strong> of this event: you can view the map, playback, analytics, alerts and reports, but not change anything or export raw data.</p>}
+          <div className="tabs">{tabsFor(ev).map((t) => <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
           {tab === 'Map' && <MapTab ev={ev} />}
           {tab === 'Playback' && <PlaybackTab ev={ev} />}
           {tab === 'Analytics' && <AnalyticsTab ev={ev} />}
@@ -50,7 +55,8 @@ export function EventPage({ id }: { id: string }) {
           {tab === 'Devices' && <DevicesTab ev={ev} />}
           {tab === 'Alerts & rules' && <AlertsTab ev={ev} />}
           {tab === 'Data' && <DataTab ev={ev} />}
-          {tab === 'Settings' && <DangerZone ev={ev} onDone={load} />}
+          {tab === 'Team' && canEdit(ev) && <TeamTab ev={ev} />}
+          {tab === 'Settings' && isOwner(ev) && <DangerZone ev={ev} onDone={load} />}
         </>
       ) : null}
       {['scheduled', 'failed'].includes(ev.state) && <DangerZone ev={ev} onDone={load} />}
@@ -105,7 +111,7 @@ function MapTab({ ev }: { ev: any }) {
       <div className="map-wrap">
         <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={state?.devices ?? []} geofences={fences} selected={selected}
           onSelect={setSelected} drawing={drawing} draft={draft} onDraftPoint={(p) => setDraft((d) => [...d, p])} />
-        <div className="map-tools card">
+        {canEdit(ev) && <div className="map-tools card">
           {!drawing ? <button className="small-btn" onClick={() => { setDrawing(true); setDraft([]); }}>Draw geofence</button> : (
             <>
               <span className="small">Click the map to add points ({draft.length})</span>
@@ -114,7 +120,7 @@ function MapTab({ ev }: { ev: any }) {
               <button className="small-btn ghost" onClick={() => { setDrawing(false); setDraft([]); }}>Cancel</button>
             </>
           )}
-        </div>
+        </div>}
       </div>
       <aside className="side">
         {(error || liveError) && <p className="error small">{error || liveError}</p>}
@@ -224,7 +230,7 @@ function SchemaTab({ ev }: { ev: any }) {
           <select value={def.additionalFields} onChange={(e) => setDef((d: any) => ({ ...d, additionalFields: e.target.value }))}><option value="keep">keep</option><option value="reject">reject</option></select>
         </label>
       </div>
-      <button onClick={save}>Save new schema version</button> {msg && <span className="small">{msg}</span>}
+      {canEdit(ev) ? <><button onClick={save}>Save new schema version</button> {msg && <span className="small">{msg}</span>}</> : <p className="muted small">Read-only (observer).</p>}
     </div>
   );
 }
@@ -284,15 +290,15 @@ function DevicesTab({ ev }: { ev: any }) {
               <td className="small">{d.location ? `${d.location.lat}, ${d.location.lon}` : '—'}</td>
               <td>{d.revokedAt ? <span className="badge state-failed">revoked</span> : <span className="badge state-active">active</span>}</td>
               <td className="nowrap">
-                {!d.revokedAt && <button className="ghost small-btn" onClick={() => act(d.deviceId, 'revoke')}>Revoke</button>}
-                <button className="ghost small-btn" onClick={() => act(d.deviceId, 'rotate')}>{d.revokedAt ? 'Reissue' : 'Rotate'}</button>
+                {canEdit(ev) && !d.revokedAt && <button className="ghost small-btn" onClick={() => act(d.deviceId, 'revoke')}>Revoke</button>}
+                {canEdit(ev) && <button className="ghost small-btn" onClick={() => act(d.deviceId, 'rotate')}>{d.revokedAt ? 'Reissue' : 'Rotate'}</button>}
               </td>
             </tr>
           ))}</tbody>
         </table>
       </div>
       <div>
-        <form className="card form" onSubmit={add}>
+        {canEdit(ev) && <form className="card form" onSubmit={add}>
           <h3>Register a device</h3>
           <div className="row">
             <label>Device ID<input required value={form.deviceId} onChange={(e) => setForm({ ...form, deviceId: e.target.value })} placeholder="drone-001" /></label>
@@ -304,7 +310,7 @@ function DevicesTab({ ev }: { ev: any }) {
             <label>LoRaWAN DevEUI<input placeholder="optional, 16 hex" value={form.devEui} onChange={(e) => setForm({ ...form, devEui: e.target.value })} /></label>
           </div>
           <button>Register</button>
-        </form>
+        </form>}
         <div className="card form">
           <h3>Bulk register from CSV</h3>
           <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} />
@@ -345,7 +351,7 @@ function AlertsTab({ ev }: { ev: any }) {
           {alerts.length === 0 && <li className="muted small">No alerts yet.</li>}</ul>
       </div>
       <div>
-        <form className="card form" onSubmit={addRule}>
+        {canEdit(ev) && <form className="card form" onSubmit={addRule}>
           <h3>Threshold rules</h3>
           <ul className="small">{rules.map((r) => <li key={r.id}>{r.name}: <code>{r.field} {r.op} {r.threshold}</code> <button type="button" className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/rules/${r.id}`); load(); }}>×</button></li>)}</ul>
           <div className="row">
@@ -355,7 +361,7 @@ function AlertsTab({ ev }: { ev: any }) {
             <label>Value<input required type="number" step="any" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} /></label>
           </div>
           <button>Add rule</button>{msg && <p className="error small">{msg}</p>}
-        </form>
+        </form>}
         <div className="card">
           <h3>Geofences</h3>
           <p className="muted small">Draw polygons on the Map tab. Devices entering or leaving raise alerts.</p>
@@ -376,13 +382,15 @@ function DataTab({ ev }: { ev: any }) {
   return (
     <div className="grid-2">
       <div className="card">
-        <h3>Export research data</h3>
-        <p className="muted small">Exports are generated on demand and never stored on the server.</p>
-        <p><a className="button" href={`/api/events/${ev.id}/export.jsonl`}>Raw JSONL (original payloads + envelope)</a></p>
-        <p><a className="button ghost" href={`/api/events/${ev.id}/export.csv`}>CSV (schema columns + extra_json)</a></p>
-        <p><a className="button ghost" href={`/api/events/${ev.id}/export.geojson`}>GeoJSON (measured positions)</a></p>
-        <ArchivePanel ev={ev} />
-        <LorawanPanel ev={ev} />
+        {canEdit(ev) ? <>
+          <h3>Export research data</h3>
+          <p className="muted small">Exports are generated on demand and never stored on the server.</p>
+          <p><a className="button" href={`/api/events/${ev.id}/export.jsonl`}>Raw JSONL (original payloads + envelope)</a></p>
+          <p><a className="button ghost" href={`/api/events/${ev.id}/export.csv`}>CSV (schema columns + extra_json)</a></p>
+          <p><a className="button ghost" href={`/api/events/${ev.id}/export.geojson`}>GeoJSON (measured positions)</a></p>
+          <ArchivePanel ev={ev} />
+          <LorawanPanel ev={ev} />
+        </> : <p className="muted small">Raw data exports, archives and network-server integrations are available to the event owner and administrators. Generated PDF reports are on the Reports tab.</p>}
         <h3>Event address</h3>
         <p className="small"><a href={ev.eventUrl}>{ev.eventUrl}</a> <span className="muted">(device endpoints below live on this host; it opens this dashboard for you)</span></p>
         <h3>Send telemetry</h3>
@@ -533,6 +541,63 @@ function LorawanPanel({ ev }: { ev: any }) {
           )}<p className="muted">Each uplink also stores radio metadata (lora_rssi, lora_snr, lora_gateways, lora_f_cnt, lora_f_port, lora_sf). If your schema rejects unknown fields, add these or switch to "keep extra fields".</p></details>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Event team (ADR 0017): owner invites, changes roles and revokes; administrators can view. */
+function TeamTab({ ev }: { ev: any }) {
+  const [team, setTeam] = useState<any>(null);
+  const [audit, setAudit] = useState<any[]>([]);
+  const [form, setForm] = useState({ email: '', role: 'observer' });
+  const [msg, setMsg] = useState('');
+  const owner = isOwner(ev);
+  const load = () => {
+    api.get(`/api/events/${ev.id}/members`).then(setTeam, (e) => setMsg(errorText(e)));
+    if (owner) api.get(`/api/events/${ev.id}/audit`).then((r) => setAudit(r.entries), () => {});
+  };
+  useEffect(() => { load(); }, [ev.id]);
+  const invite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const r = await api.post(`/api/events/${ev.id}/members`, form);
+      setMsg(r.emailSent ? `Invitation sent to ${form.email}.` : `${form.email} now has access${r.emailSent === false ? ' (no email was sent)' : ''}.`);
+      setForm({ email: '', role: form.role }); load();
+    } catch (err) { setMsg(errorText(err)); }
+  };
+  const setRole = async (email: string, role: string) => { try { await api.patch(`/api/events/${ev.id}/members/${encodeURIComponent(email)}`, { role }); load(); } catch (e) { setMsg(errorText(e)); } };
+  const remove = async (email: string) => { try { await api.del(`/api/events/${ev.id}/members/${encodeURIComponent(email)}`); setMsg(`Access removed for ${email}.`); load(); } catch (e) { setMsg(errorText(e)); } };
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <h3>Team</h3>
+        <table className="kv data-table small" data-testid="team"><thead><tr><th>Email</th><th>Role</th><th>Signed in</th><th /></tr></thead><tbody>
+          <tr><th>{team?.owner}</th><td>owner</td><td>yes</td><td /></tr>
+          {(team?.members ?? []).map((m: any) => (
+            <tr key={m.email}><th>{m.email}</th>
+              <td>{owner ? <select value={m.role} onChange={(e) => setRole(m.email, e.target.value)} aria-label={`Role for ${m.email}`}><option value="admin">administrator</option><option value="observer">observer</option></select> : m.role}</td>
+              <td>{m.hasSignedIn ? 'yes' : <span className="muted">not yet</span>}</td>
+              <td>{owner && <button className="ghost small-btn" onClick={() => remove(m.email)}>Remove</button>}</td></tr>
+          ))}
+        </tbody></table>
+        {!owner && <p className="muted small">Only the owner can change the team.</p>}
+        {msg && <p className="small" data-testid="team-msg">{msg}</p>}
+      </div>
+      {owner && (
+        <div>
+          <form className="card form" onSubmit={invite}>
+            <h3>Invite a collaborator</h3>
+            <label>Email<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+            <label>Role<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              <option value="observer">Observer: view the map, playback, analytics, alerts and reports</option>
+              <option value="admin">Administrator: everything except team and destroying the event</option>
+            </select></label>
+            <button data-testid="invite">Invite</button>
+            <p className="muted small">They sign in with this email (a one-time code is sent at sign-in). Access applies immediately and can be removed at any time.</p>
+          </form>
+          <div className="card"><h3>Audit log</h3><ul className="recent small" data-testid="audit">{audit.map((a, i) => <li key={i}>{new Date(a.at).toLocaleString()} · {a.actor} · <code>{a.action}</code> {a.detail?.email ?? ''}{a.detail?.role ? ` (${a.detail.from ? `${a.detail.from} → ` : ''}${a.detail.role})` : ''}</li>)}</ul></div>
+        </div>
+      )}
     </div>
   );
 }

@@ -118,6 +118,15 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 6. Status counters for connectivity checks; integration guide; simulator acting as both servers
 7. Automated tests
 
+## S10: Collaborator roles (owner-selected, 2026-12-01)
+
+1. Event roles: owner, event administrator, event observer (platform admin and public observer stay with their own milestones)
+2. Owner invites by email (invitation email), changes roles, revokes at any time; audit log
+3. Server-side enforcement on every route through one access check; 404 for non-members, 403 for insufficient role
+4. Observers: read-only, no raw exports or archives, no credentials; live socket closes on revocation
+5. Shared events in the collaborator's dashboard; role-aware UI and Team tab
+6. Automated tests for the full role matrix
+
 ## Stretch (owner picks the order)
 
-event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

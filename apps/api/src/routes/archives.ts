@@ -2,18 +2,19 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Readable } from 'node:stream';
 import { analyticsParamsSchema } from '#shared/analytics.ts';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
-import { loadOwnedEvent } from './events.ts';
 
 /**
  * Complete event archive (ADR 0015). Queued in the event DB, built by the event's worker into
  * event-owned chunk storage, downloadable by the owner for 24 hours, streamed chunk by chunk.
  */
 export function registerArchives(app: FastifyInstance, ctx: Ctx): void {
-  async function scope(req: FastifyRequest) {
+  /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
+  async function scope(req: FastifyRequest, need: Need = 'edit') {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
-    return { user, ev, db: ctx.eventDbs.get(ev) };
+    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const COLS = 'id, status, requested_by, requested_at, started_at, finished_at, expires_at, progress, bytes, sha256, error, params, jsonb_array_length(coalesce(files, \'[]\')) AS file_count';
   const dto = (r: any) => ({

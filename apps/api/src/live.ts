@@ -4,7 +4,7 @@ import { sha256 } from '#shared/crypto.ts';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
 import { HttpError, type Ctx } from './context.ts';
 import { SESSION_COOKIE, requireUser } from './routes/auth.ts';
-import { loadOwnedEvent } from './routes/events.ts';
+import { loadEventFor } from './access.ts';
 import { loadAlerts, loadState } from './routes/research.ts';
 
 /**
@@ -116,7 +116,7 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
     preValidation: async (req) => {
       if (!originAllowed(req.headers.origin, req.headers.host, ctx.cfg.publicBaseUrl)) throw new HttpError(403, 'forbidden_origin');
       const user = await requireUser(ctx, req);
-      const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
+      const { ev } = await loadEventFor(ctx, user, (req.params as { id: string }).id, 'view');
       ctx.eventDbs.get(ev); // 409 unless the event environment is live
       if (total >= MAX_TOTAL || (channels.get(ev.id)?.subs.size ?? 0) >= MAX_PER_EVENT) throw new HttpError(429, 'too_many_live_connections');
       (req as any).cxLive = { ev, user, sessionHash: sha256(req.cookies[SESSION_COOKIE]!) };
@@ -150,8 +150,11 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
       try {
         const hashes = [...new Set([...ch.subs].map((s) => s.sessionHash))];
         if (hashes.length) {
-          const rows = await ctx.sql`SELECT s.token_hash FROM sessions s JOIN events e ON e.owner_id = s.user_id AND e.id = ${ch.eventId}
-            WHERE s.token_hash IN ${ctx.sql(hashes)} AND s.expires_at > now()`;
+          // Session still valid AND the account still owns or is a member of the event (ADR 0017).
+          const rows = await ctx.sql`
+            SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id JOIN events e ON e.id = ${ch.eventId}
+            LEFT JOIN event_members m ON m.event_id = e.id AND m.email = u.email
+            WHERE s.token_hash IN ${ctx.sql(hashes)} AND s.expires_at > now() AND (e.owner_id = u.id OR m.email IS NOT NULL)`;
           const valid = new Set(rows.map((r: any) => r.token_hash));
           for (const s of ch.subs) if (!valid.has(s.sessionHash)) closeWith(s.ws, LIVE_CLOSE.unauthorized, 'session ended');
         }

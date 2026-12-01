@@ -64,6 +64,7 @@ export interface Client {
   post(path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: any }>;
   put(path: string, body: unknown): Promise<{ status: number; body: any }>;
   del(path: string): Promise<{ status: number; body: any }>;
+  patch(path: string, body: unknown): Promise<{ status: number; body: any }>;
   raw(path: string): Promise<Response>;
 }
 
@@ -85,6 +86,7 @@ export function client(cookie: string): Client {
     post: (p, b, h) => call('POST', p, b ?? {}, h),
     put: (p, b) => call('PUT', p, b),
     del: (p) => call('DELETE', p),
+    patch: (p, b) => call('PATCH', p, b),
     raw: (p) => fetch(`${API}${p}`, { headers: { cookie } }),
   };
 }

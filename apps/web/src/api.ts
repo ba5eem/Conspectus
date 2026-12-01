@@ -29,6 +29,7 @@ export const api = {
   post: <T = any>(p: string, b?: unknown) => call<T>('POST', p, b),
   put: <T = any>(p: string, b: unknown) => call<T>('PUT', p, b),
   del: <T = any>(p: string) => call<T>('DELETE', p),
+  patch: <T = any>(p: string, b: unknown) => call<T>('PATCH', p, b),
 };
 
 export function errorText(e: unknown): string {

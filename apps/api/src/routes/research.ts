@@ -7,8 +7,8 @@ import { csvHeader, csvLine, jsonlLine } from '#shared/exportrows.ts';
 import { normalizeDevEui } from '#shared/lorawan.ts';
 import { telemetrySchemaDef, ENVELOPE_KEYS, type TelemetrySchema } from '#shared/telemetry.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
+import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
-import { loadOwnedEvent } from './events.ts';
 
 const DEVICE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const deviceSchema = z.object({
@@ -71,10 +71,11 @@ const newDeviceToken = () => `cxd_${randomToken(24)}`;
 
 export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   /** Owner check + live event DB handle for every research route. */
-  async function scope(req: FastifyRequest) {
+  /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
+  async function scope(req: FastifyRequest, need: Need = needFor(req)) {
     const user = await requireUser(ctx, req);
-    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
-    return { user, ev, db: ctx.eventDbs.get(ev) };
+    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
 
   // ---- Telemetry schema (versioned) ----
@@ -102,11 +103,11 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   }
 
   app.get('/api/events/:id/devices', async (req) => {
-    const { db } = await scope(req);
+    const { db, role } = await scope(req);
     const rows = await db`SELECT device_key, name, description, token_prefix, manual_lat, manual_lon, revoked_at, created_at, dev_eui FROM devices ORDER BY device_key`;
     return {
       devices: rows.map((r: any) => ({
-        deviceId: r.device_key, name: r.name, description: r.description, tokenPrefix: r.token_prefix,
+        deviceId: r.device_key, name: r.name, description: r.description, tokenPrefix: role === 'observer' ? null : r.token_prefix,
         location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at, devEui: r.dev_eui,
       })),
     };
@@ -263,7 +264,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
 
   // ---- Exports (streamed, never stored) ----
   app.get('/api/events/:id/export.jsonl', async (req, reply) => {
-    const { ev, db } = await scope(req);
+    const { ev, db } = await scope(req, 'edit'); // raw exports: administrators and owner
     async function* lines() {
       const cursor = db`
         SELECT d.device_key, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test, r.payload, r.payload_text
@@ -276,7 +277,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   });
 
   app.get('/api/events/:id/export.csv', async (req, reply) => {
-    const { ev, db } = await scope(req);
+    const { ev, db } = await scope(req, 'edit'); // raw exports: administrators and owner
     const schema = await latestSchema(db);
     const fields = schema?.definition.fields.map((f) => f.name) ?? [];
     async function* lines() {
@@ -293,7 +294,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
 
   /** Measured positions as a GeoJSON FeatureCollection (streamed). */
   app.get('/api/events/:id/export.geojson', async (req, reply) => {
-    const { ev, db } = await scope(req);
+    const { ev, db } = await scope(req, 'edit'); // raw exports: administrators and owner
     reply.header('content-type', 'application/geo+json; charset=utf-8');
     reply.header('content-disposition', `attachment; filename="${ev.slug}-locations.geojson"`);
     return reply.send(Readable.from(locationsGeoJson(db, ev.slug)));

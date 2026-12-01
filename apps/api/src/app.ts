@@ -149,7 +149,16 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(webDist)) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: webDist, wildcard: false, cacheControl: false, // explicit headers below
+      setHeaders(res, path) {
+        // Service worker and manifest must always be revalidated; hashed assets are immutable (ADR 0024).
+        if (path.endsWith('sw.js') || path.endsWith('.webmanifest') || path.endsWith('index.html') || path.endsWith('offline.html')) res.setHeader('cache-control', 'no-cache');
+        else if (path.includes('/assets/')) res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+        if (path.endsWith('.webmanifest')) res.setHeader('content-type', 'application/manifest+json');
+        if (path.endsWith('sw.js')) res.setHeader('service-worker-allowed', '/');
+      },
+    });
   }
   // SPA fallback for client-side routes; JSON 404 for the API.
   app.setNotFoundHandler((req, reply) => {

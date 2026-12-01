@@ -11,6 +11,7 @@ export default defineConfig({
     baseURL: process.env.API_URL ?? 'http://api:3000',
     viewport: { width: 1400, height: 900 },
     screenshot: 'only-on-failure',
-    launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+    // conspectus.localhost is a secure context by name (needed for service workers, ADR 0024); map it to the API container.
+    launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--host-resolver-rules=MAP conspectus.localhost api'] },
   },
 });

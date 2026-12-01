@@ -138,7 +138,7 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 
 - **S15 Device groups:** overlapping coloured groups; CSV `group` column; map and playback filters; rules targeting a group or device; group analytics, report table, archive; tests.
 - **S16 Event templates:** built-in starters plus saved event setups (schema, groups, geofences, rules, map view), applied after provisioning; private to the owner; tests.
-- **S17 Installable app (PWA)** (planned)
+- **S17 Installable app (PWA):** manifest and icons, shell-only service worker (never caches the API), offline page, Install button; tests.
 
 ## Stretch (owner picks the order)
 

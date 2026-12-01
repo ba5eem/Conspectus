@@ -31,7 +31,8 @@ tcp:
   services:
     mqtt:
       loadBalancer:
-        servers: [{ address: "api:1883" }]
+        proxyProtocol: { version: 1 }
+        servers: [{ address: "api:1884" }]
 
 tls:
   options:

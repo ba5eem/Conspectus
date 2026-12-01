@@ -25,7 +25,7 @@ export function registerLorawan(app: FastifyInstance, ctx: Ctx): void {
   /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
   async function scope(req: FastifyRequest, need: Need = 'edit') {
     const user = await requireUser(ctx, req);
-    const { ev, role } = await loadEventFor(ctx, user, (req.params as { id: string }).id, need);
+    const { ev, role } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, need);
     return { user, ev, role, db: ctx.eventDbs.get(ev) };
   }
   const urls = (ev: any, kind: string) => ({
@@ -77,7 +77,7 @@ export function registerLorawan(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/v1/ingest/:slug/lorawan/:kind', { bodyLimit: 1_048_576 }, async (req, reply) => {
     const { slug, kind } = req.params as { slug: string; kind: string };
     if (!(LORAWAN_KINDS as readonly string[]).includes(kind)) throw new HttpError(404, 'not_found');
-    const ev = await resolveLiveEvent(ctx, slug);
+    const ev = await resolveLiveEvent(ctx, slug, req.ip);
     const auth = req.headers.authorization ?? '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!token) throw new HttpError(401, 'unauthorized', 'missing integration bearer token');

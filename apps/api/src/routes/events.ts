@@ -9,6 +9,7 @@ import {
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { requireUser } from './auth.ts';
 import { loadEventFor } from '../access.ts';
+import { disclosure } from './public.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
 export function eventDto(ctx: Ctx, e: any, receipt?: any) {
@@ -32,6 +33,10 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
       telemetryTopic: `conspectus/v1/${e.slug}/devices/<device_id>/telemetry`,
       ackTopic: `conspectus/v1/${e.slug}/devices/<device_id>/ack`,
     },
+    visibility: e.visibility ?? 'private',
+    ...(e.visibility === 'public' ? { publicUrl: `${ctx.cfg.publicBaseUrl}/p/${e.slug}` } : {}),
+    // Access settings are for the owner and administrators only (ADR 0018).
+    ...((e.my_role ?? 'owner') !== 'observer' ? { access: { public: e.public_settings ?? { fields: [], alerts: false }, dashboardCidrs: e.dashboard_cidrs ?? [], ingestCidrs: e.ingest_cidrs ?? [], disclosure: disclosure(e) } } : {}),
     ...(receipt ? { deletionReceipt: receipt } : {}),
   };
 }
@@ -127,14 +132,14 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/events/:id', async (req) => {
     const user = await requireUser(ctx, req);
-    const { ev } = await loadEventFor(ctx, user, (req.params as { id: string }).id, 'view');
+    const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'view');
     const [r] = await ctx.sql`SELECT receipt, issued_at FROM deletion_receipts WHERE event_id = ${ev.id}`;
     return { event: eventDto(ctx, ev, r ? { ...r.receipt, issuedAt: r.issued_at } : undefined) };
   });
 
   app.post('/api/events/:id/destroy', async (req, reply) => {
     const user = await requireUser(ctx, req);
-    const { ev } = await loadEventFor(ctx, user, (req.params as { id: string }).id, 'own');
+    const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'own');
     const { confirmSlug } = parseBody(z.object({ confirmSlug: z.string() }), req.body);
     if (confirmSlug !== ev.slug) throw new HttpError(400, 'confirmation_mismatch', 'type the event slug to confirm destruction');
     if (['destroying', 'destroyed'].includes(ev.state)) throw new HttpError(409, 'already_destroyed', `event is already ${ev.state}`);

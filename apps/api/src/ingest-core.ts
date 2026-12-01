@@ -3,6 +3,7 @@ import { sha256 } from '#shared/crypto.ts';
 import { validateMessage } from '#shared/telemetry.ts';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
 import { HttpError, type Ctx } from './context.ts';
+import { ipAllowed } from './ipallow.ts';
 
 /**
  * Protocol-independent ingestion pipeline shared by REST and MQTT (ADR 0003, ADR 0008).
@@ -16,11 +17,15 @@ export interface MessageResult { message_id: string | null; status: MessageStatu
 export interface IngestSummary { accepted: number; duplicates: number; rejected: number; results: MessageResult[] }
 export interface DeviceIdentity { id: string; device_key: string; token_hash: string }
 
-/** Finds the live event for a slug or throws 404 (unknown) / 409 (not accepting data). */
-export async function resolveLiveEvent(ctx: Ctx, slug: string): Promise<any> {
+/**
+ * Finds the live event for a slug or throws 404 (unknown) / 409 (not accepting data). With a client
+ * IP, also enforces the event's ingestion allowlist (403, ADR 0018).
+ */
+export async function resolveLiveEvent(ctx: Ctx, slug: string, clientIp?: string | null): Promise<any> {
   const [ev] = await ctx.sql`SELECT * FROM events WHERE slug = ${slug} AND state <> 'destroyed' ORDER BY created_at DESC LIMIT 1`;
   if (!ev) throw new HttpError(404, 'event_not_found');
   if (!LIVE_STATES.includes(ev.state)) throw new HttpError(409, 'event_not_accepting', `event is ${ev.state}`);
+  if (clientIp !== undefined && !ipAllowed(clientIp, ev.ingest_cidrs)) throw new HttpError(403, 'ip_not_allowed', 'this event only accepts data from approved networks');
   return ev;
 }
 

@@ -23,7 +23,7 @@ function memberEmail(req: FastifyRequest): string {
 export function registerMembers(app: FastifyInstance, ctx: Ctx): void {
   async function scope(req: FastifyRequest, need: Need) {
     const user = await requireUser(ctx, req);
-    return { user, ...(await loadEventFor(ctx, user, (req.params as { id: string }).id, need)) };
+    return { user, ...(await loadEventFor(ctx, req, user, (req.params as { id: string }).id, need)) };
   }
   const audit = (actor: string, action: string, eventId: string, detail: object) =>
     ctx.sql`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${actor}, ${action}, ${eventId}, ${ctx.sql.json(detail as any)})`;

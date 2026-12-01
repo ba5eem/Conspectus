@@ -75,7 +75,7 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 ### M1 test inventory
 
-`docker compose run --rm test`: **133 tests in 23 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
+`docker compose run --rm test`: **141 tests in 25 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
 
 | File | Covers |
 |---|---|
@@ -102,7 +102,9 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 | `unit/lorawan.test.ts` | DevEUI normalization, Cayenne LPP reference vectors and round trip, TTN and ChirpStack mapping, retries, ignored events, invalid bodies |
 | `integration/lorawan.test.ts` | LoRaWAN webhooks: DevEUI registration, TTN and ChirpStack end to end, duplicates on retry, Cayenne LPP decoder, unknown DevEUI (202), schema rejection, 400s, token auth matrix, owner-only, event-host route, simulator as both servers |
 | `integration/collaborators.test.ts` | Roles: invitation email, shared listing with role, observer allow and deny matrix, administrator rights and limits, invite validation, role change and re-invite, revocation (404, live socket 4401), audit trail, strangers 404 |
-| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 4 browser tests (incl. observer read-only view): landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, LoRaWAN integration creation, device detail panel with warning highlight |
+| `unit/ipallow.test.ts` | CIDR parsing and matching (IPv4, IPv6, mapped) |
+| `integration/public.test.ts` | Public events and IP allowlists: private default, exact disclosure and redaction, anonymous access limits, owner-only validated settings, lockout guard, dashboard denial, spoofed forwarded headers ignored, ingestion allowlist on REST, WebSocket, MQTT direct and over TLS proxy, LoRaWAN |
+| `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 5 browser tests (incl. observer read-only view and anonymous public page): landing page, sign-in UI with a Mailpit code, live map canvas, live update pushed over the live socket with no polling requests, playback tab (banner, scrubber ends, values, annotation), analytics run and results, report generation and PDF fetch, archive build and download, LoRaWAN integration creation, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)
 

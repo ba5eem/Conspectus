@@ -100,6 +100,7 @@ services:
     environment:
       <<: *app-env
       TRUSTED_PROXY_HOSTS: traefik
+      MQTT_PROXY_PORT: "1884"
     labels:
       io.conspectus.managed: "true"
       io.conspectus.role: api

@@ -20,6 +20,7 @@ import { registerReports } from './routes/reports.ts';
 import { registerArchives } from './routes/archives.ts';
 import { registerLorawan } from './routes/lorawan.ts';
 import { registerMembers } from './routes/members.ts';
+import { registerPublic } from './routes/public.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
 import { registerLive } from './live.ts';
@@ -81,7 +82,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Event hosts: "/" opens the event's dashboard on the app host; unknown paths are 404.
   app.get(`${EVENT_HOME_PATH}/:slug`, async (req, reply) => {
     const { slug } = req.params as { slug: string };
-    return reply.redirect(`${cfg.publicBaseUrl}/app/e/${encodeURIComponent(slug)}`, 302);
+    // Public events open their public page; members can continue to the dashboard from there.
+    const [pub] = await ctx.sql`SELECT 1 FROM events WHERE slug = ${slug} AND visibility = 'public' AND state NOT IN ('destroying', 'destroyed') LIMIT 1`;
+    return reply.redirect(`${cfg.publicBaseUrl}/${pub ? 'p' : 'app/e'}/${encodeURIComponent(slug)}`, 302);
   });
   app.all(NOT_FOUND_PATH, async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
 
@@ -94,6 +97,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerArchives(app, ctx);
   registerLorawan(app, ctx);
   registerMembers(app, ctx);
+  registerPublic(app, ctx);
   registerIngest(app, ctx);
   registerWsIngest(app, ctx);
   registerLive(app, ctx);
@@ -110,7 +114,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   let mqtt: MqttHandle | null = null;
   if (process.env.MQTT_ENABLED !== 'false') {
-    app.addHook('onReady', async () => { mqtt = await startMqtt(ctx, app.log); });
+    app.addHook('onReady', async () => { mqtt = await startMqtt(ctx, app.log, proxies.trusts); });
   }
 
   app.addHook('onClose', async () => {

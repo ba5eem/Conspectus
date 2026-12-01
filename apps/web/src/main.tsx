@@ -7,6 +7,7 @@ import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { EventPage } from './pages/EventPage';
+import { PublicEvent } from './pages/PublicEvent';
 
 export interface User { id: string; email: string }
 
@@ -63,6 +64,8 @@ function App() {
   }, []);
 
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
+  const pub = path.match(/^\/p\/([a-z0-9-]{3,40})$/);
+  if (pub) return <PublicEvent slug={pub[1]} />;
   if (path === '/login') return <Login onLogin={(u) => { setUser(u); navigate(takeNext() ?? '/app'); }} />;
   if (user === undefined) return <div className="center muted">Loading…</div>;
   if (user === null) {

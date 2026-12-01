@@ -37,7 +37,9 @@ tcp:
   services:
     mqtt:
       loadBalancer:
-        servers: [{ address: "api:1883" }]
+        # PROXY protocol v1 so the broker sees the device's address for IP allowlists (ADR 0018).
+        proxyProtocol: { version: 1 }
+        servers: [{ address: "api:1884" }]
 
 tls:
   options:

@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S8 (complete event archive) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks. See `docs/HANDOFF-S8-ARCHIVE.md`.
+**Current milestone:** S9 (LoRaWAN adapters) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks. See `docs/HANDOFF-S9-LORAWAN.md`.
 
 ## Log
 
@@ -72,6 +72,10 @@
 - Original payload text stored at ingestion (event migration 0006). New individual GeoJSON export.
 - Measured 50k and 120k messages: 20 s and 24 s, worker peak 86 and 94 MiB.
 - Tests: 115/115 Vitest (6 new), 3/3 Playwright (builds and downloads an archive).
+
+### 2026-12-01: S9 LoRaWAN adapters (PR s9-lorawan)
+- The Things Stack v3 and ChirpStack v4 webhook adapters (pure, shared), integration tokens and DevEUI devices (event migration 0007), built-in Cayenne LPP decoder, radio metadata, status counters, Data-tab panel with setup steps, simulator `--protocol ttn|chirpstack`, guide `docs/integrations/lorawan.md`. ADR 0016.
+- Validated against documented formats and the simulator; not yet against a live network server.
 
 ## Disk
 

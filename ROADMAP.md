@@ -108,6 +108,16 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 6. Individual GeoJSON export
 7. Automated tests that unzip and verify; measurement on 50k and 120k messages
 
+## S9: LoRaWAN adapters (owner-selected, 2026-12-01)
+
+1. Authenticated forwarding adapters for The Things Stack v3 and ChirpStack v4 HTTP integrations (no network server)
+2. Per-event integration tokens (hashed, kind-bound, revocable, rotatable); event-host webhook URLs
+3. DevEUI on devices (form, CSV); uplinks matched by DevEUI; unknown or revoked answered without retry storms
+4. Decoding by the network server's formatter or the built-in Cayenne LPP decoder; no user decoder code
+5. Shared pipeline: validation, commit before 200, idempotent retries, radio metadata as fields
+6. Status counters for connectivity checks; integration guide; simulator acting as both servers
+7. Automated tests
+
 ## Stretch (owner picks the order)
 
-LoRaWAN adapters; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

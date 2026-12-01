@@ -113,6 +113,11 @@ test('live map shows devices, updates, and opens the device detail panel', async
     const zip = await page.request.get(await dl.getAttribute('href') as string);
     expect(zip.headers()['content-type']).toBe('application/zip');
     expect((await zip.body()).subarray(0, 2).toString()).toBe('PK');
+
+    // LoRaWAN integration (S9): created from the Data tab, token shown once with the webhook URL.
+    await page.getByTestId('create-integration').click();
+    await expect(page.getByTestId('integration-token')).toContainText('cxi_');
+    await expect(page.getByTestId('lorawan')).toContainText(`${ev.slug}.conspectus.localhost`);
   } finally {
     await destroyAll(c);
   }

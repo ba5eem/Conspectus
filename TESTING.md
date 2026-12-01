@@ -57,9 +57,13 @@ Capacity check for the 4 GB production target: 2 events × ~145 MiB plus ~270 Mi
 
 API memory with the embedded MQTT broker after the full suite: about 58 MiB (it was 48 MiB before MQTT). No new container.
 
+### S2: WebSocket (2026-12-01)
+
+API memory after the full suite with WebSocket ingestion added: about 61 MiB (58 MiB after S1). No new container or port.
+
 ### M1 test inventory
 
-`docker compose run --rm test`: **57 tests in 10 files, all passing** (about 2 min locally). The MQTT TLS test needs `sh scripts/dev-certs.sh` first; CI runs it, and the test is skipped (and reported) without a certificate.
+`docker compose run --rm test`: **68 tests in 11 files, all passing** (about 2 min locally). The MQTT TLS test needs `sh scripts/dev-certs.sh` first; CI runs it, and the test is skipped (and reported) without a certificate.
 
 | File | Covers |
 |---|---|
@@ -73,6 +77,7 @@ API memory with the embedded MQTT broker after the full suite: about 58 MiB (it 
 | `integration/isolation.test.ts` | Cross-user API access, cross-event tokens, separate containers/volumes/credentials, no network path from event A to event B or the control plane, independent teardown |
 | `integration/web.test.ts` | SPA bundle (landing page, MapLibre + OpenFreeMap), SPA route fallback |
 | `integration/mqtt.test.ts` | MQTT: auth refusals, topic ACL (foreign/wildcard subscribe denied, foreign/retained publish disconnects), PUBACK only after commit, ack-topic results, duplicates, invalid JSON, QoS 0, shared pipeline/exports, cross-event isolation, revoke/rotate disconnect, TLS, simulator over MQTT, destroy disconnects |
+| `integration/websocket.test.ts` | WebSocket: refusals before upgrade (bad token, unknown event, other event's token), first-frame auth (wrong token, early telemetry, 5 s timeout), ack only after commit, per-message results, duplicates, in-order acks for pipelined frames, ping, unknown type, bad JSON stored as rejected, oversized batch, 1 MiB frame limit (1009), shared pipeline/exports, cross-event isolation, revoke/rotate close (4401), simulator over WebSocket, destroy closes |
 | `e2e/ui.spec.ts` (Playwright, profile `e2e`) | 3 browser tests: landing page, sign-in UI with a Mailpit code, live map canvas, live update by polling, device detail panel with warning highlight |
 
 ### Not covered by automated tests (honest gaps)

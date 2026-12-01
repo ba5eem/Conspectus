@@ -15,6 +15,8 @@ Direct dependencies and runtime images. Transitive npm dependencies are pinned i
 | zod | MIT |
 | aedes (embedded MQTT broker) | MIT |
 | mqtt (MQTT.js: simulator and tests) | MIT |
+| @fastify/websocket (WebSocket ingestion) | MIT |
+| ws (WebSocket server and tests) | MIT |
 
 ## npm (build, dev and frontend bundle)
 

@@ -24,7 +24,7 @@ Everything runs in Docker (ADR 0001). The platform has a persistent **control pl
 
 | Service | Role | Docker socket |
 |---|---|---|
-| `api` | Auth, events, schema, devices, geofences, alerts, exports, REST ingestion, embedded MQTT broker (:1883, TLS :8883); serves the SPA | no |
+| `api` | Auth, events, schema, devices, geofences, alerts, exports, REST and WebSocket ingestion, embedded MQTT broker (:1883, TLS :8883); serves the SPA | no |
 | `orchestrator` | Lifecycle state machine, provisioning, teardown, reconciliation | yes (only service) |
 | `postgres` | Control-plane DB (Conspectus PostGIS image) | no |
 | `redis` | Rate limiting, orchestrator wake-ups | no |
@@ -39,6 +39,7 @@ Everything runs in Docker (ADR 0001). The platform has a persistent **control pl
 - **Provisioning.** Create a labelled internal network and volume, generate a DB password (stored AES-256-GCM-encrypted in the control DB), start the PostGIS container (small tuning, memory and PID limits), start the worker (read-only, non-root, all capabilities dropped), wait for both healthchecks (the worker runs the event-schema migrations), then attach the API container to the event network. Each step is idempotent: existing resources are found by deterministic name.
 - **Ingestion** (ADR 0003). `POST /api/v1/ingest/:slug/telemetry` with a per-device bearer token. The payload is validated against the event schema, then inserted into the event DB's `telemetry_raw` with a unique `(device_id, message_id)`. The response is sent after the transaction commits. Duplicates are reported as `duplicate`, rejects are stored in a bounded table. The worker processes unprocessed rows: it extracts lat/lon via the schema mapping, updates the latest device state ordered by measurement time (so out-of-order data can't move a device backwards), and evaluates geofences (PostGIS `ST_Contains`) and threshold rules.
 - **MQTT ingestion** (ADR 0008). An embedded Aedes broker in `api`. A device connects with the event slug and its token, publishes to `conspectus/v1/<slug>/devices/<id>/telemetry`, and reads results on `.../ack`. The broker's `authorizePublish` hook runs the same ingestion core as REST and completes only after the commit, so the QoS 1 PUBACK means the data is durably stored. A 3-second sweep disconnects revoked devices and sessions of events that are no longer live.
+- **WebSocket ingestion** (ADR 0009). `GET /api/v1/ingest/:slug/ws` on the API port. A device authenticates with its token (upgrade header or first frame), sends `{"type":"telemetry","ref":…,"messages":[…]}` frames, and gets `{"type":"ack","ref":…}` frames back after the same ingestion core commits. Frames are processed one at a time per connection, so acks arrive in order. The same 3-second sweep pattern closes revoked or non-live connections.
 - **Teardown.** Revoke access, detach the API, remove the worker, DB container, volume and network, verify each removal with inspect returning 404, purge Redis keys, and write a deletion receipt. Destroyed is terminal: a stale job can't re-provision. Reconciliation removes labelled resources whose event is destroyed or unknown.
 - **Isolation.** Each event has its own network (internal, so no internet egress), DB container, credentials and volume. Device tokens are scoped to one event's DB. Every API request checks event ownership on the server.
 

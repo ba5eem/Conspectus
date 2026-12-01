@@ -21,6 +21,8 @@ x-app-env: &app-env
   EVENT_DB_IMAGE: conspectus/postgis:dev
   EVENT_WORKER_IMAGE: conspectus/app:dev
   ORCHESTRATOR_INTERVAL_MS: ${ORCHESTRATOR_INTERVAL_MS:-2000}
+  # Dev only: every test logs in from one container IP. Production default is 30 per 15 min.
+  AUTH_LIMIT_PER_IP: ${AUTH_LIMIT_PER_IP:-1000}
 
 x-app: &app
   image: conspectus/app:dev

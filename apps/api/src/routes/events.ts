@@ -1,0 +1,125 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { shortId } from '#shared/crypto.ts';
+import { validateSlug } from '#shared/config.ts';
+import { WAKE_CHANNEL } from '#shared/names.ts';
+import {
+  CAPACITY_STATES, DEFAULT_POST_EVENT_SECONDS, MAX_EVENT_DURATION_SECONDS, MAX_PREFLIGHT_SECONDS, computeWindows,
+} from '#shared/lifecycle.ts';
+import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
+import { requireUser } from './auth.ts';
+
+export function eventDto(ctx: Ctx, e: any, receipt?: any) {
+  return {
+    id: e.id, name: e.name, slug: e.slug, description: e.description, timezone: e.timezone,
+    state: e.state, startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at,
+    preflightSeconds: e.preflight_seconds, postEventSeconds: e.post_event_seconds, expectedDevices: e.expected_devices,
+    mapCenter: { lat: e.map_center_lat, lon: e.map_center_lon, zoom: e.map_zoom },
+    provisionedAt: e.provisioned_at, destroyedAt: e.destroyed_at, destroyRequestedAt: e.destroy_requested_at,
+    provisionMs: e.provision_ms, teardownMs: e.teardown_ms, lastError: e.last_error,
+    ingestUrl: `${ctx.cfg.publicBaseUrl}/api/v1/ingest/${e.slug}/telemetry`,
+    ...(receipt ? { deletionReceipt: receipt } : {}),
+  };
+}
+
+/** Loads an event only if the user owns it; otherwise 404 (no existence leak). */
+export async function loadOwnedEvent(ctx: Ctx, userId: string, id: string): Promise<any> {
+  if (!UUID_RE.test(id)) throw new HttpError(404, 'not_found');
+  const [ev] = await ctx.sql`SELECT * FROM events WHERE id = ${id} AND owner_id = ${userId}`;
+  if (!ev) throw new HttpError(404, 'not_found');
+  return ev;
+}
+
+const createSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  slug: z.string().trim().toLowerCase(),
+  description: z.string().max(2000).default(''),
+  timezone: z.string().max(64).default('UTC').refine((tz) => {
+    try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; }
+  }, 'unknown IANA timezone'),
+  startsAt: z.coerce.date(),
+  endsAt: z.coerce.date(),
+  preflightDays: z.number().int().min(0).max(7).optional(),
+  preflightSeconds: z.number().int().min(0).max(MAX_PREFLIGHT_SECONDS).optional(),
+  postEventSeconds: z.number().int().min(0).max(DEFAULT_POST_EVENT_SECONDS).optional(),
+  expectedDevices: z.number().int().min(1).max(10_000).default(10),
+  mapCenter: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), zoom: z.number().min(0).max(20).default(12) })
+    .default({ lat: 0, lon: 0, zoom: 2 }),
+});
+
+export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
+  const wake = () => ctx.redis.publish(WAKE_CHANNEL, '1').catch(() => 0);
+
+  app.post('/api/events', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const b = parseBody(createSchema, req.body);
+    const slugErr = validateSlug(b.slug);
+    if (slugErr) throw new HttpError(400, 'invalid_slug', slugErr);
+    const now = Date.now();
+    if (b.startsAt.getTime() < now - 5 * 60_000) throw new HttpError(400, 'invalid_schedule', 'startsAt must not be in the past');
+    if (b.endsAt <= b.startsAt) throw new HttpError(400, 'invalid_schedule', 'endsAt must be after startsAt');
+    if ((b.endsAt.getTime() - b.startsAt.getTime()) / 1000 > MAX_EVENT_DURATION_SECONDS) throw new HttpError(400, 'invalid_schedule', 'events can last at most 31 days');
+    // Short windows in seconds are a development/test affordance only.
+    if ((b.preflightSeconds !== undefined || b.postEventSeconds !== undefined) && !ctx.cfg.devFastLifecycle) {
+      throw new HttpError(400, 'invalid_schedule', 'preflightSeconds/postEventSeconds are only allowed with DEV_FAST_LIFECYCLE');
+    }
+    const preflight = b.preflightSeconds ?? (b.preflightDays ?? 7) * 86400;
+    const postEvent = b.postEventSeconds ?? DEFAULT_POST_EVENT_SECONDS;
+    const { provisionAt, expiresAt } = computeWindows(b.startsAt, b.endsAt, preflight, postEvent);
+
+    const ev = await ctx.sql.begin(async (tx) => {
+      // Serialize admission decisions.
+      await tx`SELECT pg_advisory_xact_lock(4242)`;
+      const [{ n }] = await tx`
+        SELECT count(*)::int AS n FROM events
+        WHERE state IN ${tx(CAPACITY_STATES as string[])} AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+      if (n >= ctx.cfg.maxConcurrentEvents) {
+        throw new HttpError(409, 'capacity_unavailable',
+          `capacity reached: ${n} event(s) already overlap this window (max ${ctx.cfg.maxConcurrentEvents})`,
+          { overlapping: n, max: ctx.cfg.maxConcurrentEvents });
+      }
+      const [taken] = await tx`SELECT 1 FROM events WHERE slug = ${b.slug} AND state <> 'destroyed'`;
+      if (taken) throw new HttpError(409, 'slug_taken', `slug "${b.slug}" is in use`);
+      const [row] = await tx`
+        INSERT INTO events (short_id, owner_id, name, description, slug, timezone, starts_at, ends_at,
+          preflight_seconds, post_event_seconds, provision_at, expires_at, expected_devices,
+          map_center_lat, map_center_lon, map_zoom, state)
+        VALUES (${shortId()}, ${user.id}, ${b.name}, ${b.description}, ${b.slug}, ${b.timezone}, ${b.startsAt}, ${b.endsAt},
+          ${preflight}, ${postEvent}, ${provisionAt}, ${expiresAt}, ${b.expectedDevices},
+          ${b.mapCenter.lat}, ${b.mapCenter.lon}, ${b.mapCenter.zoom}, 'scheduled')
+        RETURNING *`;
+      await tx`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${user.email}, 'event.created', ${row.id}, ${tx.json({ slug: b.slug })})`;
+      return row;
+    });
+    await wake();
+    reply.code(201);
+    return { event: eventDto(ctx, ev) };
+  });
+
+  app.get('/api/events', async (req) => {
+    const user = await requireUser(ctx, req);
+    const rows = await ctx.sql`SELECT * FROM events WHERE owner_id = ${user.id} ORDER BY created_at DESC LIMIT 200`;
+    return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: ctx.cfg.maxConcurrentEvents } };
+  });
+
+  app.get('/api/events/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
+    const [r] = await ctx.sql`SELECT receipt, issued_at FROM deletion_receipts WHERE event_id = ${ev.id}`;
+    return { event: eventDto(ctx, ev, r ? { ...r.receipt, issuedAt: r.issued_at } : undefined) };
+  });
+
+  app.post('/api/events/:id/destroy', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
+    const { confirmSlug } = parseBody(z.object({ confirmSlug: z.string() }), req.body);
+    if (confirmSlug !== ev.slug) throw new HttpError(400, 'confirmation_mismatch', 'type the event slug to confirm destruction');
+    if (['destroying', 'destroyed'].includes(ev.state)) throw new HttpError(409, 'already_destroyed', `event is already ${ev.state}`);
+    await ctx.sql`UPDATE events SET destroy_requested_at = COALESCE(destroy_requested_at, now()) WHERE id = ${ev.id}`;
+    await ctx.sql`INSERT INTO audit_log (actor, action, event_id) VALUES (${user.email}, 'event.destroy_requested', ${ev.id})`;
+    await ctx.eventDbs.drop(ev.id);
+    await wake();
+    reply.code(202);
+    return { ok: true };
+  });
+}

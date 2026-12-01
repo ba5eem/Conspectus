@@ -22,8 +22,12 @@ export interface SimOptions {
   seed?: number;
   fields?: { latitude: string; longitude: string };
   log?: (msg: string) => void;
-  /** Transport: REST (default), MQTT (QoS 1, results on the ack topic) or WebSocket (results in ack frames). */
-  protocol?: 'http' | 'mqtt' | 'ws';
+  /**
+   * Transport: REST (default), MQTT (QoS 1, results on the ack topic), WebSocket (results in ack
+   * frames), or a LoRaWAN network-server webhook ('ttn' = The Things Stack, 'chirpstack'). For the
+   * LoRaWAN modes, deviceId is the DevEUI and token is the integration token.
+   */
+  protocol?: 'http' | 'mqtt' | 'ws' | 'ttn' | 'chirpstack';
   /** WebSocket base URL; defaults to apiUrl with http→ws. */
   wsUrl?: string;
   mqttUrl?: string;
@@ -176,8 +180,72 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
     return false; // keep buffered
   }
 
+  // ---- LoRaWAN network-server webhooks (one HTTP call per uplink, Cayenne LPP payload) ----
+  const fcnt = new Map<string, number>();
+  function lpp(m: Record<string, unknown>): Buffer {
+    const parts: Buffer[] = [];
+    const lat = m[o.fields.latitude] as number;
+    const lon = m[o.fields.longitude] as number;
+    const t = Buffer.alloc(4); t.writeUInt8(1, 0); t.writeUInt8(0x67, 1); t.writeInt16BE(Math.round(Number(m.temperature) * 10), 2); parts.push(t);
+    const g = Buffer.alloc(11); g.writeUInt8(2, 0); g.writeUInt8(0x88, 1);
+    g.writeIntBE(Math.round(lat * 10000), 2, 3); g.writeIntBE(Math.round(lon * 10000), 5, 3); g.writeIntBE(Math.round(Number(m.altitude) * 100), 8, 3); parts.push(g);
+    const b = Buffer.alloc(4); b.writeUInt8(3, 0); b.writeUInt8(0x02, 1); b.writeInt16BE(Math.round(Number(m.battery) * 100), 2); parts.push(b);
+    return Buffer.concat(parts);
+  }
+  function webhookBody(dev: SimDevice, m: Record<string, unknown>): unknown {
+    const devEui = dev.deviceId.toLowerCase();
+    const n = (fcnt.get(devEui) ?? 0) + 1;
+    fcnt.set(devEui, n);
+    const time = String(m.timestamp);
+    const decoded = { latitude: m[o.fields.latitude], longitude: m[o.fields.longitude], temperature: m.temperature, battery: m.battery, altitude: m.altitude };
+    const payload = lpp(m).toString('base64');
+    const rssi = -60 - Math.round(rand() * 50);
+    const snr = Math.round((rand() * 15 - 5) * 10) / 10;
+    if (o.protocol === 'ttn') {
+      return {
+        end_device_ids: { device_id: `sim-${devEui.slice(-4)}`, dev_eui: devEui.toUpperCase(), application_ids: { application_id: 'conspectus-sim' } },
+        received_at: time,
+        uplink_message: {
+          f_port: 1, f_cnt: n, frm_payload: payload, decoded_payload: decoded, received_at: time,
+          rx_metadata: [{ gateway_ids: { gateway_id: 'sim-gw-1' }, rssi, channel_rssi: rssi, snr }, { gateway_ids: { gateway_id: 'sim-gw-2' }, rssi: rssi - 12, snr: snr - 3 }],
+          settings: { data_rate: { lora: { bandwidth: 125000, spreading_factor: 7 } }, frequency: '868100000' },
+        },
+      };
+    }
+    return {
+      deduplicationId: `${devEui.slice(0, 8)}-0000-4000-8000-${String(n).padStart(12, '0')}`, time,
+      deviceInfo: { devEui, deviceName: `sim-${devEui.slice(-4)}`, applicationName: 'conspectus-sim' },
+      fCnt: n, fPort: 1, data: payload, object: decoded,
+      rxInfo: [{ gatewayId: 'sim-gw-1', rssi, snr }], txInfo: { frequency: 868100000, modulation: { lora: { bandwidth: 125000, spreadingFactor: 7 } } },
+    };
+  }
+  async function postLorawan(dev: SimDevice, batch: Record<string, unknown>[]): Promise<boolean> {
+    const hook = `${o.apiUrl.replace(/\/$/, '')}/api/v1/ingest/${encodeURIComponent(o.slug)}/lorawan/${o.protocol}${o.protocol === 'chirpstack' ? '?event=up' : ''}`;
+    for (const m of batch) {
+      const body = JSON.stringify(webhookBody(dev, m));
+      let delivered = false;
+      for (let attempt = 0; attempt < 6 && !delivered; attempt++) {
+        if (attempt > 0) { stats.retries++; await sleep(Math.min(100 * 2 ** attempt, 3000)); }
+        try {
+          stats.requests++;
+          const res = await fetch(hook, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${dev.token}` }, body });
+          if (res.status === 429 || res.status >= 500) continue; // network servers retry these
+          const r: any = await res.json().catch(() => ({}));
+          delivered = true;
+          stats.sent++;
+          if (r.status === 'accepted') stats.accepted++;
+          else if (r.status === 'duplicate') stats.duplicates++;
+          else { stats.rejected++; stats.errors.push(`${dev.deviceId}: ${res.status} ${r.reason ?? r.error ?? (r.errors ?? []).join('; ')}`); }
+        } catch (e) { o.log(`network error (${(e as Error).message}); retrying`); }
+      }
+      if (!delivered) return false;
+    }
+    return true;
+  }
+
   async function post(dev: SimDevice, batch: Record<string, unknown>[]): Promise<boolean> {
     if (o.protocol === 'mqtt') return publishMqtt(dev, batch);
+    if (o.protocol === 'ttn' || o.protocol === 'chirpstack') return postLorawan(dev, batch);
     if (o.protocol === 'ws') return sendWs(dev, batch);
     for (let attempt = 0; attempt < 6; attempt++) {
       if (attempt > 0) { stats.retries++; await sleep(Math.min(100 * 2 ** attempt, 3000)); }

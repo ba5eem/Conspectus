@@ -43,6 +43,8 @@ export function rewriteForHost(url: string, route: HostRoute): string {
     case '/': return `${EVENT_HOME_PATH}/${slug}`;
     case '/api/v1/telemetry': return `/api/v1/ingest/${slug}/telemetry${query}`;
     case '/api/v1/ws': return `/api/v1/ingest/${slug}/ws${query}`;
+    case '/api/v1/lorawan/ttn': return `/api/v1/ingest/${slug}/lorawan/ttn${query}`;
+    case '/api/v1/lorawan/chirpstack': return `/api/v1/ingest/${slug}/lorawan/chirpstack${query}`;
     case '/healthz': return '/healthz';
     default: return NOT_FOUND_PATH;
   }

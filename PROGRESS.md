@@ -76,6 +76,7 @@
 ### 2026-12-01: S9 LoRaWAN adapters (PR s9-lorawan)
 - The Things Stack v3 and ChirpStack v4 webhook adapters (pure, shared), integration tokens and DevEUI devices (event migration 0007), built-in Cayenne LPP decoder, radio metadata, status counters, Data-tab panel with setup steps, simulator `--protocol ttn|chirpstack`, guide `docs/integrations/lorawan.md`. ADR 0016.
 - Validated against documented formats and the simulator; not yet against a live network server.
+- Tests: 128/128 Vitest (13 new), 3/3 Playwright (creates a LoRaWAN integration).
 
 ## Disk
 

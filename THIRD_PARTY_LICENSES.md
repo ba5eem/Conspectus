@@ -18,6 +18,8 @@ Direct dependencies and runtime images. Transitive npm dependencies are pinned i
 | @fastify/websocket (WebSocket ingestion) | MIT |
 | ws (WebSocket server and tests) | MIT |
 | Traefik (reverse proxy image, unmodified) | MIT |
+| pdfkit (PDF rendering in the event worker) | MIT |
+| svg-to-pdfkit (SVG charts into PDF) | MIT |
 
 ## npm (build, dev and frontend bundle)
 

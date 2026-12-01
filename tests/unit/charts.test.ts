@@ -21,3 +21,22 @@ describe('SVG charts (shared by web and PDF)', () => {
     expect(hbars({ label: 'b', items: [{ label: '<script>', value: 1 }] })).not.toContain('<script>');
   });
 });
+
+import { trackPlot } from '#shared/charts.ts';
+import { pdfText } from '../../services/event-worker/src/report.ts';
+
+describe('report helpers', () => {
+  it('maps text onto the standard PDF font character set', () => {
+    expect(pdfText('|z| ≥ 3 − ok → 5 km² · 20 °C – “x” …')).toBe('|z| >= 3 - ok -> 5 km² · 20 °C – “x” …');
+    expect(pdfText('漢')).toBe('?');
+  });
+  it('track plot has a legend, start/end markers, scale bar and groups extra devices as Other', () => {
+    const tracks = Array.from({ length: 10 }, (_, i) => ({ deviceId: `d${i}`, points: [[10, 120 + i * 0.001], [10.001, 120.001 + i * 0.001]] as [number, number][] }));
+    const svg = trackPlot({ label: 'map', tracks, fences: [{ name: 'Zone', ring: [[120, 10], [120.01, 10], [120.01, 10.01], [120, 10]] }] });
+    expect(svg).toContain('Other (2)');
+    expect((svg.match(/<circle/g) ?? []).length).toBe(20);
+    expect(svg).toMatch(/>\d+ (m|km)</);
+    expect(svg).toContain('Zone');
+    expect(trackPlot({ label: 'empty', tracks: [] })).toContain('No positions');
+  });
+});

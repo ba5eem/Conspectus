@@ -106,3 +106,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 5 | Methods, limitations, no fabrication, no AI | `methods`/`limitations` in result; nulls with reasons | analytics.test assertions on notes and nulls | ✅ |
 | 6 | Analytics tab, charts, JSON | `pages/Analytics.tsx`, `packages/shared/src/charts.ts` | e2e analytics steps; `unit/charts.test.ts` | ✅ |
 | 7 | Automated tests | `analytics.test.ts`, `charts.test.ts`, e2e | 5 + 3 + 1 | ✅ |
+
+## S7: PDF research reports
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Worker-rendered, event-owned storage | `event-worker/migrations/0005_reports.sql`, `src/report.ts`; `routes/reports.ts` | reports.test "generates a report…" | ✅ |
+| 2 | Overview, duration, devices, availability, battery | `renderReport` title and device pages | reports.test sections | ✅ |
+| 3 | Map with trails and geofences, distance and speed | `trackPlot` (shared charts) | reports.test sections; `unit/charts.test.ts` track plot | ✅ |
+| 4 | Charts, statistics, outliers, geofences, alerts, annotations | telemetry and alerts pages | reports.test (alert row, annotation text) | ✅ |
+| 5 | Data quality, limitations, methodology, provisional label | data-quality page, banner | reports.test ("PROVISIONAL", silent device, "No AI") | ✅ |
+| 6 | Preview and download, owner-only | inline/attachment, Reports tab | reports.test headers and 404s; e2e fetch | ✅ |
+| 7 | Automated tests decoding the PDF | `tests/pdf.ts` | 3 + 2 + e2e | ✅ |

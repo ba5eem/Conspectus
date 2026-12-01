@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback and S6 analytics complete; next S7 PDF reports.
-**Next task:** S7 PDF reports.
+**Current milestone:** S5–S7 (owner-selected 2026-12-01: historical playback, analytics, PDF reports). S5 playback, S6 analytics and S7 PDF reports complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks. See `docs/HANDOFF-S5-PLAYBACK.md`, `docs/HANDOFF-S6-ANALYTICS.md`, `docs/HANDOFF-S7-REPORTS.md`.
 
 ## Log
 
@@ -61,6 +61,11 @@
 - On-request analytics runs computed by the event worker after the telemetry backlog (event migration 0004), in one read-only snapshot with 30 s statement timeouts. Results carry methods and limitations. ADR 0013.
 - Analytics tab (tiles, device table, availability, field stats, trend, histogram, alerts, geofences, heatmap, outliers, methods and limitations) and JSON download. Shared dependency-free SVG charts (palette validated).
 - Tests: 104/104 Vitest (8 new), 3/3 Playwright. One unexplained local full-suite failure (all lifecycle tests) that didn't recur on two reruns; recorded in the handoff.
+
+### 2026-12-01: S7 PDF research reports (PR s7-pdf-reports)
+- Reports rendered by the event worker with pdfkit and svg-to-pdfkit (event migration 0005), stored in the event DB (latest 5), served owner-only inline or as a download. Reports tab. ADR 0014.
+- Visual review of rendered pages found two layout bugs, both fixed: footer-induced extra pages (21 down to 7) and stepped table headers. Chart axes now use the event's time zone.
+- Tests: 109/109 Vitest (5 new), 3/3 Playwright (generates a report and fetches the PDF).
 
 ## Disk
 

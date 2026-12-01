@@ -4,10 +4,11 @@ import { MapView } from '../MapView';
 import { useLiveState } from '../live';
 import { PlaybackTab } from './Playback';
 import { AnalyticsTab } from './Analytics';
+import { ReportsTab } from './Reports';
 import { StateBadge } from './Dashboard';
 
 const LIVE = ['preflight', 'active', 'post_event'];
-const TABS = ['Map', 'Playback', 'Analytics', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Settings'] as const;
+const TABS = ['Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Settings'] as const;
 type Tab = (typeof TABS)[number];
 
 export function EventPage({ id }: { id: string }) {
@@ -44,6 +45,7 @@ export function EventPage({ id }: { id: string }) {
           {tab === 'Map' && <MapTab ev={ev} />}
           {tab === 'Playback' && <PlaybackTab ev={ev} />}
           {tab === 'Analytics' && <AnalyticsTab ev={ev} />}
+          {tab === 'Reports' && <ReportsTab ev={ev} />}
           {tab === 'Schema' && <SchemaTab ev={ev} />}
           {tab === 'Devices' && <DevicesTab ev={ev} />}
           {tab === 'Alerts & rules' && <AlertsTab ev={ev} />}

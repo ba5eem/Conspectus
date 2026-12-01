@@ -154,3 +154,5 @@ table.data-table th:first-child, table.data-table tbody th { text-align: left; }
 .small-map { height: 260px; position: relative; border-radius: var(--radius); overflow: hidden; }
 ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .35rem; }
 .warn-text { color: var(--warn); }
+.report-row { display: flex; gap: .5rem; align-items: center; }
+.notice-inline { border-left: 3px solid var(--warn); padding-left: .5rem; }

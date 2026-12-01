@@ -68,3 +68,16 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 4 | Session end → 4401; event not live → 4409 | `live.ts` tick and flush | live.test "closes with 4401…", "closes with 4409…" | ✅ |
 | 5 | Map uses push with polling fallback, live status | `apps/web/src/live.ts`, `EventPage.tsx` | `e2e/ui.spec.ts` (live mode, zero polls while live) | ✅ |
 | 6 | Automated tests | `tests/integration/live.test.ts`, `e2e/ui.spec.ts` | 6 + 1 tests | ✅ |
+
+## S4: Traefik routing and TLS
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Traefik in front, no socket; dev ports | `compose.yaml`, `infrastructure/traefik/` | routing.test "serves the app host through Traefik" | ✅ |
+| 2 | Event subdomains: ingestion, redirect, 404 elsewhere | `apps/api/src/hosts.ts`, `app.ts` rewriteUrl | routing.test "event host…", "reserved and nested…"; `unit/hosts.test.ts` | ✅ |
+| 3 | Wildcard routing and certificate, nothing per event | `traefik/dynamic/dev.yml`, `scripts/dev-certs.sh` | routing.test "HTTPS: trusted wildcard certificate…" | ✅ |
+| 4 | TLS for HTTPS/WSS/MQTTS, TLS 1.2+, headers | Traefik entrypoints, TCP router | routing.test HTTPS, WSS/MQTTS; mqtt.test TLS case (via Traefik) | ✅ |
+| 5 | Host-only cookie; proxy-only X-Forwarded-For | `routes/auth.ts`, `hosts.ts` ProxyTrust | routing.test "session cookie…"; unit hosts "trusts X-Forwarded-For…" | ✅ |
+| 6 | Long-lived connections survive the proxy | `traefik.yml` readTimeout 0 | routing.test "WSS … and MQTTS … stay up past 60 s idle" | ✅ |
+| 7 | Production example (DNS-01, HSTS), documented | `infrastructure/traefik/production/`, DEPLOYMENT.md | not validated (no server yet) | ⚠️ prepared |
+| 8 | Automated tests through the proxy | `tests/integration/routing.test.ts`, `tests/unit/hosts.test.ts` | 7 + 4 tests | ✅ |

@@ -25,7 +25,7 @@ docker compose run --rm test npm run test:unit       # unit tests only (no stack
 docker compose run --rm test npm run typecheck       # TypeScript checks
 docker compose run --rm migrate            # apply control-plane migrations
 docker compose run --rm tools npm install <pkg>      # change dependencies (updates package-lock.json)
-sh scripts/dev-certs.sh                    # dev TLS cert for mqtts:// :8883 (once; git-ignored)
+sh scripts/dev-certs.sh                    # dev CA + wildcard cert for https :8443 and mqtts :8883 via traefik (once; git-ignored)
 docker compose --profile e2e run --rm e2e              # browser tests (Playwright; large image, on demand)
 docker compose --profile sim run --rm simulator --help   # device simulator
 docker compose run --rm test node scripts/demo-lifecycle.ts up|down <id>   # lifecycle demo
@@ -35,7 +35,8 @@ scripts/cleanup.sh                         # remove ALL Conspectus containers, n
 
 ## Code layout
 
-- `apps/api`: Fastify control-plane API, REST ingestion, embedded MQTT broker (`mqtt.ts`), shared `ingest-core.ts`, serves the built web app
+- `apps/api`: Fastify control-plane API, REST/WebSocket ingestion, embedded MQTT broker (`mqtt.ts`), live push (`live.ts`), host routing (`hosts.ts`), shared `ingest-core.ts`, serves the built web app
+- `infrastructure/traefik`: reverse proxy config (dev, plus an unvalidated production example)
 - `apps/web`: Vite + React SPA (landing page, dashboard, map)
 - `services/orchestrator`: lifecycle loop, Docker provisioning and teardown, reconciliation
 - `services/event-worker`: per-event processor (normalization, geofence and threshold alerts)

@@ -56,6 +56,17 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 5. Map tab uses push, falls back to 2 s polling while disconnected, reconnects with backoff, shows live status
 6. Automated tests: auth and isolation, push on ingestion, processing, alerts and device changes, coalescing, closes; browser test with no polling while live
 
+## S4: Traefik routing and TLS (owner-selected, 2026-12-01)
+
+1. Traefik in front of the API (file provider, no Docker socket): HTTP :8080, HTTPS :8443, MQTTS :8883 in dev
+2. Event subdomains `<slug>.<base>`: device ingestion (`/api/v1/telemetry`, `/api/v1/ws`), `/` redirects to the dashboard; everything else 404
+3. No per-event routes, DNS records or certificates: one wildcard certificate and wildcard routing
+4. TLS for HTTPS, WSS and MQTTS with a local dev CA; TLS 1.2 minimum; security headers
+5. Host-only session cookie; only the proxy may set `X-Forwarded-For`
+6. Long-lived WebSocket and MQTT connections survive the proxy (no 60 s cut)
+7. Production example config for Let's Encrypt DNS-01 (DigitalOcean) and HSTS, documented in DEPLOYMENT.md
+8. Automated tests through the proxy, including TLS and isolation of control-plane routes
+
 ## Stretch (owner picks the order)
 
-LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Traefik subdomain routing and TLS; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+LoRaWAN adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.

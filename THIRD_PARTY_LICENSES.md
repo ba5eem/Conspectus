@@ -17,6 +17,7 @@ Direct dependencies and runtime images. Transitive npm dependencies are pinned i
 | mqtt (MQTT.js: simulator and tests) | MIT |
 | @fastify/websocket (WebSocket ingestion) | MIT |
 | ws (WebSocket server and tests) | MIT |
+| Traefik (reverse proxy image, unmodified) | MIT |
 
 ## npm (build, dev and frontend bundle)
 

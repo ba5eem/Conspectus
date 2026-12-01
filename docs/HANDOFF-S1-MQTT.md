@@ -4,7 +4,7 @@ Date: 2026-12-01 · Scope: the S1 acceptance criteria in ROADMAP.md · Verified 
 
 ## What works
 
-- **Endpoint:** `mqtt://localhost:1883`, and `mqtts://localhost:8883` after `sh scripts/dev-certs.sh`. Both are bound to 127.0.0.1 in development.
+- **Endpoint:** `mqtt://localhost:1883`, and `mqtts://<slug>.conspectus.localhost:8883` after `sh scripts/dev-certs.sh` (TLS terminated by Traefik since S4). Both are bound to 127.0.0.1 in development.
 - **Credentials:** username = event slug, password = device token (the same token used for REST).
 - **Topics:**
   - publish `conspectus/v1/<slug>/devices/<device_id>/telemetry`
@@ -44,5 +44,5 @@ docker run --rm --network conspectus_control eclipse-mosquitto:2 mosquitto_pub -
 - MQTT runs in the API process. A broker crash would also restart HTTP. It can be split into its own container later.
 - Sessions and QoS 2 state are in memory; an API restart drops them, and clients reconnect and resend.
 - MQTT 5 features such as reason codes and response topics aren't used; the protocol behaviour targets MQTT 3.1.1 and 5 clients alike.
-- Production TLS (a real certificate at `mqtts://conspectus.cyclebyte.dev:8883`, or Traefik TCP routing) belongs to the deployment milestone.
+- Production TLS: Traefik TCP routing is in place since S4. A real certificate (`mqtts://<slug>.conspectus.cyclebyte.dev:8883`) comes with the deployment milestone.
 - No load benchmark yet. Functional throughput in tests is about 40 messages in under 200 ms over two clients, locally.

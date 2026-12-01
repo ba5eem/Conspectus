@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S3 (live dashboard push) complete. Waiting for the owner to choose the next stretch milestone.
-**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S3-LIVE-PUSH.md`.
+**Current milestone:** S4 (Traefik routing and TLS) complete. Waiting for the owner to choose the next stretch milestone.
+**Next task:** none until the owner picks a stretch milestone. See `docs/HANDOFF-S4-TRAEFIK-TLS.md`.
 
 ## Log
 
@@ -42,6 +42,13 @@
 - Owner session plus Origin check; 5 s session/ownership re-check; 4401/4409 closes; per-event and global limits.
 - Web: `useLiveState` hook, polling only while disconnected, live status indicator.
 - Tests: 74/74 Vitest (6 new), 3/3 Playwright (map test now asserts push with no polling).
+
+### 2026-12-01: S4 Traefik routing and TLS (PR s4-traefik-routing-tls)
+- Owner chose Traefik routing and TLS. Traefik v3.6.25 (file provider, no socket, non-root, read-only) in front of the API: HTTP :8080, HTTPS :8443, MQTTS :8883 (TCP router to the broker). ADR 0011.
+- Event subdomains via Fastify `rewriteUrl` (`hosts.ts`): ingestion and a dashboard redirect only. `/app/e/<slug>` owner lookup. Event URLs derived from `PUBLIC_BASE_URL`.
+- `scripts/dev-certs.sh` now makes a local CA and a wildcard server cert. Traefik timeouts raised for long-lived WS/MQTT (verified > 65 s idle). Proxy-only X-Forwarded-For trust.
+- Production example config (DNS-01 DigitalOcean, HSTS) in `infrastructure/traefik/production/`, documented, not validated.
+- Tests: 85/85 Vitest (11 new), 3/3 Playwright.
 
 ## Disk
 

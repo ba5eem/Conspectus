@@ -18,7 +18,8 @@ Docker (with Compose v2) and Git. Nothing else on the host: no Node, Postgres or
 docker compose up --build -d
 ```
 
-- App: <http://conspectus.localhost:8080>
+- App: <http://conspectus.localhost:8080> (or <https://conspectus.localhost:8443> after `sh scripts/dev-certs.sh`; trust `infrastructure/dev-certs/ca.crt` to skip the warning)
+- Each event also gets its own address: `http://<slug>.conspectus.localhost:8080`
 - Dev inbox (login codes): <http://localhost:8025>
 
 ```bash

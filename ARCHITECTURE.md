@@ -4,9 +4,10 @@ Everything runs in Docker (ADR 0001). The platform has a persistent **control pl
 
 ```
              browser / devices / simulator
-                        │  HTTP :8080 · MQTT :1883 / :8883
+                        │  HTTP :8080 · HTTPS :8443 · MQTTS :8883 (traefik) · MQTT :1883 (api, dev)
                         ▼
   ┌──────────── control network (conspectus_control) ─────────────┐
+  │  traefik (TLS, file provider, no socket) ──▶ api :3000/:1883  │
   │  api (Fastify + SPA)   orchestrator ── /var/run/docker.sock   │
   │     │   │   │               │                                 │
   │  postgres  redis  mailpit   │  (control DB: users, sessions,  │
@@ -24,7 +25,8 @@ Everything runs in Docker (ADR 0001). The platform has a persistent **control pl
 
 | Service | Role | Docker socket |
 |---|---|---|
-| `api` | Auth, events, schema, devices, geofences, alerts, exports, REST and WebSocket ingestion, embedded MQTT broker (:1883, TLS :8883); serves the SPA | no |
+| `traefik` | Reverse proxy and TLS termination for HTTP(S), WebSockets and MQTTS; security headers. Static file config | no |
+| `api` | Auth, events, schema, devices, geofences, alerts, exports, REST and WebSocket ingestion, embedded MQTT broker (:1883); host-based event routing; serves the SPA | no |
 | `orchestrator` | Lifecycle state machine, provisioning, teardown, reconciliation | yes (only service) |
 | `postgres` | Control-plane DB (Conspectus PostGIS image) | no |
 | `redis` | Rate limiting, orchestrator wake-ups | no |
@@ -41,6 +43,7 @@ Everything runs in Docker (ADR 0001). The platform has a persistent **control pl
 - **MQTT ingestion** (ADR 0008). An embedded Aedes broker in `api`. A device connects with the event slug and its token, publishes to `conspectus/v1/<slug>/devices/<id>/telemetry`, and reads results on `.../ack`. The broker's `authorizePublish` hook runs the same ingestion core as REST and completes only after the commit, so the QoS 1 PUBACK means the data is durably stored. A 3-second sweep disconnects revoked devices and sessions of events that are no longer live.
 - **WebSocket ingestion** (ADR 0009). `GET /api/v1/ingest/:slug/ws` on the API port. A device authenticates with its token (upgrade header or first frame), sends `{"type":"telemetry","ref":…,"messages":[…]}` frames, and gets `{"type":"ack","ref":…}` frames back after the same ingestion core commits. Frames are processed one at a time per connection, so acks arrive in order. The same 3-second sweep pattern closes revoked or non-live connections.
 - **Live dashboard push** (ADR 0010). Statement-level triggers in each event DB `NOTIFY cx_changed` when devices, raw telemetry, rejects or alerts change. While a dashboard is open, the API `LISTEN`s on that event DB, debounces for 200 ms, and pushes one shared snapshot to every open dashboard over `GET /api/events/:id/live`. A 5 s tick re-checks sessions and catches lifecycle changes. The map falls back to 2 s polling only while the socket is down.
+- **Routing and TLS** (ADR 0011). Traefik sends every host to the API, so a new event needs no route, DNS record or certificate. The API maps `<slug>.<base>` to that event: `/api/v1/telemetry` and `/api/v1/ws` are ingestion, `/` redirects to the dashboard on the app host, and everything else is 404. Traefik terminates TLS with one wildcard certificate (dev: local CA from `scripts/dev-certs.sh`; production: Let's Encrypt DNS-01). MQTTS is a TCP router to the broker's plain port. Only Traefik may set `X-Forwarded-For`.
 - **Teardown.** Revoke access, detach the API, remove the worker, DB container, volume and network, verify each removal with inspect returning 404, purge Redis keys, and write a deletion receipt. Destroyed is terminal: a stale job can't re-provision. Reconciliation removes labelled resources whose event is destroyed or unknown.
 - **Isolation.** Each event has its own network (internal, so no internet egress), DB container, credentials and volume. Device tokens are scoped to one event's DB. Every API request checks event ownership on the server.
 

@@ -2,36 +2,36 @@
 
 Persistent instructions for all work in this project.
 
-## gstack Integration
+@AGENTS.md
 
-gstack is the default development workflow for this project.
+## Start of every session
 
-- At the start of a session, verify gstack is installed and working: `~/.claude/skills/gstack/` exists and the browse binary (`~/.claude/skills/gstack/browse/dist/browse --help`) runs. If it is missing or broken, say so before relying on it (`/gstack-upgrade` can repair or update it).
-- Find the gstack skills that fit each task from the current skill listing and invoke them. Discover them each time rather than keeping a fixed list here. When unsure which one applies, invoke `/gstack` to route the request.
-- Before any substantial implementation, run the relevant planning and review skills (for example `/office-hours`, `/spec`, `/plan-ceo-review`, `/plan-eng-review`, `/plan-design-review`, or `/autoplan` to run them in sequence).
-- Review implemented code with `/review`.
-- Test application functionality with `/qa` where applicable.
-- Validate builds and tests with `/build-check` where applicable.
-- Use gstack's `/browse` for all web browsing. Never use `mcp__claude-in-chrome__*` tools.
-- Use gstack's `/gstack-ship` for release preparation when appropriate. Never publish, push to a shared remote, merge, or deploy without explicit authorization from the user.
-- Invoke gstack skills through the Skill tool. Do not imitate their workflows by hand.
+1. Read `PROGRESS.md` to find the current milestone and the last incomplete task.
+2. Read Section 0 of `docs/SPEC.md` (owner decisions). It overrides the rest of the spec. Read other spec sections only as the current task needs them.
+3. Check `git status` and recent `git log`. Continue from where work stopped; don't redo completed work.
 
-## Autonomous Development
+## Non-negotiables
 
-- Work through planning, implementation, testing, review, validation and bug fixes on your own, without stopping between phases for routine approval.
-- Make reasonable technical decisions yourself. Ask questions only when a critical decision cannot reasonably be made without the user.
-- Fix issues found during testing and review as you go.
-- Never remove, revert or break existing functionality unless the user explicitly asks.
-- Run regression tests after significant changes.
-- Never claim a task is complete until the implementation has been validated.
-- Never bypass security restrictions or permission requirements. Actions that need the user's confirmation (publishing, deploying, sending, deleting, purchases and similar) still need it; autonomy covers routine engineering steps only.
+- **Docker-only.** All application runtimes, dependency installs, builds, migrations and tests run in containers (`docker compose run --rm …` / `docker compose exec …`). Never install or use Node, npm, pnpm, Postgres, Redis or other app runtimes on the host. If Docker is unavailable, stop and say so.
+- **Docker cleanup** targets only Conspectus resources (Compose project or `conspectus` labels). No global prune.
+- **Public repo.** Never commit secrets, tokens, production config or research data.
+- **Never** deploy, publish packages or images, run `terraform apply`, touch cloud resources, force-push `main`, or change repo settings without the owner's explicit authorization.
 
-## Completion Reporting
+## Workflow
+
+- Branch per feature, then open a PR with `gh`. When CI is green you may squash-merge your own PRs. Keep `main` green.
+- Work autonomously through planning, implementation, testing and fixes within the current milestone. Make routine technical decisions yourself.
+- Use the **scope-check rule** (spec §0.1) before anything outside the current milestone or larger than about 3 days of work.
+- When a milestone is complete: stop, write the handoff, and ask what's next.
+- Never remove or break existing validated functionality unless the owner asks. Run regression tests after significant changes.
+- Never call something complete, tested or production-ready unless it was actually validated. Report failing, skipped and blocked tests honestly.
+- Commit small units and update `PROGRESS.md` before long-running steps, since usage limits can end a session at any time.
+
+## Completion reporting
 
 At the end of each substantial task, report:
 
-- The functionality implemented.
-- The gstack skills actually executed (only ones really invoked).
+- The functionality implemented, and the PRs opened and merged.
 - Testing and validation results, including failures.
 - Outstanding issues or limitations.
-- Significant technical decisions made independently.
+- Significant technical decisions made independently (with ADR links).

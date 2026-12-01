@@ -142,3 +142,14 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 5 | Shared pipeline, idempotent retries, radio metadata | `ingest-core` | lorawan.test duplicate on retry, metadata fields | ✅ |
 | 6 | Status counters, guide, simulator | Data tab panel, `docs/integrations/lorawan.md`, simulator `--protocol ttn|chirpstack` | lorawan.test simulator; e2e creates an integration | ✅ |
 | 7 | Automated tests | `lorawan.test.ts` (unit and integration) | 5 + 8 | ✅ |
+
+## S10: Collaborator roles
+
+| # | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| 1 | Owner, administrator, observer | `apps/api/src/access.ts`, migration `0002_event_members.sql` | collaborators.test (all) | ✅ |
+| 2 | Invite by email, change, revoke; audit | `routes/members.ts` | collaborators.test "owner invites…", "invite validation…" | ✅ |
+| 3 | Server-side enforcement, 404/403 | `loadEventFor` in every event route and the live socket | collaborators.test observer matrix, admin limits, strangers | ✅ |
+| 4 | Observer read-only, no exports or credentials; revoke closes live | route needs, token prefix hidden, live tick | collaborators.test | ✅ |
+| 5 | Shared listing, role-aware UI, Team tab | `routes/events.ts`, `EventPage.tsx` | e2e observer test | ✅ |
+| 6 | Automated tests | `collaborators.test.ts`, e2e | 5 + 1 | ✅ |

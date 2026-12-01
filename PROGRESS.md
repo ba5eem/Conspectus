@@ -71,6 +71,7 @@
 - Event worker streams the §17 archive (JSONL with original payloads, CSV, Excel, Parquet, GeoJSON, config, schemas, devices, geofences, alerts, annotations, analytics, report, charts, diagnostics, README, manifest with SHA-256) into 1 MiB chunks in the event DB, on its own pool beside processing. Owner download for 24 h, keep 2, 512 MiB quota. ADR 0015.
 - Original payload text stored at ingestion (event migration 0006). New individual GeoJSON export.
 - Measured 50k and 120k messages: 20 s and 24 s, worker peak 86 and 94 MiB.
+- Tests: 115/115 Vitest (6 new), 3/3 Playwright (builds and downloads an archive).
 
 ## Disk
 

@@ -1,0 +1,62 @@
+import { createHash } from 'node:crypto';
+
+/** Slugs that can never be used for events (subdomain-safe, infrastructure names). */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
+  'www', 'app', 'api', 'admin', 'demo', 'status', 'docs', 'mqtt', 'ingest', 'mail', 'auth',
+  'static', 'assets', 'traefik', 'grafana', 'prometheus', 'metrics', 'mailpit', 'smtp',
+  'login', 'signup', 'help', 'support', 'blog', 'cdn', 'ws', 'conspectus',
+]);
+
+export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+
+export function validateSlug(slug: string): string | null {
+  if (!SLUG_RE.test(slug)) return 'slug must be 3-40 chars: lowercase letters, digits, hyphens; no leading/trailing hyphen';
+  if (slug.includes('--')) return 'slug must not contain consecutive hyphens';
+  if (RESERVED_SLUGS.has(slug)) return `slug "${slug}" is reserved`;
+  return null;
+}
+
+export interface Config {
+  nodeEnv: string;
+  databaseUrl: string;
+  redisUrl: string;
+  smtpHost: string;
+  smtpPort: number;
+  mailFrom: string;
+  publicBaseUrl: string;
+  masterKey: Buffer;
+  maxConcurrentEvents: number;
+  devFastLifecycle: boolean;
+  composeProject: string;
+  eventDbImage: string;
+  eventWorkerImage: string;
+  orchestratorIntervalMs: number;
+}
+
+function env(name: string, fallback?: string): string {
+  const v = process.env[name] ?? fallback;
+  if (v === undefined || v === '') throw new Error(`missing required env ${name}`);
+  return v;
+}
+
+export function loadConfig(): Config {
+  const nodeEnv = process.env.NODE_ENV ?? 'development';
+  const rawKey = env('CONSPECTUS_MASTER_KEY', nodeEnv === 'production' ? undefined : 'dev-only-insecure-master-key-change-me');
+  if (nodeEnv === 'production' && rawKey.startsWith('dev-only')) throw new Error('CONSPECTUS_MASTER_KEY must be set in production');
+  return {
+    nodeEnv,
+    databaseUrl: env('DATABASE_URL', 'postgres://conspectus:conspectus-dev@postgres:5432/conspectus'),
+    redisUrl: env('REDIS_URL', 'redis://redis:6379'),
+    smtpHost: env('SMTP_HOST', 'mailpit'),
+    smtpPort: Number(env('SMTP_PORT', '1025')),
+    mailFrom: env('MAIL_FROM', 'Conspectus <no-reply@conspectus.localhost>'),
+    publicBaseUrl: env('PUBLIC_BASE_URL', 'http://conspectus.localhost:8080'),
+    masterKey: createHash('sha256').update(rawKey).digest(),
+    maxConcurrentEvents: Number(env('MAX_CONCURRENT_EVENTS', '2')),
+    devFastLifecycle: nodeEnv !== 'production' && env('DEV_FAST_LIFECYCLE', 'false') === 'true',
+    composeProject: env('COMPOSE_PROJECT', 'conspectus'),
+    eventDbImage: env('EVENT_DB_IMAGE', 'conspectus/postgis:dev'),
+    eventWorkerImage: env('EVENT_WORKER_IMAGE', 'conspectus/app:dev'),
+    orchestratorIntervalMs: Number(env('ORCHESTRATOR_INTERVAL_MS', '2000')),
+  };
+}

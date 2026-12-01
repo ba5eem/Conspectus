@@ -1,0 +1,47 @@
+# AGENTS.md
+
+Rules and commands for anyone (human or AI) working in this repo. The product vision is in `docs/SPEC.md`; owner decisions in its Section 0 override everything else.
+
+## Hard constraints
+
+- **Docker-only.** Every runtime, dependency install, build, migration and test runs in a container. Never install or run Node, npm, Postgres, Redis, etc. on the host. If Docker is down, stop.
+- **Lean default stack** (dev host: 8 GB Mac, Docker capped at 4 GB). Heavy tools (Playwright, k6, monitoring) go behind Compose profiles.
+- **Cleanup only Conspectus resources**: the `conspectus` Compose project, or resources labelled `io.conspectus.managed=true`. Never run global `docker * prune`.
+- **Public repo.** No secrets, tokens, production config, server IPs or research data in commits. `.env` is git-ignored. CI runs gitleaks.
+- **Docker socket** is mounted only into `orchestrator` (and the `test` runner, which checks resource removal). The API and the web app never get it.
+- **Event config never reaches Docker.** Users can't choose images, commands, mounts, env vars or network modes. Images come from an allowlist in config.
+- Never deploy, publish images or packages, run `terraform apply`, force-push `main`, or change repo settings without the owner's go-ahead.
+- Scope: see the milestones in `ROADMAP.md`. Use the scope-check rule (spec §0.1) before anything outside the current milestone or bigger than about 3 days.
+
+## Commands
+
+```bash
+cp .env.example .env                       # first time only (optional; defaults work for dev)
+docker compose up --build -d               # start the stack (app at http://conspectus.localhost:8080)
+docker compose ps                          # status
+docker compose logs -f api orchestrator    # logs
+docker compose run --rm test               # full automated test suite (starts the stack it needs)
+docker compose run --rm test npm run test:unit       # unit tests only (no stack needed)
+docker compose run --rm test npm run typecheck       # TypeScript checks
+docker compose run --rm migrate            # apply control-plane migrations
+docker compose run --rm tools npm install <pkg>      # change dependencies (updates package-lock.json)
+docker compose --profile sim run --rm simulator --help   # device simulator
+docker compose down                        # stop (keeps volumes)
+scripts/cleanup.sh                         # remove ALL Conspectus containers, networks, volumes (labelled only)
+```
+
+## Code layout
+
+- `apps/api`: Fastify control-plane API, ingestion endpoint, serves the built web app
+- `apps/web`: Vite + React SPA (landing page, dashboard, map)
+- `services/orchestrator`: lifecycle loop, Docker provisioning and teardown, reconciliation
+- `services/event-worker`: per-event processor (normalization, geofence and threshold alerts)
+- `services/simulator`: device simulator (self-contained)
+- `packages/shared`: contracts, telemetry schema validation, config, crypto helpers
+- `tests/`: integration and lifecycle tests (Vitest, run inside the `test` container)
+
+TypeScript runs directly on Node 24 (type stripping): use `.ts` import extensions and no enums, namespaces or parameter properties. Internal imports use `#shared/...`.
+
+## Workflow
+
+Branch per feature, then a PR with `gh`, then squash-merge once CI is green. Update `PROGRESS.md` before long-running steps. Don't call anything tested unless you ran the test.

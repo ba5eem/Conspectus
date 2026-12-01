@@ -1,0 +1,174 @@
+# Conspectus development stack. Lean by default; heavy tools live behind profiles.
+# Start:  docker compose up --build -d      Tests:  docker compose run --rm test
+name: conspectus
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-app-env: &app-env
+  NODE_ENV: development
+  DATABASE_URL: postgres://conspectus:${POSTGRES_PASSWORD:-conspectus-dev}@postgres:5432/conspectus
+  REDIS_URL: redis://redis:6379
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  MAIL_FROM: "Conspectus <no-reply@conspectus.localhost>"
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://conspectus.localhost:8080}
+  CONSPECTUS_MASTER_KEY: ${CONSPECTUS_MASTER_KEY:-dev-only-insecure-master-key-change-me}
+  MAX_CONCURRENT_EVENTS: ${MAX_CONCURRENT_EVENTS:-2}
+  DEV_FAST_LIFECYCLE: ${DEV_FAST_LIFECYCLE:-true}
+  COMPOSE_PROJECT: conspectus
+  EVENT_DB_IMAGE: conspectus/postgis:dev
+  EVENT_WORKER_IMAGE: conspectus/app:dev
+  ORCHESTRATOR_INTERVAL_MS: ${ORCHESTRATOR_INTERVAL_MS:-2000}
+
+x-app: &app
+  image: conspectus/app:dev
+  build: { context: ., target: app }
+  logging: *logging
+  environment: *app-env
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  networks: [control]
+  labels:
+    io.conspectus.managed: "true"
+
+services:
+  postgres:
+    image: conspectus/postgis:dev
+    build: infrastructure/docker/postgis
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: conspectus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conspectus-dev}
+      POSTGRES_DB: conspectus
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=60", "-c", "work_mem=4MB"]
+    volumes: [control-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conspectus -d conspectus"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+
+  redis:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    logging: *logging
+    command: ["valkey-server", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 64m
+    read_only: true
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    restart: unless-stopped
+    logging: *logging
+    ports: ["127.0.0.1:8025:8025"]
+    environment: { MP_MAX_MESSAGES: "500" }
+    mem_limit: 64m
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+
+  migrate:
+    <<: *app
+    command: ["node", "apps/api/src/migrate.ts"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ["node", "apps/api/src/main.ts"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:3000"]
+    labels:
+      io.conspectus.managed: "true"
+      io.conspectus.role: api
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
+  orchestrator:
+    <<: *app
+    # The only service with Docker socket access (ADR 0002). Runs as uid 0 to open the
+    # root-owned socket, with every Linux capability dropped and a read-only rootfs.
+    user: "0:0"
+    command: ["node", "services/orchestrator/src/main.ts"]
+    restart: unless-stopped
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 192m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      api: { condition: service_healthy }
+
+  test:
+    <<: *app
+    profiles: [test]
+    user: "0:0"
+    command: ["npx", "vitest", "run"]
+    restart: "no"
+    read_only: false
+    environment:
+      <<: *app-env
+      API_URL: http://api:3000
+      MAILPIT_URL: http://mailpit:8025
+    # Socket is used only to verify that event resources are created and removed.
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    depends_on:
+      api: { condition: service_healthy }
+      orchestrator: { condition: service_healthy }
+
+  simulator:
+    <<: *app
+    profiles: [sim]
+    entrypoint: ["/sbin/tini", "--", "node", "services/simulator/src/cli.ts"]
+    command: ["--help"]
+    restart: "no"
+    environment:
+      API_URL: http://api:3000
+
+  tools:
+    # Dependency management: docker compose run --rm tools npm install <pkg>
+    image: node:24-alpine
+    profiles: [tools]
+    working_dir: /app
+    volumes: [".:/app", "tools-node-modules:/app/node_modules"]
+    entrypoint: []
+    labels: { io.conspectus.managed: "true" }
+
+networks:
+  control:
+    name: conspectus_control
+    labels: { io.conspectus.managed: "true" }
+
+volumes:
+  control-db:
+    labels: { io.conspectus.managed: "true" }
+  tools-node-modules:
+    labels: { io.conspectus.managed: "true" }

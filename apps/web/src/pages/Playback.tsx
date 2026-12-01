@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import { MapView } from '../MapView';
 import { SPEEDS, gapThresholdMs, positionAt, trailUntil, type Point } from '../playback';
+import { canEdit } from './EventPage';
 
 /**
  * Historical playback (ADR 0012). Separate tab with an amber banner and amber markers so recorded
@@ -192,15 +193,15 @@ export function PlaybackTab({ ev }: { ev: any }) {
             {notes.map((n) => (
               <li key={n.id} className="small">
                 <button className="link" onClick={() => setT(new Date(n.at).getTime())}>{clock(new Date(n.at).getTime())}</button>{n.deviceId && <span className="badge">{n.deviceId}</span>} {n.text}
-                <button className="ghost small-btn" aria-label="Delete annotation" onClick={() => delNote(n.id)}>×</button>
+                {canEdit(ev) && <button className="ghost small-btn" aria-label="Delete annotation" onClick={() => delNote(n.id)}>×</button>}
               </li>
             ))}
             {notes.length === 0 && <li className="muted small">No annotations yet.</li>}
           </ul>
-          <div className="row">
+          {canEdit(ev) && <div className="row">
             <input placeholder={`Note at ${clock(t)}${selected ? ` for ${selected}` : ''}`} value={noteText} maxLength={1000} onChange={(e) => setNoteText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addNote(); }} />
             <button className="small-btn" onClick={addNote} disabled={!noteText.trim()}>Add</button>
-          </div>
+          </div>}
         </aside>
       </div>
     </div>

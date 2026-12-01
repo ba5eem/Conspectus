@@ -77,7 +77,10 @@ describe('platform administration', () => {
     expect(cap.status).toBe(409);
     expect(cap.body.max).toBe(1);
     expect((await owner.get('/api/events')).body.capacity.maxConcurrentEvents).toBe(1);
-    await admin.put('/api/admin/settings', { maxConcurrentEvents: null });
+    const reset = await admin.put('/api/admin/settings', { maxConcurrentEvents: null });
+    expect(reset.status).toBe(200);
+    expect(reset.body.settings.maxConcurrentEvents).toBeNull();
+    expect((await owner.get('/api/events')).body.capacity.maxConcurrentEvents).toBe(2);
     expect((await admin.put('/api/admin/settings', { eventsPerOwner: -1 })).status).toBe(400);
     expect((await owner.put('/api/admin/settings', { eventCreationPaused: true })).status).toBe(404);
     const audit = (await admin.get('/api/admin/audit?action=admin.')).body.entries;
@@ -119,13 +122,26 @@ describe('platform administration', () => {
   });
 
   it('suspends and unsuspends accounts: sessions end and sign-in is refused', async () => {
+    // A previous interrupted run may have left the account suspended.
+    const prior = (await admin.get('/api/admin/users?q=suspend-me')).body.users.find((x: any) => x.email === 'suspend-me@example.test');
+    if (prior?.suspendedAt) await admin.post(`/api/admin/users/${prior.id}/unsuspend`);
     const victimCookie = await login('suspend-me@example.test');
     const victim = client(victimCookie);
     const users = (await admin.get('/api/admin/users?q=suspend-me')).body.users;
     const u = users.find((x: any) => x.email === 'suspend-me@example.test');
-    expect((await admin.post(`/api/admin/users/${u.id}/suspend`, { reason: 'abuse test' })).body).toMatchObject({ ok: true, sessionsEnded: 1 });
+    const sus = (await admin.post(`/api/admin/users/${u.id}/suspend`, { reason: 'abuse test' })).body;
+    expect(sus.ok).toBe(true);
+    expect(sus.sessionsEnded).toBeGreaterThanOrEqual(1); // earlier test runs may have left sessions too
     expect((await victim.get('/api/auth/me')).status).toBe(401);
-    await expect(login('suspend-me@example.test')).rejects.toThrow();
+    // Sign-in is refused: the same 202, but the email is a suspension notice without a code.
+    const t = Date.now();
+    expect((await requestCode('suspend-me@example.test')).status).toBe(202);
+    const notice = await waitFor(async () => {
+      const b: any = await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:"suspend-me@example.test"')}`)).json();
+      return (b.messages ?? []).find((m: any) => new Date(m.Created).getTime() >= t - 1000) ?? null;
+    }, 20_000, 300, 'suspension notice');
+    expect(notice.Snippet).toMatch(/suspended/);
+    expect(notice.Snippet).not.toMatch(/\b\d{6}\b/);
     const self = (await admin.get(`/api/admin/users?q=${encodeURIComponent(ADMIN)}`)).body.users[0];
     expect((await admin.post(`/api/admin/users/${self.id}/suspend`, { reason: 'nope' })).status).toBe(400);
     expect((await admin.post(`/api/admin/users/${u.id}/unsuspend`)).status).toBe(200);
@@ -152,5 +168,18 @@ describe('platform administration', () => {
     expect(mail.Snippet).toMatch(/Reservation cancelled by operator/);
     const audit = (await admin.get('/api/admin/audit?action=admin.')).body.entries.map((a: any) => a.action);
     expect(audit).toEqual(expect.arrayContaining(['admin.retry_provisioning', 'admin.event_destroy_requested', 'admin.user_suspended', 'admin.user_unsuspended']));
+  });
+});
+
+describe('platform settings storage', () => {
+  it('stores booleans, numbers, objects and null as typed JSON (regression)', async () => {
+    const admin = client(await login(ADMIN));
+    await admin.put('/api/admin/settings', { eventCreationPaused: false, maxConcurrentEvents: null, eventsPerOwner: 0, maintenance: { enabled: false, message: '' } });
+    const out = await dockerExec('conspectus-postgres-1', ['psql', '-U', 'conspectus', '-d', 'conspectus', '-tAc', "SELECT string_agg(key || ':' || jsonb_typeof(value), ',' ORDER BY key) FROM platform_settings"]);
+    expect(out.output).toMatch(/eventCreationPaused:boolean/);
+    expect(out.output).toMatch(/eventsPerOwner:number/);
+    expect(out.output).toMatch(/maintenance:object/);
+    expect(out.output).toMatch(/maxConcurrentEvents:null/);
+    expect((await admin.get('/api/admin/settings')).body.settings).toMatchObject({ eventCreationPaused: false, maxConcurrentEvents: null, eventsPerOwner: 0 });
   });
 });

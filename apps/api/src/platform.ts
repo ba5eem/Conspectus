@@ -16,7 +16,9 @@ export async function getPlatformSettings(ctx: Ctx): Promise<PlatformSettings> {
 export async function setPlatformSettings(ctx: Ctx, patch: Partial<PlatformSettings>, actor: string): Promise<PlatformSettings> {
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    await ctx.sql`INSERT INTO platform_settings (key, value, updated_by) VALUES (${key}, ${ctx.sql.json(value as any)}, ${actor})
+    // Wrapped, so that null ("use the configured default") is stored as JSON null rather than SQL NULL,
+    // and scalars stay JSON scalars (a bare string parameter would be stored as a JSON string).
+    await ctx.sql`INSERT INTO platform_settings (key, value, updated_by) VALUES (${key}, (${ctx.sql.json({ v: value } as any)}::jsonb -> 'v'), ${actor})
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
   }
   cache = null;

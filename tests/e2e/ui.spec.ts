@@ -189,3 +189,21 @@ test('platform admin dashboard: overview, resources and settings', async ({ page
   await page.getByRole('button', { name: 'Audit log', exact: true }).click();
   await expect(page.getByTestId('admin-audit')).toBeVisible();
 });
+
+test('public status page and in-app feedback with diagnostics preview', async ({ page, context }) => {
+  await page.goto('/status'); // anonymous
+  await expect(page.getByTestId('status-components')).toContainText('Device ingestion');
+  await expect(page.getByTestId('status-overall')).toBeVisible();
+  await page.screenshot({ path: 'test-results/status.png' });
+  const cookie = await login('e2e-feedback@example.test');
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  await page.goto('/app');
+  await page.getByTestId('feedback-open').click();
+  await page.getByLabel('Message').fill('The legend overlaps the scale bar');
+  await page.getByTestId('feedback-diag').check();
+  await expect(page.getByTestId('feedback-preview')).toContainText('"viewport"');
+  await expect(page.getByTestId('feedback-preview')).not.toContainText('cx_session');
+  await page.getByTestId('feedback-send').click();
+  await expect(page.getByTestId('feedback-done')).toContainText('Thank you');
+});

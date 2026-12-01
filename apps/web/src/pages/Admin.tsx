@@ -8,7 +8,7 @@ import { CSS_THEME, fmtNum, hbars, lineChart } from '#shared/charts.ts';
  */
 const bytes = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} kB`);
 const Svg = ({ svg }: { svg: string }) => <div className="chart" dangerouslySetInnerHTML={{ __html: svg }} />;
-const SECTIONS = ['Overview', 'Events', 'Resources', 'Accounts', 'Settings', 'Audit log'] as const;
+const SECTIONS = ['Overview', 'Events', 'Resources', 'Accounts', 'Feedback', 'Settings', 'Audit log'] as const;
 
 export function AdminPage() {
   const [tab, setTab] = useState<(typeof SECTIONS)[number]>('Overview');
@@ -29,6 +29,7 @@ export function AdminPage() {
       {tab === 'Events' && <Events o={o} reload={load} setMsg={setMsg} />}
       {tab === 'Resources' && <Resources />}
       {tab === 'Accounts' && <Accounts setMsg={setMsg} />}
+      {tab === 'Feedback' && <FeedbackAdmin setMsg={setMsg} />}
       {tab === 'Settings' && <Settings o={o} reload={load} setMsg={setMsg} />}
       {tab === 'Audit log' && <Audit />}
     </div>
@@ -51,6 +52,7 @@ function Overview({ o }: { o: any }) {
         <div><strong>{o.queue.telemetryBacklog}</strong><span>telemetry backlog</span></div>
         <div><strong>{o.queue.jobs}</strong><span>queued jobs</span></div>
         <div><strong>{bytes(o.storage.eventDbBytes + o.storage.controlDbBytes)}</strong><span>database storage</span></div>
+        <div><strong>{o.feedback?.new ?? 0}</strong><span>new feedback</span></div>
       </div>
       <div className="grid-2">
         <div className="card"><h3>Ingestion (last hour)</h3><p className="small muted">{total.toLocaleString()} accepted messages · per minute</p>
@@ -145,6 +147,9 @@ function Settings({ o, reload, setMsg }: { o: any; reload: () => void; setMsg: (
       <label className="check"><input type="checkbox" checked={s.maintenance.enabled} onChange={(e) => setS({ ...s, maintenance: { ...s.maintenance, enabled: e.target.checked } })} /> Maintenance mode (researcher dashboards paused; device ingestion continues)</label>
       <label>Maintenance message<input value={s.maintenance.message} maxLength={300} onChange={(e) => setS({ ...s, maintenance: { ...s.maintenance, message: e.target.value } })} /></label>
       <label>Global capacity: concurrent events (empty = configuration default {o.maxConcurrentEvents})<input type="number" min={0} max={100} value={s.maxConcurrentEvents ?? ''} onChange={(e) => setS({ ...s, maxConcurrentEvents: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+      <label>Status page notice level<select value={s.statusNotice?.level ?? ''} onChange={(e) => setS({ ...s, statusNotice: e.target.value ? { level: e.target.value, message: s.statusNotice?.message ?? '' } : null })}>
+        <option value="">No notice</option><option value="info">Information</option><option value="degraded">Degraded service</option><option value="outage">Outage</option></select></label>
+      {s.statusNotice && <label>Status page notice<input value={s.statusNotice.message} maxLength={500} onChange={(e) => setS({ ...s, statusNotice: { ...s.statusNotice, message: e.target.value } })} /></label>}
       <label>Event quota per owner (0 = unlimited)<input type="number" min={0} max={1000} value={s.eventsPerOwner} onChange={(e) => setS({ ...s, eventsPerOwner: Number(e.target.value) })} /></label>
       <button onClick={save} data-testid="admin-save">Save settings</button>
     </div>
@@ -160,6 +165,33 @@ function Audit() {
       <select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All actions</option><option value="admin.">Administrator actions</option><option value="event.">Event lifecycle</option><option value="member.">Team changes</option></select>
       <table className="kv data-table small" data-testid="admin-audit"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Event</th><th>Detail</th></tr></thead>
         <tbody>{entries.map((a, i) => <tr key={i}><td>{fmt(a.at)}</td><td>{a.actor}</td><td><code>{a.action}</code></td><td>{a.slug ?? ''}</td><td className="small">{JSON.stringify(a.detail).slice(0, 160)}</td></tr>)}</tbody></table>
+    </div>
+  );
+}
+
+function FeedbackAdmin({ setMsg }: { setMsg: (s: string) => void }) {
+  const [data, setData] = useState<any>(null);
+  const [status, setStatus] = useState('');
+  const load = () => api.get(`/api/admin/feedback${status ? `?status=${status}` : ''}`).then(setData, (e) => setMsg(errorText(e)));
+  useEffect(() => { load(); }, [status]);
+  const update = async (id: number, patch: object) => { try { await api.patch(`/api/admin/feedback/${id}`, patch); load(); } catch (e) { setMsg(errorText(e)); } };
+  if (!data) return <p className="muted">Loading…</p>;
+  return (
+    <div className="card">
+      <div className="row"><span className="small">{data.counts.new} new of {data.counts.total}</span>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} className="right"><option value="">All</option>{['new', 'triaged', 'planned', 'resolved', 'wontfix'].map((x) => <option key={x}>{x}</option>)}</select></div>
+      <ul className="recent" data-testid="admin-feedback">{data.feedback.map((f: any) => (
+        <li key={f.id} className="small feedback-item">
+          <div><span className="badge">{f.kind}</span> <strong>#{f.id}</strong> {f.email} · {fmt(f.createdAt)}{f.page && <> · <code>{f.page}</code></>}</div>
+          <p>{f.message}</p>
+          {f.diagnostics && <details><summary>Diagnostics (consented)</summary><pre>{JSON.stringify(f.diagnostics, null, 2)}</pre></details>}
+          <div className="row">
+            <select value={f.status} onChange={(e) => update(f.id, { status: e.target.value })} aria-label="Status">{['new', 'triaged', 'planned', 'resolved', 'wontfix'].map((x) => <option key={x}>{x}</option>)}</select>
+            <input placeholder="Category" defaultValue={f.category ?? ''} onBlur={(e) => e.target.value !== (f.category ?? '') && update(f.id, { category: e.target.value || null })} />
+            <input placeholder="Operator note" defaultValue={f.operatorNote ?? ''} onBlur={(e) => e.target.value !== (f.operatorNote ?? '') && update(f.id, { note: e.target.value || null })} />
+          </div>
+        </li>
+      ))}{data.feedback.length === 0 && <li className="muted">No feedback.</li>}</ul>
     </div>
   );
 }

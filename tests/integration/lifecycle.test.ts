@@ -275,7 +275,8 @@ describe('full event lifecycle (provision → ingest → teardown)', { timeout: 
     const slug = uniq('exp');
     const now = Date.now();
     const res = await c.post('/api/events', {
-      name: 'Expiry test', slug, startsAt: new Date(now + 3000), endsAt: new Date(now + 15_000), preflightSeconds: 120, postEventSeconds: 5,
+      // 60 s window so the event still goes live when provisioning is slow on a loaded host.
+      name: 'Expiry test', slug, startsAt: new Date(now + 3000), endsAt: new Date(now + 60_000), preflightSeconds: 120, postEventSeconds: 5,
     });
     expect(res.status).toBe(201);
     const live = await waitForState(c, res.body.event.id, ['preflight', 'active', 'post_event']);

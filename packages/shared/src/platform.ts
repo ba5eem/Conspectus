@@ -10,12 +10,14 @@ export const platformSettingsSchema = z.object({
   maxConcurrentEvents: z.number().int().min(0).max(100).nullable(),
   /** Max events per owner that are not destroyed (0 = unlimited). */
   eventsPerOwner: z.number().int().min(0).max(1000),
+  /** Operator notice on the public status page (ADR 0020). */
+  statusNotice: z.object({ level: z.enum(['info', 'degraded', 'outage']), message: z.string().trim().min(1).max(500) }).nullable(),
 });
 export type PlatformSettings = z.output<typeof platformSettingsSchema>;
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   registrationsPaused: false, eventCreationPaused: false,
   maintenance: { enabled: false, message: '' },
-  maxConcurrentEvents: null, eventsPerOwner: 0,
+  maxConcurrentEvents: null, eventsPerOwner: 0, statusNotice: null,
 };
 
 /** Shared secret for the orchestrator's read-only stats endpoint, derived from the master key. */

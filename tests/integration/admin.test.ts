@@ -168,7 +168,7 @@ describe('platform administration', () => {
     expect(mail.Snippet).toMatch(/Reservation cancelled by operator/);
     const audit = (await admin.get('/api/admin/audit?action=admin.')).body.entries.map((a: any) => a.action);
     expect(audit).toEqual(expect.arrayContaining(['admin.retry_provisioning', 'admin.event_destroy_requested', 'admin.user_suspended', 'admin.user_unsuspended']));
-  });
+  }, 120_000); // waits for a real teardown
 });
 
 describe('platform settings storage', () => {

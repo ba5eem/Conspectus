@@ -159,3 +159,18 @@ ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .
 
 .banner-maintenance { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); border-bottom: 1px solid var(--warn); padding: .5rem 1.25rem; font-size: .9rem; }
 .admin .tiles { margin-top: .5rem; }
+
+/* Status page and feedback (ADR 0020) */
+.status-overall { border-left: 6px solid var(--accent); }
+.status-overall.degraded, .status-overall.maintenance { border-left-color: var(--warn); }
+.status-overall.outage { border-left-color: var(--danger); }
+.status-table td.status-operational { color: var(--accent); }
+.status-table td.status-down { color: var(--danger); font-weight: 600; }
+.status-table td.status-maintenance, .status-table td.status-unknown { color: var(--warn); }
+.status-bars { display: flex; gap: 2px; align-items: flex-end; }
+.status-bars .bar { width: 6px; height: 18px; border-radius: 2px; background: var(--border); }
+.status-bars .bar.ok { background: var(--accent); } .status-bars .bar.warn { background: var(--warn); } .status-bars .bar.bad { background: var(--danger); }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
+.modal { max-width: 560px; width: 100%; max-height: 90vh; overflow: auto; }
+.feedback-item { border-bottom: 1px solid var(--border); padding: .6rem 0; }
+.feedback-item .row input { max-width: 220px; }

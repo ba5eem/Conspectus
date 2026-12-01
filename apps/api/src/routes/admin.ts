@@ -73,6 +73,7 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
       SELECT r.event_id, e.slug, r.issued_at, r.receipt->>'trigger' AS trigger, jsonb_array_length(coalesce(r.receipt->'steps', '[]')) AS steps
       FROM deletion_receipts r JOIN events e ON e.id = r.event_id ORDER BY r.issued_at DESC LIMIT 20`;
     const health = await platformHealth();
+    const [fb] = await ctx.sql`SELECT count(*) FILTER (WHERE status = 'new')::int AS new, count(*)::int AS total FROM feedback`;
     return {
       generatedAt: now.toISOString(),
       settings, maxConcurrentEvents: maxConcurrent,
@@ -93,6 +94,7 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
       storage: { controlDbBytes: Number(control_bytes), eventDbBytes: live.reduce((a, l: any) => a + (l.db_bytes ?? 0), 0) },
       deletions: receipts.map((r: any) => ({ eventId: r.event_id, slug: r.slug, issuedAt: r.issued_at, trigger: r.trigger, verifiedSteps: r.steps })),
       health,
+      feedback: fb,
     };
   });
 

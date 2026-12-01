@@ -1,0 +1,215 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Sql } from 'postgres';
+import { z } from 'zod';
+import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { requireUser } from './auth.ts';
+import { loadOwnedEvent } from './events.ts';
+
+/**
+ * Historical playback (ADR 0012). Owner-only, read-only queries against the event DB, each in a
+ * short transaction with a statement timeout so playback can't starve live ingestion.
+ * Positions come from telemetry_raw.lat/lon (measured only); nothing is interpolated server-side.
+ */
+const DEVICE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+const MAX_POINTS_PER_DEVICE = 10_000;
+const MAX_POINTS_TOTAL = 60_000;
+const QUERY_TIMEOUT = '5s';
+
+function parseTime(v: unknown, name: string): Date | undefined {
+  if (v === undefined || v === '') return undefined;
+  const d = new Date(String(v));
+  if (Number.isNaN(d.getTime())) throw new HttpError(400, 'invalid_time', `${name} must be an ISO 8601 timestamp`);
+  return d;
+}
+
+function parseDevices(v: unknown): string[] | null {
+  if (v === undefined || v === '') return null;
+  const list = String(v).split(',').map((s) => s.trim()).filter(Boolean);
+  if (list.length > 200 || list.some((d) => !DEVICE_KEY_RE.test(d))) throw new HttpError(400, 'invalid_devices', 'devices: comma-separated device ids');
+  return list;
+}
+
+/** Runs read-only playback queries with a timeout, inside one transaction. */
+async function bounded<T>(db: Sql, fn: (tx: any) => Promise<T>): Promise<T> {
+  return db.begin('READ ONLY', async (tx) => {
+    await tx.unsafe(`SET LOCAL statement_timeout = '${QUERY_TIMEOUT}'`);
+    return fn(tx);
+  }) as Promise<T>;
+}
+
+const annotationSchema = z.object({
+  at: z.string().datetime({ offset: true }),
+  text: z.string().trim().min(1).max(1000),
+  deviceId: z.string().regex(DEVICE_KEY_RE).optional(),
+});
+
+export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
+  async function scope(req: FastifyRequest) {
+    const user = await requireUser(ctx, req);
+    const ev = await loadOwnedEvent(ctx, user.id, (req.params as { id: string }).id);
+    return { user, ev, db: ctx.eventDbs.get(ev) };
+  }
+  const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
+
+  /** Time range, per-device coverage and typical reporting interval (for gap detection). */
+  app.get('/api/events/:id/history/summary', async (req) => {
+    const { ev, db } = await scope(req);
+    const q = req.query as { includeTest?: string };
+    const includeTest = q.includeTest === 'true';
+    return bounded(db, async (tx) => {
+      const rows = await tx`
+        WITH m AS (
+          SELECT device_id, measured_at, lat,
+                 extract(epoch FROM measured_at - lag(measured_at) OVER (PARTITION BY device_id ORDER BY measured_at)) AS gap
+          FROM telemetry_raw WHERE (${includeTest}::boolean OR NOT is_test)
+        )
+        SELECT d.device_key, d.name, count(m.measured_at)::int AS messages, count(m.lat)::int AS positions,
+               min(m.measured_at) AS first, max(m.measured_at) AS last,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY m.gap) AS median_interval
+        FROM devices d LEFT JOIN m ON m.device_id = d.id
+        GROUP BY d.device_key, d.name ORDER BY d.device_key`;
+      const withData = rows.filter((r: any) => r.first);
+      const first = withData.length ? new Date(Math.min(...withData.map((r: any) => new Date(r.first).getTime()))) : null;
+      const last = withData.length ? new Date(Math.max(...withData.map((r: any) => new Date(r.last).getTime()))) : null;
+      const [{ n: annotations }] = await tx`SELECT count(*)::int AS n FROM annotations`;
+      return {
+        event: { startsAt: iso(ev.starts_at), endsAt: iso(ev.ends_at), provisionAt: iso(ev.provision_at) },
+        includeTest,
+        range: { first: iso(first), last: iso(last) },
+        annotations,
+        devices: rows.map((r: any) => ({
+          deviceId: r.device_key, name: r.name, messages: r.messages, positions: r.positions,
+          first: iso(r.first), last: iso(r.last),
+          medianIntervalSeconds: r.median_interval === null ? null : Number(r.median_interval),
+        })),
+      };
+    });
+  });
+
+  /** Measured positions per device, ordered by measurement time, evenly sampled above maxPoints. */
+  app.get('/api/events/:id/history/tracks', async (req) => {
+    const { db } = await scope(req);
+    const q = req.query as Record<string, string | undefined>;
+    const from = parseTime(q.from, 'from') ?? new Date(0);
+    const to = parseTime(q.to, 'to') ?? new Date('9999-01-01T00:00:00Z');
+    if (from > to) throw new HttpError(400, 'invalid_range', 'from must be before to');
+    const devices = parseDevices(q.devices);
+    const includeTest = q.includeTest === 'true';
+    const maxPoints = Math.min(Math.max(Number(q.maxPoints ?? 2000) || 2000, 10), MAX_POINTS_PER_DEVICE);
+    return bounded(db, async (tx) => {
+      const rows = await tx`
+        WITH pts AS (
+          SELECT d.device_key, r.measured_at, r.lat, r.lon,
+                 row_number() OVER (PARTITION BY r.device_id ORDER BY r.measured_at, r.id) AS rn,
+                 count(*) OVER (PARTITION BY r.device_id) AS n
+          FROM telemetry_raw r JOIN devices d ON d.id = r.device_id
+          WHERE r.lat IS NOT NULL AND r.measured_at BETWEEN ${from} AND ${to}
+            AND (${includeTest}::boolean OR NOT r.is_test)
+            AND (${devices === null}::boolean OR d.device_key = ANY(${devices ?? []}::text[]))
+        )
+        SELECT device_key, n::int AS total, ceil(n::numeric / ${maxPoints})::int AS stride,
+               json_agg(json_build_array((extract(epoch FROM measured_at) * 1000)::bigint, lat, lon) ORDER BY measured_at) AS points
+        FROM pts
+        WHERE n <= ${maxPoints} OR rn = 1 OR rn = n OR rn % ceil(n::numeric / ${maxPoints})::int = 0
+        GROUP BY device_key, n ORDER BY device_key`;
+      let total = 0;
+      const out = rows.map((r: any) => {
+        total += r.points.length;
+        return { deviceId: r.device_key, total: r.total, returned: r.points.length, stride: Math.max(r.stride, 1), sampled: r.points.length < r.total, points: r.points };
+      });
+      if (total > MAX_POINTS_TOTAL) throw new HttpError(413, 'too_many_points', `narrow the time range, devices or maxPoints (would return ${total} points)`);
+      return { from: from.toISOString(), to: to.toISOString(), maxPoints, sampled: out.some((d: any) => d.sampled), devices: out };
+    });
+  });
+
+  /** State at time t: each device's last message at or before t (full payload) and its next message. */
+  app.get('/api/events/:id/history/at', async (req) => {
+    const { db } = await scope(req);
+    const q = req.query as Record<string, string | undefined>;
+    const t = parseTime(q.t, 't');
+    if (!t) throw new HttpError(400, 'invalid_time', 't is required');
+    const devices = parseDevices(q.devices);
+    const includeTest = q.includeTest === 'true';
+    return bounded(db, async (tx) => {
+      const rows = await tx`
+        SELECT d.device_key, d.name,
+               p.message_id AS p_id, p.measured_at AS p_at, p.lat AS p_lat, p.lon AS p_lon, p.payload AS p_payload, p.is_test AS p_test,
+               n.measured_at AS n_at, n.lat AS n_lat, n.lon AS n_lon
+        FROM devices d
+        LEFT JOIN LATERAL (
+          SELECT message_id, measured_at, lat, lon, payload, is_test FROM telemetry_raw
+          WHERE device_id = d.id AND measured_at <= ${t} AND (${includeTest}::boolean OR NOT is_test)
+          ORDER BY measured_at DESC, id DESC LIMIT 1) p ON true
+        LEFT JOIN LATERAL (
+          SELECT measured_at, lat, lon FROM telemetry_raw
+          WHERE device_id = d.id AND measured_at > ${t} AND (${includeTest}::boolean OR NOT is_test)
+          ORDER BY measured_at, id LIMIT 1) n ON true
+        WHERE (${devices === null}::boolean OR d.device_key = ANY(${devices ?? []}::text[]))
+        ORDER BY d.device_key`;
+      return {
+        t: t.toISOString(),
+        devices: rows.map((r: any) => ({
+          deviceId: r.device_key, name: r.name,
+          previous: r.p_at ? {
+            messageId: r.p_id, measuredAt: iso(r.p_at), isTest: r.p_test, values: r.p_payload,
+            position: r.p_lat === null ? null : { lat: r.p_lat, lon: r.p_lon },
+            ageSeconds: (t.getTime() - new Date(r.p_at).getTime()) / 1000,
+          } : null,
+          next: r.n_at ? { measuredAt: iso(r.n_at), position: r.n_lat === null ? null : { lat: r.n_lat, lon: r.n_lon } } : null,
+        })),
+      };
+    });
+  });
+
+  /** Alerts (geofence enter/exit, thresholds) by measurement time. */
+  app.get('/api/events/:id/history/alerts', async (req) => {
+    const { db } = await scope(req);
+    const q = req.query as Record<string, string | undefined>;
+    const from = parseTime(q.from, 'from') ?? new Date(0);
+    const to = parseTime(q.to, 'to') ?? new Date('9999-01-01T00:00:00Z');
+    const devices = parseDevices(q.devices);
+    return bounded(db, async (tx) => {
+      const rows = await tx`
+        SELECT a.id, a.kind, d.device_key, g.name AS geofence, a.rule_id, a.measured_at, a.value, a.message
+        FROM alerts a JOIN devices d ON d.id = a.device_id LEFT JOIN geofences g ON g.id = a.geofence_id
+        WHERE a.measured_at BETWEEN ${from} AND ${to} AND (${devices === null}::boolean OR d.device_key = ANY(${devices ?? []}::text[]))
+        ORDER BY a.measured_at, a.id LIMIT 5000`;
+      return {
+        truncated: rows.length === 5000,
+        alerts: rows.map((a: any) => ({ id: Number(a.id), kind: a.kind, deviceId: a.device_key, geofence: a.geofence, ruleId: a.rule_id, measuredAt: iso(a.measured_at), value: a.value, message: a.message })),
+      };
+    });
+  });
+
+  // ---- Research annotations ----
+  const annotationDto = (a: any) => ({ id: Number(a.id), at: iso(a.at), text: a.text, deviceId: a.device_key ?? null, createdBy: a.created_by, createdAt: iso(a.created_at) });
+
+  app.get('/api/events/:id/annotations', async (req) => {
+    const { db } = await scope(req);
+    const rows = await db`SELECT a.*, d.device_key FROM annotations a LEFT JOIN devices d ON d.id = a.device_id ORDER BY a.at, a.id LIMIT 2000`;
+    return { annotations: rows.map(annotationDto) };
+  });
+
+  app.post('/api/events/:id/annotations', async (req, reply) => {
+    const { user, db } = await scope(req);
+    const b = parseBody(annotationSchema, req.body);
+    let deviceUuid: string | null = null;
+    if (b.deviceId) {
+      const [d] = await db`SELECT id FROM devices WHERE device_key = ${b.deviceId}`;
+      if (!d) throw new HttpError(400, 'unknown_device', `no device ${b.deviceId}`);
+      deviceUuid = d.id;
+    }
+    const [row] = await db`INSERT INTO annotations (at, text, device_id, created_by) VALUES (${new Date(b.at)}, ${b.text}, ${deviceUuid}, ${user.email}) RETURNING *`;
+    reply.code(201);
+    return { annotation: annotationDto({ ...row, device_key: b.deviceId ?? null }) };
+  });
+
+  app.delete('/api/events/:id/annotations/:aid', async (req) => {
+    const { db } = await scope(req);
+    const aid = Number((req.params as { aid: string }).aid);
+    if (!Number.isSafeInteger(aid) || aid <= 0) throw new HttpError(404, 'not_found');
+    const rows = await db`DELETE FROM annotations WHERE id = ${aid} RETURNING id`;
+    if (!rows.length) throw new HttpError(404, 'not_found');
+    return { ok: true };
+  });
+}

@@ -34,9 +34,12 @@ describe('public live demo', () => {
     const meta = (await anon('/api/demo/drones')).body;
     expect(meta).toMatchObject({ status: 'live', scenario: { id: 'drones', title: 'Drone swarm research' } });
     expect(meta.geofences[0].name).toBe('No-fly zone');
-    const tracks = (await anon('/api/demo/drones/tracks?minutes=30')).body;
+    // Positions appear in tracks once the event worker has processed each message.
+    const tracks = await waitFor(async () => {
+      const t = (await anon('/api/demo/drones/tracks?minutes=30')).body;
+      return t.devices?.length === 5 && t.devices.every((d: any) => d.points.length >= 2) ? t : null;
+    }, 60_000, 1000, 'demo tracks');
     expect(tracks.devices).toHaveLength(5);
-    expect(tracks.devices[0].points.length).toBeGreaterThanOrEqual(2);
     const text = JSON.stringify([st, meta, tracks]);
     expect(text).not.toMatch(/cxd_|token|password/i);
     expect((await anon('/api/demo')).body.scenarios.find((s: any) => s.id === 'drones').status).toBe('live');

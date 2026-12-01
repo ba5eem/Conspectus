@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S15–S17 "researcher features" (owner-selected 2026-12-01): device groups, event templates, installable app. S15 device groups, S16 event templates complete.
-**Next task:** S17 installable app (PWA).
+**Current milestone:** S15–S17 "researcher features" complete (device groups, event templates, installable app). Waiting for the owner to choose what's next.
+**Next task:** none until the owner picks. See `docs/HANDOFF-RESEARCHER-FEATURES.md`.
 
 ## Log
 
@@ -116,3 +116,7 @@ None.
 ### 2026-12-01: S16 event templates (PR s16-event-templates)
 - Control migration 0007 (`event_templates`, event template columns). Shared blueprint schema with built-in starters from the demo scenarios; save as template; create from template; post-provisioning applier; demo reuses `applyBlueprint`. ADR 0023.
 - Tests: 168/168 Vitest (4 new), 10/10 Playwright (new template picker).
+
+### 2026-12-01: S17 installable app (PR s17-pwa)
+- Manifest, icons, a service worker that caches only the shell (never the API), an offline page, the Install button and caching headers. ADR 0024; group handoff `docs/HANDOFF-RESEARCHER-FEATURES.md`.
+- Tests: 171/171 Vitest (3 new), 11/11 Playwright (service worker registration, control, precache). Playwright can't simulate offline for service-worker fetches; noted in the handoff.

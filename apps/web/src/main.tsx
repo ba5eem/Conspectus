@@ -32,6 +32,7 @@ function Shell({ user, children, onLogout }: { user: User; children: ReactNode; 
         <a href="/app" onClick={(e) => { e.preventDefault(); navigate('/app'); }} className="brand"><Logo size={26} /> Conspectus</a>
         <nav>
           {user.platformAdmin && <a href="/admin" onClick={(e) => { e.preventDefault(); navigate('/admin'); }} data-testid="admin-link">Admin</a>}
+          <InstallButton />
           <FeedbackButton />
           <a href="/status">Status</a>
           <span className="muted">{user.email}</span>
@@ -42,6 +43,18 @@ function Shell({ user, children, onLogout }: { user: User; children: ReactNode; 
       <main className="content">{children}</main>
     </div>
   );
+}
+
+/** "Install app" when the browser offers it (ADR 0024). */
+function InstallButton() {
+  const [prompt, setPrompt] = useState<any>(null);
+  useEffect(() => {
+    const on = (e: Event) => { e.preventDefault(); setPrompt(e); };
+    window.addEventListener('beforeinstallprompt', on);
+    return () => window.removeEventListener('beforeinstallprompt', on);
+  }, []);
+  if (!prompt) return null;
+  return <button className="ghost" data-testid="install-app" onClick={async () => { prompt.prompt(); await prompt.userChoice.catch(() => null); setPrompt(null); }}>Install app</button>;
 }
 
 /** Operator notices (ADR 0019): maintenance and paused sign-ups/creation. */
@@ -105,3 +118,8 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+// Installable app (ADR 0024): register the service worker (static shell + offline page only).
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}); });
+}

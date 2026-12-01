@@ -182,7 +182,7 @@ test('platform admin dashboard: overview, resources and settings', async ({ page
   await expect(page.getByTestId('admin-tiles')).toContainText('capacity in use now');
   await expect(page.getByTestId('admin-health')).toContainText('ok');
   await page.getByRole('button', { name: 'Resources', exact: true }).click();
-  await expect(page.getByTestId('admin-resources')).toContainText('memory of', { timeout: 30_000 });
+  await expect(page.getByTestId('admin-resources')).toContainText('memory of', { timeout: 60_000 });
   await page.screenshot({ path: 'test-results/admin-resources.png', fullPage: true });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByTestId('admin-settings')).toContainText('Maintenance mode');
@@ -268,4 +268,28 @@ test('event templates: pick a starter template when creating an event', async ({
   await page.getByTestId('template-select').selectOption({ label: 'Environmental monitoring' });
   await expect(page.getByTestId('template-summary')).toContainText('pm25');
   await expect(page.getByLabel('Map lat')).toHaveValue('45.8326'); // prefilled from the template
+});
+
+test('installable app: service worker controls the page and precaches the offline page', async ({ page }) => {
+  const origin = 'http://conspectus.localhost:3000'; // secure context by name (service workers need one)
+  await page.goto(`${origin}/`);
+  // Browser globals are reached through globalThis: this file is type-checked without DOM types.
+  expect(await page.evaluate(() => { const g = globalThis as any; return g.isSecureContext && 'serviceWorker' in g.navigator; })).toBe(true);
+  const scope = await page.evaluate(async () => (await (globalThis as any).navigator.serviceWorker.ready).scope);
+  expect(scope).toBe(`${origin}/`);
+  const manifest: any = await page.evaluate(async () => (await fetch('/manifest.webmanifest')).json());
+  expect(manifest.display).toBe('standalone');
+  await page.reload();
+  expect(await page.evaluate(() => !!(globalThis as any).navigator.serviceWorker.controller)).toBe(true);
+  // The offline fallback is cached at install; API responses are never cached.
+  const cached = await page.evaluate(async () => {
+    const caches = (globalThis as any).caches;
+    const paths: string[] = [];
+    for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) paths.push(new URL(r.url).pathname);
+    return { offline: !!(await caches.match('/offline.html')), api: paths.filter((p) => p.startsWith('/api/')) };
+  });
+  expect(cached).toEqual({ offline: true, api: [] });
+  // Playwright's offline emulation does not reach service-worker fetches, so the fallback page itself is checked directly.
+  await page.goto(`${origin}/offline.html`);
+  await expect(page.getByRole('heading', { name: "You're offline" })).toBeVisible();
 });

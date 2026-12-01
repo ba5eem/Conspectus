@@ -132,7 +132,7 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 - **S11 Public events and IP allowlists:** private by default; owner-chosen public read-only page with explicit disclosure; separate dashboard and ingestion CIDR allowlists enforced on every surface (HTTP, WebSocket, MQTT with PROXY protocol, LoRaWAN); trusted-proxy client IPs; tests.
 - **S12 Platform administrator and admin dashboard:** config-defined operators; metadata-only overview (states, capacity, devices, ingestion rate, backlog, storage, health, deletions); read-only resource stats from the orchestrator; settings (pause registrations or creation, maintenance, capacity, quota); suspend accounts; retry provisioning or destruction; operator removal; audit log; tests.
 - **S13 Status page and feedback:** public `/status` from per-minute self-measurement (no internal details) with operator notices; consented, field-limited in-app feedback (bug, feature, usability) with operator triage, email for bugs, audit; tests.
-- **S14 Public demo** (planned)
+- **S14 Public demo:** Launch live demo; four synthetic scenarios as shared isolated stacks on the genuine ingestion pipeline (one per scenario, not per visitor), outside researcher capacity, operator-enabled (default off); read-only, rate-limited viewer with map, trails, replay, alerts, statistics and analytics; tests.
 
 ## Stretch (owner picks the order)
 

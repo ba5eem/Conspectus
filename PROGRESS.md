@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists, S12 platform admin, S13 status and feedback complete.
-**Next task:** S14 public demo.
+**Current milestone:** S11–S14 "public and admin" (owner-selected, scope check agreed: four PRs). S11 public events and IP allowlists, S12 platform admin, S13 status and feedback, S14 public demo complete. Waiting for the owner to choose what's next.
+**Next task:** none until the owner picks. See `docs/HANDOFF-PUBLIC-ADMIN.md`.
 
 ## Log
 
@@ -104,3 +104,6 @@
 ## Blockers
 
 None.
+
+### 2026-12-01: S14 public live demo (PR s14-public-demo)
+- Control migration 0006 (`is_demo`, `demo_scenario`). Four deterministic synthetic scenarios; API demo manager feeding them through the genuine ingestion core into shared isolated stacks (operator-enabled, default off, outside researcher capacity); read-only, rate-limited demo API; Launch live demo, scenario list and viewer with replay. ADR 0021, group handoff `docs/HANDOFF-PUBLIC-ADMIN.md`.

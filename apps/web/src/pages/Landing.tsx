@@ -26,7 +26,8 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           watch them live on a map, export your raw data — and when the event ends, everything is destroyed with a receipt.
         </p>
         <div className="hero-actions">
-          <a className="button" href="/login" onClick={go}>{signedIn ? 'Go to your events' : 'Start a research event'}</a>
+          <a className="button demo-cta" href="/demo" data-testid="launch-demo">Launch live demo</a>
+          <a className="button ghost" href="/login" onClick={go}>{signedIn ? 'Go to your events' : 'Start a research event'}</a>
           <a className="button ghost" href="https://github.com/ba5eem/Conspectus" rel="noreferrer">View source</a>
         </div>
         <div className="hero-art" aria-hidden="true">

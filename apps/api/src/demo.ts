@@ -103,7 +103,7 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
         const i = sc.devices.findIndex((x) => x.id === d.device_key);
         if (i < 0) continue;
         const t = Math.floor(now / TICK_MS) * TICK_MS;
-        await ingestMessages(ev, db, d as any, [{ message_id: `${d.device_key}-${t}`, timestamp: new Date(t).toISOString(), ...sc.sample(i, t) }]);
+        await ingestMessages(ev, db, d as any, [{ message_id: `${d.device_key}-${t}`, timestamp: new Date(t).toISOString(), ...sc.sample(i, t) }], 'demo');
       }
       if ((lastAnalytics.get(ev.id) ?? 0) < now - ANALYTICS_EVERY_MS) {
         const [active] = await db`SELECT 1 FROM analytics_runs WHERE status IN ('pending', 'running') LIMIT 1`;

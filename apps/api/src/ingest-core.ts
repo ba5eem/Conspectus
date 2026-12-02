@@ -58,10 +58,13 @@ export async function storeRejected(db: Sql, deviceId: string | null, rows: { er
 }
 
 /** Optional observer for ingestion counts (set by the app for the admin dashboard, ADR 0019). */
-let onIngest: ((accepted: number, rejected: number) => void) | null = null;
-export function setIngestObserver(fn: (accepted: number, rejected: number) => void): void { onIngest = fn; }
+export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo';
+export interface IngestCounts { accepted: number; rejected: number; duplicates: number; protocol: IngestProtocol }
+let onIngest: ((c: IngestCounts) => void) | null = null;
+/** Counts only (admin dashboard, ADR 0019; Prometheus, ADR 0025): never payloads or device identities. */
+export function setIngestObserver(fn: (c: IngestCounts) => void): void { onIngest = fn; }
 
-export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[]): Promise<IngestSummary> {
+export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest'): Promise<IngestSummary> {
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
   const now = new Date();
   const results: MessageResult[] = [];
@@ -113,7 +116,7 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   });
 
   const count = (s: MessageStatus) => results.filter((r) => r.status === s).length;
-  onIngest?.(count('accepted'), count('rejected'));
+  onIngest?.({ accepted: count('accepted'), rejected: count('rejected'), duplicates: count('duplicate'), protocol });
   return { accepted: count('accepted'), duplicates: count('duplicate'), rejected: count('rejected'), results };
 }
 

@@ -140,6 +140,10 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 - **S16 Event templates:** built-in starters plus saved event setups (schema, groups, geofences, rules, map view), applied after provisioning; private to the owner; tests.
 - **S17 Installable app (PWA):** manifest and icons, shell-only service worker (never caches the API), offline page, Install button; tests.
 
+## S18: Prometheus and Grafana (owner-selected, 2026-12-02)
+
+- Internal `/metrics` on the API (:9464), the orchestrator and Traefik; counts, durations and states only. `monitoring` profile with Prometheus (retention, alert rules) and Grafana (provisioned datasource and overview dashboard); smoke test in CI; tests. ADR 0025.
+
 ## Stretch (owner picks the order)
 
-admin dashboard; status page; feedback; IP allowlists; Prometheus and Grafana; k6 suite; Terraform; Ansible; production deployment.
+k6 suite; Terraform; Ansible; production deployment.

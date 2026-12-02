@@ -22,6 +22,8 @@ docker compose up --build -d
 - Each event also gets its own address: `http://<slug>.conspectus.localhost:8080`
 - Dev inbox (login codes): <http://localhost:8025>
 
+Optional monitoring: `docker compose --profile monitoring up -d`, then Grafana at <http://127.0.0.1:3030> (user `admin`, password `GRAFANA_ADMIN_PASSWORD`, dev default `conspectus-dev`) and Prometheus at <http://127.0.0.1:9090>.
+
 ```bash
 docker compose run --rm test   # run the full test suite
 docker compose down            # stop

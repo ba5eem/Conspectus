@@ -5,9 +5,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 if [ "${1:-}" = "--keep-volumes" ]; then
-  docker compose --profile test --profile sim --profile tools down --remove-orphans
+  docker compose --profile test --profile sim --profile tools --profile monitoring down --remove-orphans
 else
-  docker compose --profile test --profile sim --profile tools down --remove-orphans --volumes
+  docker compose --profile test --profile sim --profile tools --profile monitoring down --remove-orphans --volumes
 fi
 ids=$(docker ps -aq --filter label=io.conspectus.managed=true)
 [ -n "$ids" ] && docker rm -f $ids

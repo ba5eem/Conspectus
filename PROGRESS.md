@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S15–S17 "researcher features" complete (device groups, event templates, installable app). Waiting for the owner to choose what's next.
-**Next task:** none until the owner picks. See `docs/HANDOFF-RESEARCHER-FEATURES.md`.
+**Current milestone:** S18 Prometheus and Grafana complete. Waiting for the owner to choose what's next (k6 suite, Terraform, Ansible, production deployment).
+**Next task:** none until the owner picks. See `docs/HANDOFF-S18-MONITORING.md`.
 
 ## Log
 
@@ -120,3 +120,9 @@ None.
 ### 2026-12-01: S17 installable app (PR s17-pwa)
 - Manifest, icons, a service worker that caches only the shell (never the API), an offline page, the Install button and caching headers. ADR 0024; group handoff `docs/HANDOFF-RESEARCHER-FEATURES.md`.
 - Tests: 171/171 Vitest (3 new), 11/11 Playwright (service worker registration, control, precache). Playwright can't simulate offline for service-worker fetches; noted in the handoff.
+
+### 2026-12-02: S18 Prometheus and Grafana (PR s18-prometheus-grafana)
+- Owner chose Prometheus and Grafana. Dependency-free metrics registry (`packages/shared/src/metrics.ts`); internal `/metrics` on the API (:9464), orchestrator (:3001) and Traefik (:8082). Labels are route patterns, protocols, results, states and components only.
+- `monitoring` profile: Prometheus v3.16 (7 d / 512 MB, 8 alert rules) and Grafana 13.2 (provisioned datasource and overview dashboard, no anonymous access). ADR 0025.
+- Found and fixed while building it: Grafana `-slim` lacks the Prometheus plugin; Grafana 13 drops panels after expanded rows; Grafana hit its 128 PID / 256 MiB limits (now 256 PIDs, 320 MiB, `GOMEMLIMIT=200MiB`); first-increment invisibility for `rate()` (zero-initialised series).
+- Tests: 180 Vitest passed (4 monitoring tests skip in the default run), monitoring smoke test 4/4, 11/11 Playwright. Monitoring adds about 300 MiB when running.

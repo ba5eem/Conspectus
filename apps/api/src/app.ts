@@ -35,6 +35,7 @@ import { currentUser } from './routes/auth.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
 import { registerLive } from './live.ts';
+import { createApiMetrics, startMetricsServer } from './metrics.ts';
 import { EVENT_HOME_PATH, NOT_FOUND_PATH, ProxyTrust, makeRewriteUrl } from './hosts.ts';
 
 const UNAVAILABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'CONNECT_TIMEOUT', 'ECONNRESET', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '57P01']);
@@ -60,6 +61,10 @@ export async function buildApp(): Promise<FastifyInstance> {
     // <slug>.<base domain> → event-host routes (ADR 0011).
     rewriteUrl: makeRewriteUrl(cfg.publicBaseUrl),
   });
+  // Prometheus metrics (ADR 0025): instrumented here, served on a separate internal listener.
+  const runtime = { mqttClients: () => mqtt?.clientCount() ?? 0, wsConnections: () => wsIngest.connectionCount(), liveSubscribers: () => live.subscriberCount() };
+  const metrics = createApiMetrics(ctx, runtime);
+  metrics.instrument(app);
   await app.register(fastifyCookie);
   await app.register(fastifyWebsocket, { options: { maxPayload: MAX_WS_FRAME, perMessageDeflate: false } });
   app.addContentTypeParser('text/csv', { parseAs: 'string', bodyLimit: 1_048_576 }, (_req, body, done) => done(null, body));
@@ -128,8 +133,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerLorawan(app, ctx);
   registerMembers(app, ctx);
   registerPublic(app, ctx);
-  registerAdmin(app, ctx, { mqttClients: () => mqtt?.clientCount() ?? 0, wsConnections: () => wsIngest.connectionCount(), liveSubscribers: () => live.subscriberCount() });
-  setIngestObserver((a, r) => countIngest(ctx, a, r));
+  registerAdmin(app, ctx, runtime);
+  setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);
   registerFeedback(app, ctx);
   registerDemo(app, ctx);
@@ -166,12 +171,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     return reply.code(404).send({ error: 'not_found' });
   });
 
+  const metricsPort = Number(process.env.METRICS_PORT ?? 9464);
+  let metricsServer: ReturnType<typeof startMetricsServer> | null = null;
+  if (metricsPort > 0) app.addHook('onReady', async () => { metricsServer = startMetricsServer(metrics.registry, metricsPort); });
+
   if (process.env.MQTT_ENABLED !== 'false') {
     app.addHook('onReady', async () => { mqtt = await startMqtt(ctx, app.log, proxies.trusts); });
   }
 
   app.addHook('onClose', async () => {
     proxies.stop();
+    metricsServer?.close();
     stopSampler?.();
     stopDemo?.();
     stopTemplates?.();

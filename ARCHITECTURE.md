@@ -34,6 +34,7 @@ Everything runs in Docker (ADR 0001). The platform has a persistent **control pl
 | per-event `db` | Research data, schema, devices, geofences, alerts | no |
 | per-event `worker` | Processes raw telemetry from the event DB | no |
 | `simulator` (profile `sim`) | Simulated devices hitting the real ingestion API | no |
+| `prometheus`, `grafana` (profile `monitoring`) | Scrape the internal metrics endpoints of `api` (:9464), `orchestrator` (:3001) and `traefik` (:8082); alert rules; provisioned dashboard (ADR 0025) | no |
 
 ## Key flows
 

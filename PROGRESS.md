@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S18 Prometheus and Grafana complete. Waiting for the owner to choose what's next (k6 suite, Terraform, Ansible, production deployment).
-**Next task:** none until the owner picks. See `docs/HANDOFF-S18-MONITORING.md`.
+**Current milestone:** S19 requirements gap analysis written (`docs/GAP-ANALYSIS.md`, evidence in `docs/REQUIREMENTS-AUDIT.md`). Waiting for the owner to review and authorize the remaining scope.
+**Next task:** none until the owner authorizes. Proposed first: S20 beta limits and lifecycle gaps.
 
 ## Log
 
@@ -126,3 +126,8 @@ None.
 - `monitoring` profile: Prometheus v3.16 (7 d / 512 MB, 8 alert rules) and Grafana 13.2 (provisioned datasource and overview dashboard, no anonymous access). ADR 0025.
 - Found and fixed while building it: Grafana `-slim` lacks the Prometheus plugin; Grafana 13 drops panels after expanded rows; Grafana hit its 128 PID / 256 MiB limits (now 256 PIDs, 320 MiB, `GOMEMLIMIT=200MiB`); first-increment invisibility for `rate()` (zero-initialised series).
 - Tests: 180 Vitest passed (4 monitoring tests skip in the default run), monitoring smoke test 4/4, 11/11 Playwright. Monitoring adds about 300 MiB when running.
+
+### 2026-12-02: S19 requirements gap analysis (branch s19-requirements-audit, not pushed)
+- Compared the original spec with code, tests, ROADMAP, PROGRESS and ADRs; no code changed, no tests re-run.
+- Defects found: 31-day live window (beta: 3), no 100-device cap, unlimited events per account by default, no ingestion rate limit, rule enable/disable not exposed, late data can raise current alerts.
+- Proposed milestones S20–S31 in `docs/GAP-ANALYSIS.md`.

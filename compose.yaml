@@ -248,7 +248,7 @@ services:
 
   grafana:
     # Dashboards (ADR 0025): http://127.0.0.1:3030, user admin, password GRAFANA_ADMIN_PASSWORD.
-    image: grafana/grafana:13.2.7-slim
+    image: grafana/grafana:13.2.7
     profiles: [monitoring]
     restart: unless-stopped
     logging: *logging
@@ -263,6 +263,11 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Alert rules live in Prometheus; Grafana's own alerting engine and Live are not needed.
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+      GF_LIVE_MAX_CONNECTIONS: "0"
+      # Soft heap target for the Go GC, below mem_limit (measured, ADR 0025).
+      GOMEMLIMIT: 200MiB
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/conspectus-overview.json
       GF_SERVER_ROOT_URL: http://127.0.0.1:3030/
     ports: ["127.0.0.1:3030:3000"]
@@ -274,8 +279,9 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    pids_limit: 128
-    mem_limit: 256m
+    # Go runtime threads plus healthcheck execs exceed 128 under load.
+    pids_limit: 256
+    mem_limit: 320m
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 5s

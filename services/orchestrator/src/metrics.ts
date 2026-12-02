@@ -15,7 +15,8 @@ processMetrics(registry, 'conspectus_orchestrator');
 const DURATION_BUCKETS = [1, 2.5, 5, 10, 20, 30, 60, 120, 300];
 export const provisionSeconds = registry.histogram('conspectus_event_provision_seconds', 'Time to provision an event stack (successful attempts).', [], DURATION_BUCKETS);
 export const teardownSeconds = registry.histogram('conspectus_event_teardown_seconds', 'Time to destroy and verify removal of an event stack (successful attempts).', [], DURATION_BUCKETS);
-export const lifecycleOps = registry.counter('conspectus_lifecycle_operations_total', 'Lifecycle operations by kind and outcome.', ['operation', 'outcome']);
+export const lifecycleOps = registry.counter('conspectus_lifecycle_operations_total', 'Lifecycle operations by kind and outcome.', ['operation', 'outcome'])
+  .init(...['provision', 'destroy'].flatMap((operation) => ['success', 'failure'].map((outcome) => ({ operation, outcome }))));
 export const ticks = registry.counter('conspectus_orchestrator_tick_failures_total', 'Lifecycle loop iterations that failed.');
 
 export function registerDockerMetrics(docker: Docker): void {

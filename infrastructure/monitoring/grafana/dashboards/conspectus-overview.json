@@ -22,19 +22,6 @@
   },
   "panels": [
     {
-      "id": 1,
-      "type": "row",
-      "title": "Overview",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
       "id": 2,
       "type": "stat",
       "title": "Targets up",
@@ -351,19 +338,6 @@
       }
     },
     {
-      "id": 8,
-      "type": "row",
-      "title": "Ingestion",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 5,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
       "id": 9,
       "type": "timeseries",
       "title": "Messages per second by result",
@@ -593,19 +567,6 @@
         },
         "overrides": []
       }
-    },
-    {
-      "id": 13,
-      "type": "row",
-      "title": "API",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 22,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
     },
     {
       "id": 14,
@@ -950,19 +911,6 @@
       }
     },
     {
-      "id": 20,
-      "type": "row",
-      "title": "Events and lifecycle",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 39,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
       "id": 21,
       "type": "timeseries",
       "title": "Events by state (researcher)",
@@ -980,7 +928,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (state) (conspectus_events{kind=\"researcher\",state!=\"destroyed\"})",
+          "expr": "sum by (state) (conspectus_events{kind=\"researcher\",state!=\"destroyed\"}) > 0",
           "legendFormat": "{{state}}",
           "datasource": {
             "type": "prometheus",
@@ -1017,7 +965,7 @@
       "id": 22,
       "type": "timeseries",
       "title": "Provisioning and teardown time (p95)",
-      "description": "Over the last hour of operations; gaps mean none happened.",
+      "description": "p95 over the last hour of operations; empty when none happened.",
       "datasource": {
         "type": "prometheus",
         "uid": "conspectus-prometheus"
@@ -1123,19 +1071,6 @@
         },
         "overrides": []
       }
-    },
-    {
-      "id": 24,
-      "type": "row",
-      "title": "Resources",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 48,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
     },
     {
       "id": 25,

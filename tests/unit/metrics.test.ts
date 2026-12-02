@@ -48,3 +48,15 @@ describe('metrics registry', () => {
     expect(text).toMatch(/# TYPE bad gauge\n(?!bad )/);
   });
 });
+
+describe('metrics series initialisation', () => {
+  it('unlabelled histograms and init() counters render zero series before any observation', async () => {
+    const r = new Registry();
+    r.histogram('d_seconds', 'x', [], [1]);
+    r.counter('ops_total', 'x', ['op']).init({ op: 'a' }, { op: 'b' });
+    const text = await r.render();
+    expect(text).toContain('d_seconds_bucket{le="+Inf"} 0\n');
+    expect(text).toContain('d_seconds_count 0\n');
+    expect(text).toContain('ops_total{op="a"} 0\nops_total{op="b"} 0\n');
+  });
+});

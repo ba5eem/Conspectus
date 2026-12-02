@@ -48,6 +48,11 @@ export class Counter extends Metric {
     const k = labelKey(this.labelNames, labels);
     this.values.set(k, (this.values.get(k) ?? 0) + by);
   }
+  /** Pre-creates labelled series at zero, so rate()/increase() see their first increment. */
+  init(...labelSets: Labels[]): this {
+    for (const l of labelSets) { const k = labelKey(this.labelNames, l); if (!this.values.has(k)) this.values.set(k, 0); }
+    return this;
+  }
   get(labels: Labels = {}): number { return this.values.get(labelKey(this.labelNames, labels)) ?? 0; }
   lines(): string[] {
     if (this.values.size === 0 && this.labelNames.length === 0) return [`${this.name} 0`];
@@ -74,6 +79,8 @@ export class Histogram extends Metric {
   constructor(name: string, help: string, labelNames: readonly string[] = [], buckets: number[]) {
     super(name, help, 'histogram', labelNames);
     this.buckets = [...buckets].sort((a, b) => a - b);
+    // Unlabelled series exist from the start, so rate() sees the first observation.
+    if (labelNames.length === 0) this.series.set('', { counts: this.buckets.map(() => 0), sum: 0, count: 0 });
   }
   observe(labels: Labels, value: number): void {
     const k = labelKey(this.labelNames, labels);

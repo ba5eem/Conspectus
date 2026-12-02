@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API, client, destroyAll, ingest, login, uniq, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
 
 /**
  * Prometheus metrics (ADR 0025): internal endpoints on the control network, counts only, no event
@@ -61,8 +61,9 @@ describe('prometheus metrics', () => {
     expect(value(text, 'conspectus_events_holding_capacity')).toBeGreaterThanOrEqual(1);
     expect(value(text, 'conspectus_event_capacity')).toBeGreaterThanOrEqual(1);
     expect(text).toMatch(/^conspectus_telemetry_backlog \d+$/m);
-    expect(value(text, 'conspectus_event_db_bytes')).toBeGreaterThan(1_000_000);
-    expect(value(text, 'conspectus_event_dbs_unreachable')).toBe(0);
+    // Per-event figures are cached for 10 s (a scrape just before the event went live may be cached).
+    const fresh = await waitFor(async () => { const t = await scrape(API_METRICS); return value(t, 'conspectus_event_db_bytes') > 1_000_000 ? t : null; }, 20_000, 1000, 'event figures');
+    expect(value(fresh, 'conspectus_event_dbs_unreachable')).toBe(0);
     expect(value(text, 'conspectus_api_process_resident_memory_bytes')).toBeGreaterThan(10_000_000);
     expect(text).toMatch(/^conspectus_mqtt_clients \d+$/m);
   });
@@ -78,6 +79,7 @@ describe('prometheus metrics', () => {
   });
 
   it('traefik exposes entrypoint metrics on its internal port', async () => {
+    await fetch(`${PROXY}/healthz`); // request counters appear after the first request
     const r = await fetch(TRAEFIK_METRICS);
     expect(r.status).toBe(200);
     expect(await r.text()).toMatch(/^traefik_entrypoint_requests_total\{/m);

@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S27 follow-up and full-scale background jobs complete (merged into local `main`; not pushed per SPEC §0.12). **S28 not started: waiting for the owner's authorization.**
-**Next task:** owner authorization for S28 security hardening.
+**Current milestone:** S28 security hardening (owner authorized 2026-12-02; then S29 and S30 without stopping).
+**Next task:** S28: dependency audit triage, scans + SBOM, threat model, adversarial tests, socket-proxy ADR.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log

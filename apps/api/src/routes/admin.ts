@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { reservedPer10s } from '../capacity.ts';
 import { z } from 'zod';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
 import { isPlatformAdmin, platformSettingsSchema, statsToken } from '#shared/platform.ts';
@@ -120,6 +121,19 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     return stats;
   });
 
+  /** Reservations and the waiting list (S25): schedule metadata only, never research data. */
+  app.get('/api/admin/reservations', async (req) => {
+    await requireAdmin(req);
+    const events = await ctx.sql`SELECT e.id, e.name, e.slug, e.state, e.starts_at, e.ends_at, e.provision_at, e.expires_at, e.expected_devices, e.expected_interval_seconds, u.email AS owner
+      FROM events e JOIN users u ON u.id = e.owner_id WHERE e.state IN ('scheduled', 'provisioning', 'preflight', 'active', 'post_event') AND NOT e.is_demo ORDER BY e.provision_at LIMIT 200`;
+    const waitlist = await ctx.sql`SELECT w.id, w.starts_at, w.ends_at, w.status, w.created_at, w.offer_expires_at, u.email FROM waitlist w JOIN users u ON u.id = w.user_id
+      WHERE w.status IN ('waiting', 'offered') ORDER BY w.created_at LIMIT 200`;
+    return {
+      reservations: events.map((e: any) => ({ id: e.id, name: e.name, slug: e.slug, state: e.state, owner: e.owner, startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at,
+        expectedDevices: e.expected_devices, reservedPer10s: reservedPer10s(e.expected_devices, e.expected_interval_seconds) })),
+      waitlist: waitlist.map((w: any) => ({ id: w.id, owner: w.email, startsAt: w.starts_at, endsAt: w.ends_at, status: w.status, createdAt: w.created_at, offerExpiresAt: w.offer_expires_at })),
+    };
+  });
   app.get('/api/admin/audit', async (req) => {
     await requireAdmin(req);
     const q = req.query as { action?: string; limit?: string };

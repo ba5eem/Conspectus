@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S25 Capacity and scheduling (S20–S24 complete, committed locally on `main`; not pushed per SPEC §0.12).
-**Next task:** S25: availability calendar API/UI, alternatives on refusal, waiting list, reservation confirmation and cancellation, reserved vs opportunistic vs emergency ingestion rates (per-event allowance from expected devices × interval), worker-backlog and disk based throttling, per-event storage quota, operator reservations view, container network bytes.
+**Current milestone:** S26 Design and usability (S20–S25 complete, committed locally on `main`; not pushed per SPEC §0.12).
+**Next task:** S26: design tokens, IBM Plex fonts, theme toggle and robots/SEO are in place (groundwork commit). Next: landing page rewrite, accessible tablist with arrow keys, map basemap following theme, empty/loading states, mobile toolbar toggle, then the screenshot harness (desktop/tablet/mobile × light/dark) + axe, one full pass and up to two corrective passes.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`).
 
 ## Log
@@ -157,3 +157,8 @@ None.
 - MapView rebuilt on the same props: base styles (OpenFreeMap streets/light/dark; satellite when configured), offline-grid fallback, clustering, SDF device icons and colours, altitude labels and 3D columns, terrain (keyless AWS terrain tiles in dev). Map toolbar: layers, fit, distance/area, polygon/circle/rectangle geofences, markers, routes, GeoJSON/KML import (browser parse + API validation). Geofences tab (rename, disable), value filter, `map_features`, device PATCH. ADR 0030, docs/map-providers.md.
 - Found and fixed in browser tests: leaving the Map tab crashed the page (toolbar cleanup touched the removed map); toolbar labels inherited the column layout; labels were unreadable on the dark basemap.
 - Tests: geo unit 8/8, mapfeatures 5/5, Playwright map-tools and live-map flows pass; screenshots reviewed (2D dark basemap; 3D terrain and altitude).
+
+### 2026-12-02: S25 capacity and scheduling (local commit)
+- Tiered ingestion allowance (reserved from expected devices × rate; opportunistic while environments are free; protection on backlog/disk; 503 pause), per-event storage quota (507), calendar, alternatives on refusal, confirmation/cancellation emails, `POST /cancel`, waiting list (offers by email, no holds), reservation abuse limits (90-day horizon, 3 future, 5 cancellations/30 d), per-event job limits, operator reservations view. ADR 0031.
+- Found and fixed: cancelled never-provisioned reservations kept holding capacity until destroyed; the limiter fetched orchestrator stats on the ingestion path (latency spike; live-push test 1755 ms > 1500 ms), now refreshed in the background.
+- Full suite before the latency fix: 247 passed, 1 failed (that latency test), 4 skipped (monitoring). After the fix the affected files (live, capacity, web, events, beta-limits) pass. Tests updated for deliberate changes: 90-day horizon, page title, per-run accounts.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CSS_THEME, lineChart } from '#shared/charts.ts';
 import { api, errorText, fmt, relative } from '../api';
+import { AllowancePanel } from './Capacity';
 
 /** S23 setup and operations screens: simulator, live inspector, device history, overview. */
 
@@ -203,6 +204,7 @@ export function OverviewTab({ ev, onTab }: { ev: any; onTab: (t: string) => void
         <div className={state?.counts.rejected ? 'warn' : ''}><span>Rejected</span><strong className="tabular">{state?.counts.rejected ?? '—'}</strong></div>
         <div className={critical ? 'crit' : alerts.length ? 'warn' : ''}><span>Current alerts</span><strong className="tabular">{alerts.length}{critical ? <small> ({critical} critical)</small> : null}</strong></div>
       </div>
+      <AllowancePanel ev={ev} />
       <div className="grid-2">
         <div className="card">
           <h3>Current alerts</h3>

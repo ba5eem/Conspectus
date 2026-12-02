@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CapacityCalendar } from './Capacity';
 import { api, errorText, fmt, relative } from '../api';
 import { CSS_THEME, fmtNum, hbars, lineChart } from '#shared/charts.ts';
 
@@ -8,7 +9,7 @@ import { CSS_THEME, fmtNum, hbars, lineChart } from '#shared/charts.ts';
  */
 const bytes = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} kB`);
 const Svg = ({ svg }: { svg: string }) => <div className="chart" dangerouslySetInnerHTML={{ __html: svg }} />;
-const SECTIONS = ['Overview', 'Events', 'Resources', 'Accounts', 'Feedback', 'Settings', 'Audit log'] as const;
+const SECTIONS = ['Overview', 'Events', 'Reservations', 'Resources', 'Accounts', 'Feedback', 'Settings', 'Audit log'] as const;
 
 export function AdminPage() {
   const [tab, setTab] = useState<(typeof SECTIONS)[number]>('Overview');
@@ -27,6 +28,7 @@ export function AdminPage() {
       {msg && <p className="error small">{msg}</p>}
       {tab === 'Overview' && <Overview o={o} />}
       {tab === 'Events' && <Events o={o} reload={load} setMsg={setMsg} />}
+      {tab === 'Reservations' && <Reservations />}
       {tab === 'Resources' && <Resources />}
       {tab === 'Accounts' && <Accounts setMsg={setMsg} />}
       {tab === 'Feedback' && <FeedbackAdmin setMsg={setMsg} />}
@@ -88,6 +90,27 @@ function Events({ o, reload, setMsg }: { o: any; reload: () => void; setMsg: (s:
             </td>
           </tr>
         ))}</tbody></table>
+    </div>
+  );
+}
+
+/** Reservations, capacity calendar and waiting list (S25). */
+function Reservations() {
+  const [r, setR] = useState<any>(null);
+  const [cal, setCal] = useState<any>(null);
+  useEffect(() => { api.get('/api/admin/reservations').then(setR, () => {}); api.get('/api/capacity/calendar?days=45').then(setCal, () => {}); }, []);
+  if (!r) return <p className="muted">Loading…</p>;
+  return (
+    <div data-testid="admin-reservations">
+      {cal && <div className="card"><h3>Capacity calendar</h3><CapacityCalendar cal={cal} /></div>}
+      <div className="card table-scroll"><h3>Reservations</h3>
+        <table className="kv data-table small"><thead><tr><th>Event</th><th>Owner</th><th>State</th><th>Environment</th><th>Live</th><th>Devices</th><th>Reserved / 10 s</th></tr></thead>
+          <tbody>{r.reservations.map((e: any) => <tr key={e.id}><td>{e.name} <span className="muted">{e.slug}</span></td><td>{e.owner}</td><td>{e.state}</td><td>{fmt(e.provisionAt)} → {fmt(e.expiresAt)}</td><td>{fmt(e.startsAt)} → {fmt(e.endsAt)}</td><td>{e.expectedDevices}</td><td className="tabular">{e.reservedPer10s}</td></tr>)}
+            {r.reservations.length === 0 && <tr><td colSpan={7} className="muted">None.</td></tr>}</tbody></table>
+        <p className="muted small">Operators can remove a reservation (with a reason sent to the owner) from the Events section.</p></div>
+      <div className="card"><h3>Waiting list</h3>
+        <ul className="recent small">{r.waitlist.map((w: any) => <li key={w.id}>{w.owner}: {fmt(w.startsAt)} → {fmt(w.endsAt)} · {w.status}{w.offerExpiresAt ? ` (offer until ${fmt(w.offerExpiresAt)})` : ''}</li>)}
+          {r.waitlist.length === 0 && <li className="muted">Empty.</li>}</ul></div>
     </div>
   );
 }

@@ -10,7 +10,8 @@ const SCHEMA = { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 
 
 describe('free-beta limits are enforced by the server', () => {
   let c: Client;
-  beforeAll(async () => { c = client(await login('beta-limits@example.test')); await destroyAll(c); });
+  // Reset the quota first: an aborted earlier run may have left it raised.
+  beforeAll(async () => { c = client(await login('beta-limits@example.test')); await grantEventQuota('beta-limits@example.test', null); await destroyAll(c); });
   afterAll(async () => { await destroyAll(c); });
 
   it('publishes the limits and rejects live windows over 3 days and more than 100 devices', async () => {
@@ -37,12 +38,12 @@ describe('free-beta limits are enforced by the server', () => {
     // The operator can raise one account's quota (SPEC §21); then an overlapping event is admitted.
     await grantEventQuota('beta-limits@example.test', 2);
     const allowed = await c.post('/api/events', { name: 'x', slug: uniq('ovl2'), startsAt: iso(t + day), endsAt: iso(t + 2 * day), preflightDays: 0 });
-    expect(allowed.status).toBe(201);
+    expect(allowed.status, JSON.stringify(allowed.body)).toBe(201);
     await grantEventQuota('beta-limits@example.test', null);
     // Another account is unaffected by this account's limit.
     const other = client(await login('beta-limits-other@example.test'));
     await destroyAll(other);
-    const r = await other.post('/api/events', { name: 'x', slug: uniq('oth'), startsAt: iso(t + 40 * day), endsAt: iso(t + 41 * day) });
+    const r = await other.post('/api/events', { name: 'x', slug: uniq('oth'), startsAt: iso(t + 25 * day), endsAt: iso(t + 26 * day) }); // within the 90-day horizon
     expect(r.status).toBe(201);
     await destroyAll(other);
   });
@@ -55,8 +56,8 @@ describe('live event: device cap, rate limits, preflight clearing, signed receip
   beforeAll(async () => {
     c = client(await login('beta-live@example.test'));
     await destroyAll(c);
-    // Starts 25 s from now: preflight first (test data), then active (research data).
-    const r = await c.post('/api/events', { name: 'Beta live', slug: uniq('bl'), startsAt: new Date(Date.now() + 25_000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
+    // Starts 60 s from now: preflight first (test data), then active (research data).
+    const r = await c.post('/api/events', { name: 'Beta live', slug: uniq('bl'), startsAt: new Date(Date.now() + 60_000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     expect(r.status).toBe(201);
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
     expect((await c.put(`/api/events/${ev.id}/schema`, SCHEMA)).status).toBe(200);
@@ -105,7 +106,7 @@ describe('live event: device cap, rate limits, preflight clearing, signed receip
 
   it('clears preflight test data only; research data measured after the start is untouched', async () => {
     await ingest(ev.slug, token, [{ message_id: 'pf-1', timestamp: new Date().toISOString(), lat: 10.3, lon: 123.9, temp: 1 }]);
-    const live = await waitForState(c, ev.id, ['active'], 60_000);
+    const live = await waitForState(c, ev.id, ['active'], 90_000);
     await ingest(ev.slug, token, [{ message_id: 'research-1', timestamp: new Date().toISOString(), lat: 10.31, lon: 123.91, temp: 2 },
       { message_id: 'research-2', timestamp: new Date(Date.now() + 1000).toISOString(), lat: 10.32, lon: 123.92, temp: 3 }]);
     const all = async () => (await c.get(`/api/events/${live.id}/telemetry?limit=1000`)).body;

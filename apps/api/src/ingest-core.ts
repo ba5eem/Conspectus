@@ -68,13 +68,13 @@ export function setIngestObserver(fn: (c: IngestCounts) => void): void { onInges
  * Basic ingestion protection (S20): throws HttpError 429 (with retryAfterSeconds) before anything is
  * stored when a device or event exceeds its message allowance. Set by the app; not applied to the demo.
  */
-export type IngestLimiter = (ev: any, device: DeviceIdentity, count: number) => Promise<void>;
+export type IngestLimiter = (ev: any, db: Sql, device: DeviceIdentity, count: number) => Promise<void>;
 let limiter: IngestLimiter | null = null;
 export function setIngestLimiter(fn: IngestLimiter | null): void { limiter = fn; }
 
 /** Fixed 10 s windows in Redis; a refused batch is refunded so it doesn't count against a retry. */
 export function redisIngestLimiter(redis: Ctx['redis'], limits: { perDevicePer10s: number; perEventPer10s: number }): IngestLimiter {
-  return async (ev, device, count) => {
+  return async (ev, _db, device, count) => {
     const win = Math.floor(Date.now() / 10_000);
     const devKey = `rl:ing:d:${ev.id}:${device.id}:${win}`;
     const evKey = `rl:ing:e:${ev.id}:${win}`;
@@ -93,7 +93,7 @@ export function redisIngestLimiter(redis: Ctx['redis'], limits: { perDevicePer10
 }
 
 export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest'): Promise<IngestSummary> {
-  if (limiter && protocol !== 'demo' && messages.length > 0) await limiter(ev, device, messages.length);
+  if (limiter && protocol !== 'demo' && messages.length > 0) await limiter(ev, db, device, messages.length);
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
   const now = new Date();
   const results: MessageResult[] = [];

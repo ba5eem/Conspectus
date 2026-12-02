@@ -45,7 +45,8 @@ export function EventPage({ id }: { id: string }) {
       {ev.state === 'failed' && <p className="error">Provisioning failed: {ev.lastError}</p>}
       {['scheduled', 'provisioning'].includes(ev.state) && (
         <div className="card notice">
-          {ev.state === 'scheduled' ? <>The isolated environment will be provisioned at <strong>{fmt(ev.provisionAt, ev.timezone)}</strong> ({relative(ev.provisionAt)}), when preflight begins.</>
+          {ev.state === 'scheduled' ? <>The isolated environment will be provisioned at <strong>{fmt(ev.provisionAt, ev.timezone)}</strong> ({relative(ev.provisionAt)}), when preflight begins.
+            {isOwner(ev) && <> <button className="ghost small-btn" data-testid="cancel-reservation" onClick={async () => { if (window.confirm('Cancel this reservation? The capacity is released and nothing is created.')) { try { await api.post(`/api/events/${ev.id}/cancel`, {}); load(); } catch (e) { setError(errorText(e)); } } }}>Cancel reservation</button></>}</>
             : <>Provisioning the event's dedicated database, worker, network and volume…</>}
         </div>
       )}

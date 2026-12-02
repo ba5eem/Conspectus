@@ -99,7 +99,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §8 | Preflight: connect, validate credentials, test telemetry, configure, simulate, inspect | ✅ | Connect panel, ping, diagnostics (S22); dashboard simulator; inspector (S23, ADR 0029) | — |
 | §8 | Clear preflight test telemetry; cannot affect research data | ✅ | `POST /api/events/:id/preflight/clear` deletes `is_test` rows and pre-start derived state only; Settings panel; `tests/integration/beta-limits.test.ts` (S20) | — |
 | §8 | Test data distinguished from research data | ✅ | `is_test`; "Include preflight test data" toggles in Playback/Analytics/Reports; history.test | — |
-| §8 | Capacity and storage limits during preflight | 🟡 | Capacity reserved across preflight; message rate limits apply (S20); no storage quota yet | S25 |
+| §8 | Capacity and storage limits during preflight | ✅ | Rate tiers and the storage quota apply from preflight (S25, ADR 0031) | — |
 | §8 | Modify devices, groups, schema, geofences, rules while active | ✅ | All write routes work in live states; schema versioning | — |
 | §8 | Post-event: playback, analytics, reports, export for 48 h | ✅ | Live states include `post_event`; tests run in post-event | — |
 | §8 | Reject measurements outside window; accept late buffered measurements from the active period | ✅ | `ingest-core.ts` window checks; lifecycle.test "window" | — |
@@ -133,9 +133,9 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §9 | Authorization on every event route | ✅ | single `loadEventFor` (`access.ts`); collaborators.test role matrix | — |
 | §9 | Cross-event isolation (API, DB, exports, WS, MQTT) | ✅ | isolation.test, mqtt.test, websocket.test, live.test | — |
 | §9 | Input validation (zod everywhere) | ✅ | `parseBody` | — |
-| §9 | Resource quotas | 🟡 | Container limits, archive quota; no ingestion rate or storage quota (D4) | S20, S25 |
+| §9 | Resource quotas | ✅ | Container limits, device cap, rate tiers, storage quota, job limits (S25, ADR 0031) | — |
 | §9 | Request and payload size limits | ✅ | bodyLimit on ingestion (2 MiB), WS 1 MiB frames; websocket.test | — |
-| §9 | Abuse prevention | 🟡 | Auth, demo, ingestion (S20) and enrollment (S22) limits; reservation abuse in S25 | S25 |
+| §9 | Abuse prevention | ✅ | Auth, demo, ingestion, enrollment and reservation limits (S25, ADR 0031) | — |
 | §9 | Secure WebSocket authentication | ✅ | websocket.test, live.test | — |
 | §9 | MQTT topic-level authorization | ✅ | mqtt.test "topic ACLs" | — |
 | §9 | Administrative audit logging | ✅ | `audit_log`; admin.test | — |
@@ -173,7 +173,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §12 | Message IDs, measurement + receipt timestamps | ✅ | `telemetry_raw` | — |
 | §12 | Durable storage; ack after commit | ✅ | ADR 0003, 0008, 0009; tests "ack only after commit" | — |
 | §12 | Duplicate detection; idempotency; out-of-order; batch | ✅ | lifecycle.test | — |
-| §12 | Backpressure, bounded queues | 🟡 | WS pending-frame bound; MQTT inflight; no per-event processing-backlog backpressure (ingestion accepts while worker backlog grows) | S25 |
+| §12 | Backpressure, bounded queues | ✅ | Backlog-driven protection (held to reserved rate, then 503 pause); WS/MQTT bounds (S25, ADR 0031) | — |
 | §12 | Explicit errors and retry guidance | ✅ | Retry-After on 429; rate-limit body with `limitPer10s`; documented in OpenAPI and docs/integrations/devices.md (S22, ADR 0028) | — |
 | §12 | Ack semantics documented per protocol | ✅ | ADRs 0003, 0008, 0009, 0016 | — |
 | §12 | Queued data survives restarts | ✅ | Commit to event DB before ack; no in-memory queue | — |
@@ -301,7 +301,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §17 | Preview and download | ✅ | reports.test | — |
 | §17 | Provisional label | ✅ | reports.test | — |
 | §17 | Rendering in containers | ✅ | worker image | — |
-| §17 | Export/analytics workload limits (concurrency, quotas) | 🟢 | One analytics run and one archive at a time per event; no global limit across events | S25 |
+| §17 | Export/analytics workload limits (concurrency, quotas) | ✅ | Per-event hourly limits on report, archive and analytics requests + one-at-a-time worker execution (S25, ADR 0031) | — |
 
 ## §18 Templates
 
@@ -342,28 +342,28 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 |---|---|---|---|---|
 | §20 | No automatic purchasing | ✅ | none | — |
 | §20 | Concurrent event admission with full lifecycle window | ✅ | `routes/events.ts` overlap on `provision_at..expires_at`; events.test | — |
-| §20 | Resource manager using CPU, memory, disk, DB storage, msg/s, payload sizes, queue depth, devices, viewers, exports, network, container usage | 🟡 | Orchestrator `/stats` reports container CPU/memory and disk to the admin dashboard; nothing feeds admission or throttling | S25 |
-| §20 | Global and per-event limits configurable | 🟡 | Global concurrency only | S25 |
+| §20 | Resource manager using CPU, memory, disk, DB storage, msg/s, payload sizes, queue depth, devices, viewers, exports, network, container usage | ✅ | Admission (environments), tiered allowances from backlog and host disk, storage quota, message rates and payload limits, worker container limits; container CPU/memory/network monitored for operators (S25, ADR 0031) | — |
+| §20 | Global and per-event limits configurable | ✅ | Global concurrency, per-event allowance tiers, per-device rate, storage quota, reservation limits (env) (S25, ADR 0031) | — |
 | §20 | Control-plane reservation, conservative DB settings | ✅ | ADR 0007; specs.ts | — |
-| §20 | Adaptive allowances: higher frequency when few events | ⬜ | — | S25 |
-| §20 | Reserved vs opportunistic vs emergency throttling distinguished | ⬜ | — | S25 |
-| §20 | Existing reservations never reduced by new events | 🟢 | True by construction (only admission control) | S25 |
-| §20 | Limits, throttling, backpressure communicated | ⬜ | — | S25 |
-| §20 | Limits from benchmarks | ⬜ | — | S27 |
-| §20 | Application-level storage quotas; no reliance on volume quotas | 🟡 | Archive quota only | S25 |
-| §20 | Reservation in advance | 🟢 | Scheduling an event reserves its window; no separate reservation step | S25 |
-| §20 | Availability calendar | ⬜ | — | S25 |
-| §20 | Reservation confirmation | 🟡 | 201 response only; no confirmation email or view | S25 |
-| §20 | Reservation cancellation | 🟡 | Destroying a scheduled event frees capacity; no explicit cancel | S25 |
-| §20 | Alternative available dates | ⬜ | 409 without suggestions | S25 |
-| §20 | Waiting list | ⬜ | — | S25 |
+| §20 | Adaptive allowances: higher frequency when few events | ✅ | Opportunistic tier up to the hard cap while environments are free; capacity.test (S25, ADR 0031) | — |
+| §20 | Reserved vs opportunistic vs emergency throttling distinguished | ✅ | Tiers reported in API, 429 bodies and the Overview (S25, ADR 0031) | — |
+| §20 | Existing reservations never reduced by new events | ✅ | Reserved rate derived from the reservation itself; admission never touches existing events (S25, ADR 0031) | — |
+| §20 | Limits, throttling, backpressure communicated | ✅ | Allowance panel, 429/503/507 bodies with tier, reason and Retry-After (S25, ADR 0031) | — |
+| §20 | Limits from benchmarks | 🟡 | Defaults provisional until measured | S27 |
+| §20 | Application-level storage quotas; no reliance on volume quotas | ✅ | `EVENT_STORAGE_QUOTA_MB` on pg_database_size (507) (S25, ADR 0031) | — |
+| §20 | Reservation in advance | ✅ | Scheduling reserves the full window; calendar; confirmation email (S25, ADR 0031) | — |
+| §20 | Availability calendar | ✅ | `/api/capacity/calendar`, dashboard and operator views (S25, ADR 0031) | — |
+| §20 | Reservation confirmation | ✅ | Confirmation email with windows and reserved rate; capacity.test (S25, ADR 0031) | — |
+| §20 | Reservation cancellation | ✅ | `POST /api/events/:id/cancel`, email, receipt; capacity frees immediately (S25, ADR 0031) | — |
+| §20 | Alternative available dates | ✅ | On refusal and in the wizard capacity check; capacity.test (S25, ADR 0031) | — |
+| §20 | Waiting list | ✅ | Offer-by-email matcher (no holds); capacity.test (S25, ADR 0031) | — |
 | §20 | Automatic provisioning; failed-provisioning recovery | ✅ | lifecycle.test; admin retry | — |
-| §20 | Oversubscription and reservation abuse prevention | 🟡 | Advisory lock prevents oversubscription; no abuse limits (far-future, repeated create/cancel) | S25 |
+| §20 | Oversubscription and reservation abuse prevention | ✅ | Advisory lock; horizon, future-reservation and cancellation limits; capacity.test (S25, ADR 0031) | — |
 | §20 | No unused containers before preflight | ✅ | provisioning at `provision_at` | — |
-| §20 | Per-event ingestion limits | ⬜ | D4 | S20, S25 |
-| §20 | Network consumption monitoring/limits | ⬜ | — | S25 |
-| §20 | Queue-depth monitoring | 🟡 | Backlog shown in admin overview; no limit | S25 |
-| §20 | Emergency infrastructure protection | ⬜ | — | S25 |
+| §20 | Per-event ingestion limits | ✅ | Tiered per-event + per-device limits (S25, ADR 0031) | — |
+| §20 | Network consumption monitoring/limits | ✅ | Per-container network rates in the admin dashboard (S12) and Prometheus; ingestion bounded by message rates and payload size limits (no separate byte quota) (S25, ADR 0031) | — |
+| §20 | Queue-depth monitoring | ✅ | Backlog per event drives protection tiers; shown to researchers and operators (S25, ADR 0031) | — |
+| §20 | Emergency infrastructure protection | ✅ | Backlog/disk protection and pause tiers (S25, ADR 0031) | — |
 
 ## §21 Administration and §24 feedback
 
@@ -371,8 +371,8 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 |---|---|---|---|---|
 | §21 | Separate admin dashboard; event states; failed; deletion status | ✅ | ADR 0019; admin.test | — |
 | §21 | Devices, ingestion rates, CPU, memory, disk, container usage, DB storage, queue depth | ✅ | admin.test; orchestrator `/stats` | — |
-| §21 | Network utilization | 🟡 | Container network bytes not reported | S25 |
-| §21 | Capacity reservations; manage reservations | 🟡 | Events list only | S25 |
+| §21 | Network utilization | ✅ | Container network rx/tx rates (S12) (S25, ADR 0031) | — |
+| §21 | Capacity reservations; manage reservations | ✅ | Operator Reservations section (calendar, reservations, waiting list); removal with reason (S25, ADR 0031) | — |
 | §21 | Health, feedback, audit | ✅ | admin.test, status-feedback.test | — |
 | §21 | Controls: pause registrations/creation, capacity, quotas, maintenance, suspend, retry | ✅ | admin.test | — |
 | §21 | No routine access to telemetry; predefined operations only | ✅ | admin.test asserts no payloads | — |

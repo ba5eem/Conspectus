@@ -273,3 +273,14 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | Measure distance/area; polygon, circle, rectangle; markers; routes | `MapTools.tsx`, `packages/shared/src/geo.ts` | unit/geo.test, Playwright | ✅ |
 | GeoJSON/KML import as overlays or geofences, validated | `parseImport`, `routes/mapfeatures.ts` | unit/geo.test, mapfeatures.test (adversarial) | ✅ |
 | Layers, fit, value filter, Geofences tab | `MapToolbar`, `MapTab`, `GeofencesTab` | Playwright | ✅ |
+
+## S25: Capacity and scheduling
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Reserved / opportunistic / protection tiers, storage quota | `apps/api/src/capacity.ts` (`tieredIngestLimiter`) | `integration/capacity.test.ts`, beta-limits.test | ✅ (protection thresholds not exercised by a test: they need a 50k backlog) |
+| Calendar, alternatives, cancel, confirmation | `/api/capacity/calendar`, events.ts | capacity.test | ✅ |
+| Waiting list (offers by email) | control migration 0010, `startWaitlistMatcher` | capacity.test | ✅ |
+| Reservation abuse limits | `checkReservationAbuse` | capacity.test | ✅ |
+| Operator reservations view | `/api/admin/reservations`, Admin Reservations | browser check in S26 | 🟢 |
+| Job workload limits | analytics/reports/archives routes | code review | 🟢 |

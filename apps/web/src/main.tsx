@@ -1,6 +1,12 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, type ReactNode } from 'react';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
+import { ThemeToggle } from './theme';
 import { api, navigate } from './api';
 import { Logo } from './Logo';
 import { Landing } from './pages/Landing';
@@ -28,19 +34,21 @@ function useRoute(): string {
 function Shell({ user, children, onLogout }: { user: User; children: ReactNode; onLogout: () => void }) {
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
-        <a href="/app" onClick={(e) => { e.preventDefault(); navigate('/app'); }} className="brand"><Logo size={26} /> Conspectus</a>
+        <a href="/app" onClick={(e) => { e.preventDefault(); navigate('/app'); }} className="brand" aria-label="Conspectus: your events"><Logo size={24} /> <span className="brand-word">Conspectus</span></a>
         <nav>
           {user.platformAdmin && <a href="/admin" onClick={(e) => { e.preventDefault(); navigate('/admin'); }} data-testid="admin-link">Admin</a>}
           <InstallButton />
           <FeedbackButton />
           <a href="/status">Status</a>
-          <span className="muted">{user.email}</span>
+          <ThemeToggle />
+          <span className="muted user-email">{user.email}</span>
           <button className="ghost" onClick={async () => { await api.post('/api/auth/logout'); onLogout(); navigate('/'); }}>Sign out</button>
         </nav>
       </header>
       <MaintenanceBanner />
-      <main className="content">{children}</main>
+      <main className="content" id="main" tabIndex={-1}>{children}</main>
     </div>
   );
 }
@@ -85,8 +93,19 @@ function OpenBySlug({ slug }: { slug: string }) {
     : <div className="center muted">Opening {slug}…</div>;
 }
 
+/** Authenticated and operational pages are never indexed (SPEC §22); public pages are. */
+function useRobots(path: string) {
+  useEffect(() => {
+    const privatePath = path.startsWith('/app') || path.startsWith('/admin') || path === '/login' || path.startsWith('/p/') || path.startsWith('/demo/');
+    let m = document.querySelector('meta[name="robots"]');
+    if (!m) { m = document.createElement('meta'); m.setAttribute('name', 'robots'); document.head.appendChild(m); }
+    m.setAttribute('content', privatePath ? 'noindex, nofollow' : 'index, follow');
+  }, [path]);
+}
+
 function App() {
   const path = useRoute();
+  useRobots(path);
   const [user, setUser] = useState<User | null | undefined>(undefined);
   useEffect(() => {
     api.get('/api/auth/me').then((r) => setUser(r.user), () => setUser(null));

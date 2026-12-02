@@ -5,7 +5,7 @@ import { API, client, destroyAll, ingest, login, readCode, waitForState } from '
 
 test('landing page is branded and links to sign-in', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveTitle('Conspectus');
+  await expect(page).toHaveTitle(/^Conspectus/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Observe. Analyze. Discover.');
   await expect(page.getByText('Isolated by design')).toBeVisible();
   await page.getByRole('link', { name: 'Start a research event' }).click();

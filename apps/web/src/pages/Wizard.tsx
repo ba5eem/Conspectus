@@ -26,6 +26,7 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
   const [cap, setCap] = useState<any>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [waitMsg, setWaitMsg] = useState('');
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
   const template = templates.find((t) => t.id === f.templateId);
   const preset = SCHEMA_PRESETS.find((p) => p.id === f.schemaPreset);
@@ -113,6 +114,17 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
             ? <>Capacity available: the environment would run from {fmt(cap.window.provisionAt)} to {fmt(cap.window.expiresAt)} ({cap.platform.reserved}/{cap.platform.max} environments reserved in that window).</>
             : <ul>{cap.problems.map((p: string) => <li key={p}>{p}</li>)}</ul>}
         </div>
+        {cap && !cap.available && <div className="alternatives" data-testid="alternatives">
+          {cap.alternatives?.length > 0 && <><p className="small">Next available windows of the same length:</p>
+            <div className="row wrap">{cap.alternatives.map((a: any) => (
+              <button type="button" key={a.startsAt} className="ghost small-btn" onClick={() => setF((x) => ({ ...x, startsAt: toLocalInput(new Date(a.startsAt)), endsAt: toLocalInput(new Date(a.endsAt)) }))}>
+                {fmt(a.startsAt, f.timezone)} → {fmt(a.endsAt, f.timezone)}</button>))}</div></>}
+          <button type="button" className="ghost small-btn" data-testid="join-waitlist" onClick={async () => {
+            try { await api.post('/api/waitlist', { startsAt: new Date(f.startsAt).toISOString(), endsAt: new Date(f.endsAt).toISOString(), preflightDays: Number(f.preflightDays), note: f.name }); setError(''); setWaitMsg('Added to the waiting list: you will get an email if this window frees up.'); }
+            catch (e) { setError(errorText(e)); }
+          }}>Join the waiting list for this window</button>
+          {waitMsg && <p className="small" role="status">{waitMsg}</p>}
+        </div>}
       </div>}
 
       {STEPS[step] === 'Devices & data' && <div className="form">

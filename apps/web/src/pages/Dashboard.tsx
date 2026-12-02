@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, errorText, fmt, navigate, relative } from '../api';
 import { CreateWizard } from './Wizard';
+import { CapacityPanel } from './Capacity';
 
 export function StateBadge({ state }: { state: string }) {
   return <span className={`badge state-${state}`}>{state.replace('_', '-')}</span>;
@@ -37,6 +38,7 @@ export function Dashboard() {
       </section>
       <section>
         <CreateWizard templates={templates} limits={limits} onCreated={load} />
+        <CapacityPanel />
         {limits && <p className="small beta-limits" data-testid="beta-limits">Free beta: up to {limits.maxDevicesPerEvent} devices, {limits.maxPreflightDays} days of preflight, {limits.maxLiveHours / 24} days live and {limits.maxPostEventHours} h post-event per event; {limits.eventsPerAccount} provisioned event per account at a time; up to {max} overlapping events platform-wide. Longer studies and more devices: coming soon.</p>}
         {templates.some((t) => !t.builtIn) && (
           <div className="card" data-testid="my-templates">

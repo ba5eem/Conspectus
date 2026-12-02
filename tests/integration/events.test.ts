@@ -47,7 +47,7 @@ describe('event scheduling and admission control', () => {
     expect(later.status).toBe(201);
 
     // Duplicate live slug is refused.
-    const dup = await c.post('/api/events', body(a.body.event.slug, t + 60 * day));
+    const dup = await c.post('/api/events', body(a.body.event.slug, t + 30 * day)); // within the 90-day booking horizon (S25)
     expect(dup.body.error).toBe('slug_taken');
 
     // Destroying a scheduled (never provisioned) event frees capacity and issues a receipt.

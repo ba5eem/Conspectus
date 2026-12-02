@@ -15,6 +15,7 @@ import { resolveTemplate } from './templates.ts';
 import { telemetrySchemaDef } from '#shared/telemetry.ts';
 import { blueprintSchema } from '#shared/templates.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
+import { checkReservationAbuse, reservedPer10s, suggestAlternatives } from '../capacity.ts';
 
 /** Free-beta limits shown to researchers (SPEC §4); the same values are enforced above. */
 export const betaLimits = (ctx: Ctx) => ({
@@ -117,7 +118,9 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const platform = await getPlatformSettings(ctx);
     if (platform.eventCreationPaused) throw new HttpError(403, 'event_creation_paused', 'creating new events is temporarily paused by the platform operator');
     const maxConcurrent = effectiveMaxConcurrent(ctx, platform);
-    const ev = await ctx.sql.begin(async (tx) => {
+    await checkReservationAbuse(ctx, user.id, user.email, b.startsAt);
+    let ev: any;
+    try { ev = await ctx.sql.begin(async (tx) => {
       // Serialize admission decisions.
       await tx`SELECT pg_advisory_xact_lock(4242)`;
       if (platform.eventsPerOwner > 0) {
@@ -129,7 +132,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       const accountLimit = quotaRow?.event_quota ?? beta.maxOverlappingEventsPerAccount;
       if (accountLimit > 0) {
         const [{ own }] = await tx`SELECT count(*)::int AS own FROM events
-          WHERE owner_id = ${user.id} AND state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo
+          WHERE owner_id = ${user.id} AND state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL)
             AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
         if (own >= accountLimit) {
           throw new HttpError(409, 'beta_limit', `your account may hold ${accountLimit} provisioned event${accountLimit === 1 ? '' : 's'} at a time; this event's window overlaps one you already have`, { limit: 'events_per_account', max: accountLimit });
@@ -137,7 +140,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       }
       const [{ n }] = await tx`
         SELECT count(*)::int AS n FROM events
-        WHERE state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+        WHERE state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
       if (n >= maxConcurrent) {
         throw new HttpError(409, 'capacity_unavailable',
           `capacity reached: ${n} event(s) already overlap this window (max ${maxConcurrent})`,
@@ -156,7 +159,19 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
         RETURNING *`;
       await tx`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${user.email}, 'event.created', ${row.id}, ${tx.json({ slug: b.slug })})`;
       return row;
-    });
+    }); } catch (e) {
+      // Full: suggest the next windows of the same shape that would be admitted (S25), and the waiting list.
+      if (e instanceof HttpError && (e.code === 'capacity_unavailable' || (e.code === 'beta_limit' && e.extra.limit === 'events_per_account'))) {
+        const [q] = await ctx.sql`SELECT event_quota FROM users WHERE id = ${user.id}`;
+        e.extra.alternatives = await suggestAlternatives(ctx, user.id, q?.event_quota ?? ctx.cfg.beta.maxOverlappingEventsPerAccount, b.startsAt, b.endsAt, preflight).catch(() => []);
+        e.extra.waitlist = { href: '/api/waitlist', note: 'join the waiting list to be emailed when this window becomes available' };
+      }
+      throw e;
+    }
+    // Reservation confirmation (S25) and any waiting-list offer it fulfils.
+    await ctx.sql`UPDATE waitlist SET status = 'fulfilled' WHERE user_id = ${user.id} AND status IN ('waiting', 'offered') AND starts_at < ${b.endsAt} AND ends_at > ${b.startsAt}`;
+    await ctx.mailer.sendMail({ from: ctx.cfg.mailFrom, to: user.email, subject: `Conspectus reservation confirmed: ${ev.name}`,
+      text: `Your research event "${ev.name}" is reserved.\n\nLive operation: ${ev.starts_at.toISOString()} – ${ev.ends_at.toISOString()} (UTC; event time zone ${ev.timezone})\nIsolated environment: ${ev.provision_at.toISOString()} – ${ev.expires_at.toISOString()}, then destroyed with a deletion receipt.\nReserved ingestion: ${reservedPer10s(ev.expected_devices, ev.expected_interval_seconds)} messages per 10 s.\n\nManage or cancel it at ${ctx.cfg.publicBaseUrl}/app/events/${ev.id}` }).catch(() => {});
     await wake();
     reply.code(201);
     return { event: eventDto(ctx, ev) };
@@ -172,8 +187,8 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const { provisionAt, expiresAt } = computeWindows(q.startsAt, q.endsAt, q.preflightDays * 86400, DEFAULT_POST_EVENT_SECONDS);
     const platform = await getPlatformSettings(ctx);
     const max = effectiveMaxConcurrent(ctx, platform);
-    const [{ n }] = await ctx.sql`SELECT count(*)::int AS n FROM events WHERE state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
-    const [{ own }] = await ctx.sql`SELECT count(*)::int AS own FROM events WHERE owner_id = ${user.id} AND state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+    const [{ n }] = await ctx.sql`SELECT count(*)::int AS n FROM events WHERE state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+    const [{ own }] = await ctx.sql`SELECT count(*)::int AS own FROM events WHERE owner_id = ${user.id} AND state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
     const [quota] = await ctx.sql`SELECT event_quota FROM users WHERE id = ${user.id}`;
     const accountLimit = quota?.event_quota ?? ctx.cfg.beta.maxOverlappingEventsPerAccount;
     const liveHours = (q.endsAt.getTime() - q.startsAt.getTime()) / 3600_000;
@@ -184,7 +199,10 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       ...(liveHours > ctx.cfg.beta.maxLiveSeconds / 3600 ? [`The free beta allows at most ${ctx.cfg.beta.maxLiveSeconds / 3600} hours of live operation.`] : []),
       ...(q.endsAt <= q.startsAt ? ['The end must be after the start.'] : []),
     ];
-    return { available: problems.length === 0, problems, window: { provisionAt, expiresAt }, platform: { reserved: n, max }, account: { overlapping: own, limit: accountLimit } };
+    const alternatives = problems.length && q.endsAt > q.startsAt && liveHours <= ctx.cfg.beta.maxLiveSeconds / 3600
+      ? await suggestAlternatives(ctx, user.id, accountLimit, q.startsAt, q.endsAt, q.preflightDays * 86400).catch(() => []) : [];
+    return { available: problems.length === 0, problems, alternatives, window: { provisionAt, expiresAt }, platform: { reserved: n, max }, account: { overlapping: own, limit: accountLimit },
+      reservedPer10s: reservedPer10s(Number((req.query as any).expectedDevices ?? 10), Number((req.query as any).expectedIntervalSeconds ?? 5)) };
   });
 
   app.get('/api/events', async (req) => {
@@ -214,6 +232,19 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'view');
     const [r] = await ctx.sql`SELECT receipt, issued_at FROM deletion_receipts WHERE event_id = ${ev.id}`;
     return { event: eventDto(ctx, ev, r ? { ...r.receipt, issuedAt: r.issued_at } : undefined) };
+  });
+
+  /** Cancels a reservation before its environment exists (S25); frees the capacity at once. */
+  app.post('/api/events/:id/cancel', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'own');
+    if (ev.state !== 'scheduled') throw new HttpError(409, 'not_cancellable', ev.state === 'destroyed' ? 'event already destroyed' : 'the environment already exists: use "Destroy this event now"');
+    await ctx.sql`UPDATE events SET destroy_requested_at = COALESCE(destroy_requested_at, now()) WHERE id = ${ev.id}`;
+    await ctx.sql`INSERT INTO audit_log (actor, action, event_id) VALUES (${user.email}, 'event.reservation_cancelled', ${ev.id})`;
+    await ctx.mailer.sendMail({ from: ctx.cfg.mailFrom, to: user.email, subject: `Conspectus reservation cancelled: ${ev.name}`, text: `Your reservation for "${ev.name}" (${ev.starts_at.toISOString()} – ${ev.ends_at.toISOString()} UTC) was cancelled. No environment was created.` }).catch(() => {});
+    await wake();
+    reply.code(202);
+    return { ok: true };
   });
 
   app.post('/api/events/:id/destroy', async (req, reply) => {

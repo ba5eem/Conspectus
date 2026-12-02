@@ -32,7 +32,8 @@ import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { redisIngestLimiter, setIngestLimiter, setIngestObserver } from './ingest-core.ts';
+import { setIngestLimiter, setIngestObserver } from './ingest-core.ts';
+import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
 import { mapProvidersFromEnv } from '#shared/mapproviders.ts';
@@ -140,13 +141,17 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerMembers(app, ctx);
   registerPublic(app, ctx);
   registerAdmin(app, ctx, runtime);
-  setIngestLimiter(redisIngestLimiter(ctx.redis, ctx.cfg.ingestLimits));
+  // S25: tiered event allowance (reserved / opportunistic / protection) + storage quota; S20 per-device limit.
+  setIngestLimiter(tieredIngestLimiter(ctx, ctx.cfg.ingestLimits.perDevicePer10s));
+  registerCapacity(app, ctx);
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);
   registerFeedback(app, ctx);
   registerDemo(app, ctx);
   let stopDemo: (() => void) | null = null;
   if (process.env.DEMO_DRIVER !== 'false') app.addHook('onReady', async () => { stopDemo = startDemoManager(ctx, app.log); });
+  let stopWaitlist: (() => void) | null = null;
+  if (process.env.WAITLIST_MATCHER !== 'false') app.addHook('onReady', async () => { stopWaitlist = startWaitlistMatcher(ctx, app.log); });
   let stopSim: (() => void) | null = null;
   if (process.env.SIM_RUNNER !== 'false') app.addHook('onReady', async () => { stopSim = startSimulationRunner(ctx, app.log); });
   let stopSampler: (() => void) | null = null;
@@ -163,6 +168,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') throw new HttpError(400, 'invalid_receipt');
     return { valid: verifyReceipt(body, receiptKey(ctx.cfg.masterKey).publicKeyPem) };
+  });
+  // Search engines (SPEC §22): public pages only; generated so URLs are absolute for this deployment.
+  app.get('/robots.txt', async (_req, reply) => {
+    reply.type('text/plain').header('cache-control', 'public, max-age=3600');
+    return `User-agent: *\nAllow: /$\nAllow: /status\nAllow: /demo$\nDisallow: /app\nDisallow: /admin\nDisallow: /api/\nDisallow: /p/\nDisallow: /login\nSitemap: ${ctx.cfg.publicBaseUrl}/sitemap.xml\n`;
+  });
+  app.get('/sitemap.xml', async (_req, reply) => {
+    reply.type('application/xml').header('cache-control', 'public, max-age=3600');
+    const urls = ['/', '/demo', '/status'].map((p) => `  <url><loc>${ctx.cfg.publicBaseUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
   });
   const mapProviders = mapProvidersFromEnv();
   app.get('/api/platform', async () => {
@@ -191,7 +206,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   }
   // SPA fallback for client-side routes; JSON 404 for the API.
   app.setNotFoundHandler((req, reply) => {
-    if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) return reply.sendFile('index.html');
+    if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) {
+      if (/^\/(app|admin|login|p\/|demo\/)/.test(req.url)) reply.header('x-robots-tag', 'noindex, nofollow'); // dashboards are never indexed
+      return reply.sendFile('index.html');
+    }
     return reply.code(404).send({ error: 'not_found' });
   });
 
@@ -209,6 +227,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     stopSampler?.();
     stopDemo?.();
     stopSim?.();
+    stopWaitlist?.();
     stopTemplates?.();
     if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();

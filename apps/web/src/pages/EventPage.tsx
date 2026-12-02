@@ -36,6 +36,7 @@ export function EventPage({ id }: { id: string }) {
         </div>
         <Timeline ev={ev} />
       </div>
+      <Countdown ev={ev} />
       {ev.state === 'failed' && <p className="error">Provisioning failed: {ev.lastError}</p>}
       {['scheduled', 'provisioning'].includes(ev.state) && (
         <div className="card notice">
@@ -56,12 +57,37 @@ export function EventPage({ id }: { id: string }) {
           {tab === 'Alerts & rules' && <AlertsTab ev={ev} />}
           {tab === 'Data' && <DataTab ev={ev} />}
           {tab === 'Team' && canEdit(ev) && <TeamTab ev={ev} />}
-          {tab === 'Settings' && isOwner(ev) && <><AccessSettings ev={ev} onSaved={load} /><DangerZone ev={ev} onDone={load} /></>}
+          {tab === 'Settings' && isOwner(ev) && <><AccessSettings ev={ev} onSaved={load} /><PreflightClear ev={ev} /><DangerZone ev={ev} onDone={load} /></>}
         </>
       ) : null}
       {['scheduled', 'failed'].includes(ev.state) && <DangerZone ev={ev} onDone={load} />}
     </div>
   );
+}
+
+/** Live countdown to the next lifecycle boundary and the remaining export window (SPEC §8). */
+export function countdownText(ev: any, now = Date.now()): string | null {
+  const t = (d: string) => new Date(d).getTime();
+  const span = (ms: number) => {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d > 0 ? `${d} d ${h} h` : h > 0 ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
+  };
+  switch (ev.state) {
+    case 'scheduled': return `Preflight begins in ${span(t(ev.provisionAt) - now)}`;
+    case 'preflight': return `Preflight: the event starts in ${span(t(ev.startsAt) - now)}`;
+    case 'active': return `Live: the event ends in ${span(t(ev.endsAt) - now)} · data available for ${span(t(ev.expiresAt) - now)}`;
+    case 'post_event': return `Post-event: ${span(t(ev.expiresAt) - now)} left to export data before automatic destruction`;
+    default: return null;
+  }
+}
+
+function Countdown({ ev }: { ev: any }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i); }, []);
+  const text = countdownText(ev);
+  if (!text) return null;
+  return <p className={`countdown ${ev.state === 'post_event' ? 'warn' : ''}`} data-testid="countdown" role="timer" aria-live="off">{text}</p>;
 }
 
 function Timeline({ ev }: { ev: any }) {
@@ -335,50 +361,137 @@ function DevicesTab({ ev }: { ev: any }) {
   );
 }
 
+const RULE_KINDS: [string, string][] = [
+  ['threshold', 'Numeric threshold'], ['condition', 'Field condition'], ['offline', 'Device offline'],
+  ['dwell', 'Time in zone'], ['proximity', 'Near another device'],
+];
+const ALERT_VIEWS: [string, string][] = [['current', 'Current'], ['acknowledged', 'Acknowledged'], ['resolved', 'Resolved'], ['historical', 'Historical'], ['', 'All']];
+
+export function ruleSummary(r: any): string {
+  switch (r.kind) {
+    case 'threshold': return `${r.field} ${r.op} ${r.threshold}`;
+    case 'condition': return `${r.field} ${r.op.replace('_', ' ')}${r.value !== null && r.value !== undefined ? ` "${r.value}"` : ''}`;
+    case 'offline': return `no report for ${r.durationSeconds} s`;
+    case 'dwell': return `inside ${r.geofence ?? 'zone'} for ${r.durationSeconds} s`;
+    case 'proximity': return `within ${r.distanceMeters} m of another device`;
+    default: return r.kind;
+  }
+}
+
+/** No-code alert rules (S21, ADR 0027): every rule kind, severity, cooldown, persistence, enable/disable, ack and resolve. */
 function AlertsTab({ ev }: { ev: any }) {
   const [rules, setRules] = useState<any[]>([]);
   const [fences, setFences] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
-  const [fields, setFields] = useState<string[]>([]);
-  const [form, setForm] = useState({ name: '', field: '', op: '>', threshold: '', target: '' });
+  const [view, setView] = useState('current');
+  const [fields, setFields] = useState<any[]>([]);
+  const blank = { kind: 'threshold', name: '', field: '', op: '>', threshold: '', value: '', durationSeconds: '300', geofenceId: '', distanceMeters: '50', otherGroupId: '', severity: 'warning', cooldownSeconds: '0', persistenceSeconds: '0', target: '' };
+  const [form, setForm] = useState(blank);
   const [msg, setMsg] = useState('');
   const [groups, setGroups] = useState<any[]>([]);
   const [deviceKeys, setDeviceKeys] = useState<string[]>([]);
+  const editable = canEdit(ev);
+  const loadAlerts = (v = view) => api.get(`/api/events/${ev.id}/alerts${v ? `?status=${v}` : ''}`).then((r) => setAlerts(r.alerts), () => {});
   const load = () => {
     api.get(`/api/events/${ev.id}/rules`).then((r) => setRules(r.rules));
     api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
-    api.get(`/api/events/${ev.id}/alerts`).then((r) => setAlerts(r.alerts));
     api.get(`/api/events/${ev.id}/groups`).then((r) => setGroups(r.groups), () => {});
     api.get(`/api/events/${ev.id}/devices`).then((r) => setDeviceKeys(r.devices.map((d: any) => d.deviceId)), () => {});
+    loadAlerts();
   };
   useEffect(() => {
     load();
-    api.get(`/api/events/${ev.id}/schema`).then((r) => setFields((r.schema?.definition.fields ?? []).filter((f: any) => f.type === 'number' || f.type === 'integer').map((f: any) => f.name)));
+    api.get(`/api/events/${ev.id}/schema`).then((r) => setFields(r.schema?.definition.fields ?? []));
   }, [ev.id]);
+  useEffect(() => { loadAlerts(view); const t = setInterval(() => loadAlerts(view), 5000); return () => clearInterval(t); }, [view, ev.id]);
+  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const numeric = fields.filter((f) => f.type === 'number' || f.type === 'integer');
+  const condFields = fields.filter((f) => ['string', 'boolean', 'number', 'integer'].includes(f.type));
+  const condField = fields.find((f) => f.name === form.field);
+  const condOps = condField?.type === 'boolean' ? ['is_true', 'is_false'] : ['=', '!=', 'contains', 'not_contains'];
+
   async function addRule(e: React.FormEvent) {
     e.preventDefault();
-    const { target, ...rest } = form;
-    const t = target.startsWith('g:') ? { groupId: target.slice(2) } : target.startsWith('d:') ? { deviceId: target.slice(2) } : {};
-    try { await api.post(`/api/events/${ev.id}/rules`, { ...rest, threshold: Number(form.threshold), ...t }); setMsg(''); load(); } catch (err) { setMsg(errorText(err)); }
+    const t = form.target.startsWith('g:') ? { groupId: form.target.slice(2) } : form.target.startsWith('d:') ? { deviceId: form.target.slice(2) } : {};
+    const base = { kind: form.kind, name: form.name, severity: form.severity, cooldownSeconds: Number(form.cooldownSeconds), persistenceSeconds: Number(form.persistenceSeconds), ...t };
+    const byKind: Record<string, object> = {
+      threshold: { field: form.field, op: form.op, threshold: Number(form.threshold) },
+      condition: { field: form.field, op: form.op, ...(form.op.startsWith('is_') ? {} : { value: form.value }) },
+      offline: { durationSeconds: Number(form.durationSeconds) },
+      dwell: { geofenceId: form.geofenceId, durationSeconds: Number(form.durationSeconds) },
+      proximity: { distanceMeters: Number(form.distanceMeters), ...(form.otherGroupId ? { otherGroupId: form.otherGroupId } : {}) },
+    };
+    try { await api.post(`/api/events/${ev.id}/rules`, { ...base, ...byKind[form.kind] }); setMsg(''); setForm({ ...blank, kind: form.kind }); load(); } catch (err) { setMsg(errorText(err)); }
   }
+  async function act(a: any, action: 'acknowledge' | 'resolve') {
+    try { await api.post(`/api/events/${ev.id}/alerts/${a.id}/${action}`, {}); loadAlerts(); } catch (err) { setMsg(errorText(err)); }
+  }
+  const toggle = async (r: any) => { await api.patch(`/api/events/${ev.id}/rules/${r.id}`, { active: !r.active }); load(); };
+
   return (
     <div className="grid-2">
       <div className="card">
-        <h3>Alert history</h3>
-        <ul className="alerts">{alerts.map((a) => <li key={a.id} className={`alert ${a.kind}`}><span className="small"><span className="badge">{a.kind.replace('_', ' ')}</span> {a.message}</span><span className="muted small">{fmt(a.measuredAt)}</span></li>)}
-          {alerts.length === 0 && <li className="muted small">No alerts yet.</li>}</ul>
+        <div className="row between"><h3>Alerts</h3>
+          <div className="seg" role="tablist" aria-label="Alert status">{ALERT_VIEWS.map(([v, l]) => (
+            <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'seg-btn active' : 'seg-btn'} onClick={() => setView(v)} data-testid={`alerts-view-${v || 'all'}`}>{l}</button>))}</div>
+        </div>
+        {view === 'historical' && <p className="muted small">Raised from delayed data (received long after it was measured). Recorded for analysis, never shown as current.</p>}
+        <ul className="alerts" data-testid="alert-list">{alerts.map((a) => (
+          <li key={a.id} className={`alert sev-${a.severity} ${a.historical ? 'historical' : ''} status-${a.status}`}>
+            <span className="small"><span className={`badge sev ${a.severity}`}>{a.severity}</span> <span className="badge">{a.kind.replace('_', ' ')}</span>{a.historical && <span className="badge">historical</span>} {a.message}
+              <br /><span className="muted">{a.status === 'acknowledged' ? `acknowledged by ${a.acknowledgedBy} ${relative(a.acknowledgedAt)}` : a.status === 'resolved' ? `resolved (${(a.resolution ?? '').replace('_', ' ')}) ${relative(a.resolvedAt)}` : 'open'}</span></span>
+            <span className="muted small right">{fmt(a.measuredAt, ev.timezone)}
+              {editable && a.status === 'open' && !a.historical && <><br /><button className="ghost small-btn" onClick={() => act(a, 'acknowledge')}>Acknowledge</button></>}
+              {editable && a.status !== 'resolved' && <button className="ghost small-btn" onClick={() => act(a, 'resolve')}>Resolve</button>}</span>
+          </li>))}
+          {alerts.length === 0 && <li className="muted small">{view === 'current' ? 'No current alerts.' : 'None.'}</li>}</ul>
       </div>
       <div>
-        {canEdit(ev) && <form className="card form" onSubmit={addRule}>
-          <h3>Threshold rules</h3>
-          <ul className="small">{rules.map((r) => <li key={r.id}>{r.name}: <code>{r.field} {r.op} {r.threshold}</code> <span className="muted">{r.target?.group ? `group ${r.target.group}` : r.target?.deviceId ? `device ${r.target.deviceId}` : 'all devices'}</span> <button type="button" className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/rules/${r.id}`); load(); }}>×</button></li>)}</ul>
+        <div className="card">
+          <h3>Rules</h3>
+          <ul className="rules small" data-testid="rule-list">{rules.map((r) => (
+            <li key={r.id} className={r.active ? '' : 'muted'}>
+              <span className={`badge sev ${r.severity}`}>{r.severity}</span> <strong>{r.name}</strong>: <code>{ruleSummary(r)}</code>{' '}
+              <span className="muted">{r.target?.group ? `group ${r.target.group}` : r.target?.deviceId ? `device ${r.target.deviceId}` : 'all devices'}
+                {r.persistenceSeconds ? ` · holds ${r.persistenceSeconds} s` : ''}{r.cooldownSeconds ? ` · cooldown ${r.cooldownSeconds} s` : ''}</span>
+              {editable && <span className="right nowrap">
+                <label className="check small"><input type="checkbox" checked={r.active} onChange={() => toggle(r)} aria-label={`Enable rule ${r.name}`} /> on</label>
+                <button type="button" className="ghost small-btn" aria-label={`Delete rule ${r.name}`} onClick={async () => { await api.del(`/api/events/${ev.id}/rules/${r.id}`); load(); }}>×</button></span>}
+            </li>))}
+            {rules.length === 0 && <li className="muted">No rules yet. Geofence entry and exit always raise informational alerts.</li>}</ul>
+        </div>
+        {editable && <form className="card form" onSubmit={addRule} data-testid="rule-form">
+          <h3>New rule</h3>
           <div className="row">
-            <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Overheat" /></label>
-            <label>Field<select required value={form.field} onChange={(e) => setForm({ ...form, field: e.target.value })}><option value="">—</option>{fields.map((f) => <option key={f}>{f}</option>)}</select></label>
-            <label>Op<select value={form.op} onChange={(e) => setForm({ ...form, op: e.target.value })}>{['>', '>=', '<', '<='].map((o) => <option key={o}>{o}</option>)}</select></label>
-            <label>Value<input required type="number" step="any" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} /></label>
+            <label>Type<select value={form.kind} onChange={(e) => setForm({ ...blank, kind: e.target.value, op: e.target.value === 'condition' ? '=' : '>' })} data-testid="rule-kind">{RULE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label>Name<input required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Low battery" /></label>
           </div>
-          <label>Applies to<select value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} data-testid="rule-target">
+          {form.kind === 'threshold' && <div className="row">
+            <label>Field<select required value={form.field} onChange={(e) => set('field', e.target.value)}><option value="">—</option>{numeric.map((f) => <option key={f.name} value={f.name}>{f.label || f.name}{f.unit ? ` (${f.unit})` : ''}</option>)}</select></label>
+            <label>Op<select value={form.op} onChange={(e) => set('op', e.target.value)}>{['>', '>=', '<', '<='].map((o) => <option key={o}>{o}</option>)}</select></label>
+            <label>Value<input required type="number" step="any" value={form.threshold} onChange={(e) => set('threshold', e.target.value)} /></label>
+          </div>}
+          {form.kind === 'condition' && <div className="row">
+            <label>Field<select required value={form.field} onChange={(e) => { const f = fields.find((x) => x.name === e.target.value); setForm((p) => ({ ...p, field: e.target.value, op: f?.type === 'boolean' ? 'is_true' : '=', value: '' })); }}><option value="">—</option>{condFields.map((f) => <option key={f.name} value={f.name}>{f.label || f.name}</option>)}</select></label>
+            <label>Condition<select value={form.op} onChange={(e) => set('op', e.target.value)}>{condOps.map((o) => <option key={o} value={o}>{o.replace('_', ' ')}</option>)}</select></label>
+            {!form.op.startsWith('is_') && (condField?.enum
+              ? <label>Value<select required value={form.value} onChange={(e) => set('value', e.target.value)}><option value="">—</option>{condField.enum.map((v: string) => <option key={v}>{v}</option>)}</select></label>
+              : <label>Value<input required value={form.value} onChange={(e) => set('value', e.target.value)} /></label>)}
+          </div>}
+          {(form.kind === 'offline' || form.kind === 'dwell') && <div className="row">
+            {form.kind === 'dwell' && <label>Zone<select required value={form.geofenceId} onChange={(e) => set('geofenceId', e.target.value)}><option value="">—</option>{fences.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>}
+            <label>{form.kind === 'offline' ? 'Silent for (s)' : 'Inside for (s)'}<input required type="number" min={form.kind === 'offline' ? 10 : 1} value={form.durationSeconds} onChange={(e) => set('durationSeconds', e.target.value)} /></label>
+          </div>}
+          {form.kind === 'proximity' && <div className="row">
+            <label>Distance (m)<input required type="number" min={1} step="any" value={form.distanceMeters} onChange={(e) => set('distanceMeters', e.target.value)} /></label>
+            <label>Other devices<select value={form.otherGroupId} onChange={(e) => set('otherGroupId', e.target.value)}><option value="">Any device</option>{groups.map((g) => <option key={g.id} value={g.id}>Group {g.name}</option>)}</select></label>
+          </div>}
+          <div className="row">
+            <label>Severity<select value={form.severity} onChange={(e) => set('severity', e.target.value)}>{['info', 'warning', 'critical'].map((s) => <option key={s}>{s}</option>)}</select></label>
+            {form.kind !== 'offline' && <label title="The condition must hold this long (measured time) before an alert is raised">Holds for (s)<input type="number" min={0} value={form.persistenceSeconds} onChange={(e) => set('persistenceSeconds', e.target.value)} /></label>}
+            <label title="Minimum time between two alerts from this rule for one device">Cooldown (s)<input type="number" min={0} value={form.cooldownSeconds} onChange={(e) => set('cooldownSeconds', e.target.value)} /></label>
+          </div>
+          <label>Applies to<select value={form.target} onChange={(e) => set('target', e.target.value)} data-testid="rule-target">
             <option value="">All devices</option>
             {groups.length > 0 && <optgroup label="Groups">{groups.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup>}
             {deviceKeys.length > 0 && <optgroup label="Devices">{deviceKeys.map((d) => <option key={d} value={`d:${d}`}>{d}</option>)}</optgroup>}
@@ -387,8 +500,8 @@ function AlertsTab({ ev }: { ev: any }) {
         </form>}
         <div className="card">
           <h3>Geofences</h3>
-          <p className="muted small">Draw polygons on the Map tab. Devices entering or leaving raise alerts.</p>
-          <ul className="small">{fences.map((g) => <li key={g.id}>{g.name} <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/geofences/${g.id}`); load(); }}>×</button></li>)}</ul>
+          <p className="muted small">Draw polygons on the Map tab. Entering or leaving raises an informational alert; add a "Time in zone" rule for dwell alerts.</p>
+          <ul className="small">{fences.map((g) => <li key={g.id}>{g.name} {editable && <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/geofences/${g.id}`); load(); }}>×</button>}</li>)}</ul>
         </div>
       </div>
     </div>
@@ -447,6 +560,28 @@ function DataTab({ ev }: { ev: any }) {
   );
 }
 
+/** Clears preflight test telemetry only (S20); research data measured after the start is never touched. */
+function PreflightClear({ ev }: { ev: any }) {
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function clear() {
+    if (!window.confirm('Delete all preflight test telemetry (measured before the event start), plus alerts and rejected messages from preflight? Research data is not affected.')) return;
+    setBusy(true);
+    try {
+      const r = await api.post(`/api/events/${ev.id}/preflight/clear`, { confirm: 'clear-test-data' });
+      setMsg(`Removed ${r.cleared.telemetry} test messages, ${r.cleared.alerts} alerts and ${r.cleared.rejected} rejected messages.`);
+    } catch (e) { setMsg(errorText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <div className="card">
+      <h3>Preflight test data</h3>
+      <p className="small muted">Messages measured before the event start ({fmt(ev.startsAt, ev.timezone)}) are flagged as test data. Clear them before the experiment so analytics and exports start clean. Only data measured before the start is removed.</p>
+      <button className="ghost" data-testid="clear-preflight" disabled={busy} onClick={clear}>{busy ? 'Clearing…' : 'Clear preflight test data'}</button>
+      {msg && <p className="small" data-testid="clear-preflight-result">{msg}</p>}
+    </div>
+  );
+}
+
 function DangerZone({ ev, onDone }: { ev: any; onDone: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [msg, setMsg] = useState('');
@@ -477,7 +612,23 @@ function Receipt({ ev }: { ev: any }) {
         <tbody>{r.steps.map((s: any, i: number) => <tr key={i}><td className="small">{s.step}</td><td><code className="small">{s.resource}</code></td><td>{s.verified ? '✓' : '✗'}</td><td className="small">{fmt(s.at)}</td></tr>)}</tbody></table>
       <h4>Retained</h4><ul className="small">{r.retained.map((x: string) => <li key={x}>{x}</li>)}</ul>
       <h4>Notes</h4><ul className="small muted">{r.notes.map((x: string) => <li key={x}>{x}</li>)}</ul>
+      {r.signature && <ReceiptVerify receipt={r} />}
     </div>
+  );
+}
+
+/** Signed receipts (S20): verify against the published key, and download the signed JSON. */
+function ReceiptVerify({ receipt }: { receipt: any }) {
+  const [valid, setValid] = useState<boolean | null>(null);
+  const { issuedAt, ...signed } = receipt;
+  useEffect(() => { api.post('/api/receipts/verify', signed).then((r) => setValid(r.valid), () => setValid(null)); }, [receipt.signature?.value]);
+  const href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(signed, null, 2))}`;
+  return (
+    <p className="small" data-testid="receipt-signature">
+      Signed ({receipt.signature.alg}, key {receipt.signature.keyId}): {valid === null ? 'checking…' : valid ? <strong>signature valid</strong> : <strong className="error">signature invalid</strong>}
+      {' · '}<a href={href} download={`deletion-receipt-${receipt.slug}.json`}>Download signed receipt</a>
+      {' · '}<a href="/api/receipts/public-key" target="_blank" rel="noreferrer">Public key</a>
+    </p>
   );
 }
 

@@ -24,7 +24,15 @@ const deviceSchema = z.object({
   }),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
+  /** Expected reporting interval (S21): overrides the event's for online status and offline rules. */
+  expectedIntervalSeconds: z.number().int().min(1).max(86_400).optional(),
 });
+
+/** Online if a report arrived within 3 expected intervals (at least 60 s); 5 minutes when no interval is set (D7). */
+export function onlineWindowMs(deviceInterval: number | null | undefined, eventInterval: number | null | undefined): number {
+  const i = deviceInterval ?? eventInterval;
+  return i ? Math.max(60_000, i * 3000) : 5 * 60_000;
+}
 
 export async function latestSchema(db: any): Promise<{ version: number; definition: TelemetrySchema } | null> {
   const [row] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
@@ -34,7 +42,7 @@ export async function latestSchema(db: any): Promise<{ version: number; definiti
 /** Map state snapshot: device positions and latest values, plus counters. */
 export async function loadState(ev: any, db: any) {
   const rows = await db`
-    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon,
+    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon, d.expected_interval_seconds,
            s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count,
            (SELECT coalesce(array_agg(m.group_id::text), '{}') FROM device_group_members m WHERE m.device_id = d.id) AS group_ids
     FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key`;
@@ -56,7 +64,8 @@ export async function loadState(ev: any, db: any) {
         position: lat === null || lat === undefined ? null : { lat, lon, source: r.lat !== null ? 'telemetry' : 'manual' },
         lastMeasuredAt: r.measured_at, lastReceivedAt: r.received_at, values: r.values ?? {},
         messageCount: Number(r.message_count ?? 0), lateCount: Number(r.late_count ?? 0),
-        online: r.received_at ? now - new Date(r.received_at).getTime() < 5 * 60_000 : false,
+        online: r.received_at ? now - new Date(r.received_at).getTime() < onlineWindowMs(r.expected_interval_seconds, ev.expected_interval_seconds) : false,
+        expectedIntervalSeconds: r.expected_interval_seconds ?? ev.expected_interval_seconds ?? null,
         groupIds: r.group_ids,
       };
     }),
@@ -64,11 +73,23 @@ export async function loadState(ev: any, db: any) {
   };
 }
 
-export async function loadAlerts(db: any) {
+/** Alerts with lifecycle (S21). `status`: current = open or acknowledged and not historical. */
+export async function loadAlerts(db: any, status?: string, id?: number) {
+  const where = id !== undefined ? db`a.id = ${id}`
+    : status === 'current' ? db`a.status <> 'resolved' AND NOT a.historical`
+    : status === 'historical' ? db`a.historical`
+    : status ? db`a.status = ${status}` : db`true`;
   const rows = await db`
-    SELECT a.id, a.kind, d.device_key, a.geofence_id, a.rule_id, a.measured_at, a.value, a.message, a.created_at
-    FROM alerts a JOIN devices d ON d.id = a.device_id ORDER BY a.id DESC LIMIT 200`;
-  return rows.map((a: any) => ({ id: Number(a.id), kind: a.kind, deviceId: a.device_key, geofenceId: a.geofence_id, ruleId: a.rule_id, measuredAt: a.measured_at, value: a.value, message: a.message, createdAt: a.created_at }));
+    SELECT a.*, d.device_key, o.device_key AS other_device_key
+    FROM alerts a JOIN devices d ON d.id = a.device_id LEFT JOIN devices o ON o.id = a.other_device_id
+    WHERE ${where} ORDER BY a.id DESC LIMIT 200`;
+  return rows.map((a: any) => ({
+    id: Number(a.id), kind: a.kind, deviceId: a.device_key, geofenceId: a.geofence_id, ruleId: a.rule_id, measuredAt: a.measured_at,
+    receivedAt: a.received_at, value: a.value, message: a.message, createdAt: a.created_at,
+    severity: a.severity ?? 'warning', status: a.status ?? 'open', historical: !!a.historical,
+    acknowledgedAt: a.acknowledged_at ?? null, acknowledgedBy: a.acknowledged_by ?? null, resolvedAt: a.resolved_at ?? null, resolution: a.resolution ?? null,
+    otherDeviceId: a.other_device_key ?? null,
+  }));
 }
 
 const newDeviceToken = () => `cxd_${randomToken(24)}`;
@@ -98,10 +119,18 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   async function insertDevice(db: any, d: z.output<typeof deviceSchema>) {
     if ((d.latitude === undefined) !== (d.longitude === undefined)) throw new HttpError(400, 'invalid_location', 'give both latitude and longitude');
     const token = newDeviceToken();
-    const [row] = await db`
-      INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon, dev_eui)
-      VALUES (${d.deviceId}, ${d.name}, ${d.description}, ${sha256(token)}, ${token.slice(0, 10)}, ${d.latitude ?? null}, ${d.longitude ?? null}, ${d.devEui ?? null})
-      ON CONFLICT DO NOTHING RETURNING device_key`;
+    const max = ctx.cfg.beta.maxDevicesPerEvent;
+    const row = await db.begin(async (tx: any) => {
+      // Free beta (SPEC §4): at most N active (non-revoked) devices per event, checked under a lock.
+      await tx`SELECT pg_advisory_xact_lock(7101)`;
+      const [{ n }] = await tx`SELECT count(*)::int AS n FROM devices WHERE revoked_at IS NULL`;
+      if (n >= max) throw new HttpError(409, 'beta_limit', `the free beta allows at most ${max} active devices per event (revoke unused devices to free a slot)`, { limit: 'devices', max });
+      const [r] = await tx`
+        INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon, dev_eui, expected_interval_seconds)
+        VALUES (${d.deviceId}, ${d.name}, ${d.description}, ${sha256(token)}, ${token.slice(0, 10)}, ${d.latitude ?? null}, ${d.longitude ?? null}, ${d.devEui ?? null}, ${d.expectedIntervalSeconds ?? null})
+        ON CONFLICT DO NOTHING RETURNING device_key`;
+      return r;
+    });
     if (!row) throw new HttpError(409, 'device_exists', `device "${d.deviceId}"${d.devEui ? ` or DevEUI ${d.devEui}` : ''} already exists`);
     return { deviceId: d.deviceId, token };
   }
@@ -138,6 +167,11 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const header = rows[0].map((h) => h.trim().toLowerCase());
     const col = (n: string) => header.indexOf(n);
     if (col('device_id') < 0) throw new HttpError(400, 'invalid_csv', 'header must include device_id');
+    const [{ active }] = await db`SELECT count(*)::int AS active FROM devices WHERE revoked_at IS NULL`;
+    const max = ctx.cfg.beta.maxDevicesPerEvent;
+    if (active + rows.length - 1 > max) {
+      throw new HttpError(409, 'beta_limit', `this upload would give the event ${active + rows.length - 1} active devices; the free beta allows at most ${max}`, { limit: 'devices', max, active });
+    }
     const created: { deviceId: string; token: string }[] = [];
     const errors: { line: number; error: string }[] = [];
     for (let i = 1; i < rows.length; i++) {
@@ -147,6 +181,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
       const parsed = deviceSchema.safeParse({
         deviceId: cell('device_id'), name: cell('name'), description: cell('description'),
         latitude: num('latitude'), longitude: num('longitude'), devEui: cell('dev_eui') || undefined,
+        expectedIntervalSeconds: num('expected_interval_seconds'),
       });
       const groupNames = cell('group').split(';').map((x) => x.trim()).filter(Boolean);
       if (!parsed.success) { errors.push({ line: i + 1, error: parsed.error.issues.map((x) => x.message).join('; ') }); continue; }
@@ -240,30 +275,64 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     return { ok: true };
   });
 
-  // ---- Threshold rules ----
-  const ruleSchema = z.object({
-    name: z.string().trim().min(1).max(80),
-    field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/),
-    op: z.enum(['>', '>=', '<', '<=']),
-    threshold: z.number(),
+  // ---- Alert rules (S21, ADR 0027) ----
+  const target = {
     /** Target (ADR 0022): one device, one group, or neither for all devices. */
     deviceId: z.string().regex(DEVICE_KEY_RE).optional(),
     groupId: z.string().uuid().optional(),
-  }).refine((r) => !(r.deviceId && r.groupId), 'target either a device or a group, not both');
+  };
+  const common = {
+    name: z.string().trim().min(1).max(80),
+    severity: z.enum(['info', 'warning', 'critical']).default('warning'),
+    cooldownSeconds: z.number().int().min(0).max(86_400).default(0),
+    persistenceSeconds: z.number().int().min(0).max(86_400).default(0),
+    active: z.boolean().default(true),
+    ...target,
+  };
+  const FIELD = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/);
+  const ruleSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('threshold'), field: FIELD, op: z.enum(['>', '>=', '<', '<=']), threshold: z.number(), ...common }),
+    z.object({ kind: z.literal('condition'), field: FIELD, op: z.enum(['=', '!=', 'contains', 'not_contains', 'is_true', 'is_false']), value: z.string().max(256).optional(), ...common }),
+    z.object({ kind: z.literal('offline'), durationSeconds: z.number().int().min(10).max(604_800), ...common }),
+    z.object({ kind: z.literal('dwell'), geofenceId: z.string().uuid(), durationSeconds: z.number().int().min(1).max(604_800), ...common }),
+    z.object({ kind: z.literal('proximity'), distanceMeters: z.number().positive().max(100_000), otherGroupId: z.string().uuid().optional(), ...common }),
+  ]).refine((r) => !(r.deviceId && r.groupId), 'target either a device or a group, not both');
+
+  const ruleDto = (r: any) => ({
+    id: r.id, name: r.name, kind: r.kind, severity: r.severity, active: r.active,
+    cooldownSeconds: r.cooldown_seconds, persistenceSeconds: r.persistence_seconds,
+    field: r.field, op: r.op, threshold: r.threshold, value: r.value_text, durationSeconds: r.duration_seconds,
+    geofenceId: r.geofence_id, geofence: r.geofence_name ?? null, distanceMeters: r.distance_m, otherGroupId: r.other_group_id,
+    target: r.target_device ? { deviceId: r.target_device } : r.target_group_id ? { groupId: r.target_group_id, group: r.target_group } : null,
+  });
+  const loadRules = (db: any) => db`
+    SELECT r.*, d.device_key AS target_device, g.name AS target_group, f.name AS geofence_name
+    FROM alert_rules r LEFT JOIN devices d ON d.id = r.target_device_id LEFT JOIN device_groups g ON g.id = r.target_group_id
+    LEFT JOIN geofences f ON f.id = r.geofence_id ORDER BY r.created_at`;
+
   app.get('/api/events/:id/rules', async (req) => {
     const { db } = await scope(req);
-    const rules = await db`
-      SELECT r.id, r.name, r.field, r.op, r.threshold, r.active, d.device_key AS target_device, g.id AS target_group_id, g.name AS target_group
-      FROM alert_rules r LEFT JOIN devices d ON d.id = r.target_device_id LEFT JOIN device_groups g ON g.id = r.target_group_id ORDER BY r.created_at`;
-    return { rules: rules.map((r: any) => ({ id: r.id, name: r.name, field: r.field, op: r.op, threshold: r.threshold, active: r.active,
-      target: r.target_device ? { deviceId: r.target_device } : r.target_group_id ? { groupId: r.target_group_id, group: r.target_group } : null })) };
+    return { rules: (await loadRules(db)).map(ruleDto) };
   });
   app.post('/api/events/:id/rules', async (req, reply) => {
     const { db } = await scope(req);
-    const b = parseBody(ruleSchema, req.body);
+    // Rules created before S21 have no kind: they are threshold rules (API stays backward compatible).
+    const raw = req.body && typeof req.body === 'object' && !('kind' in (req.body as object)) ? { ...(req.body as object), kind: 'threshold' } : req.body;
+    const b = parseBody(ruleSchema, raw);
     const schema = await latestSchema(db);
-    const f = schema?.definition.fields.find((x) => x.name === b.field);
-    if (!f || (f.type !== 'number' && f.type !== 'integer')) throw new HttpError(400, 'invalid_field', `"${b.field}" is not a numeric field in the current schema`);
+    const fieldDef = 'field' in b ? schema?.definition.fields.find((x) => x.name === b.field) : undefined;
+    if (b.kind === 'threshold' && (!fieldDef || (fieldDef.type !== 'number' && fieldDef.type !== 'integer'))) {
+      throw new HttpError(400, 'invalid_field', `"${b.field}" is not a numeric field in the current schema`);
+    }
+    if (b.kind === 'condition') {
+      if (!fieldDef) throw new HttpError(400, 'invalid_field', `"${b.field}" is not a field in the current schema`);
+      const boolOp = b.op === 'is_true' || b.op === 'is_false';
+      if (boolOp !== (fieldDef.type === 'boolean')) throw new HttpError(400, 'invalid_condition', boolOp ? 'is_true/is_false need a boolean field' : 'use is_true/is_false for boolean fields');
+      if (!boolOp && (b.value === undefined || b.value === '')) throw new HttpError(400, 'invalid_condition', 'a comparison value is required');
+      if (fieldDef.enum && (b.op === '=' || b.op === '!=') && !fieldDef.enum.includes(b.value!)) throw new HttpError(400, 'invalid_condition', `value must be one of ${fieldDef.enum.join(', ')}`);
+    }
+    if (b.kind === 'dwell' && !(await db`SELECT 1 FROM geofences WHERE id = ${b.geofenceId}`).length) throw new HttpError(400, 'unknown_geofence', 'no such geofence');
+    if (b.kind === 'proximity' && b.otherGroupId && !(await db`SELECT 1 FROM device_groups WHERE id = ${b.otherGroupId}`).length) throw new HttpError(400, 'unknown_group', 'no such group');
     let deviceUuid: string | null = null;
     if (b.deviceId) {
       const [d] = await db`SELECT id FROM devices WHERE device_key = ${b.deviceId}`;
@@ -271,24 +340,101 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
       deviceUuid = d.id;
     }
     if (b.groupId && !(await db`SELECT 1 FROM device_groups WHERE id = ${b.groupId}`).length) throw new HttpError(400, 'unknown_group', 'no such group');
-    const [row] = await db`INSERT INTO alert_rules (name, field, op, threshold, target_device_id, target_group_id)
-      VALUES (${b.name}, ${b.field}, ${b.op}, ${b.threshold}, ${deviceUuid}, ${b.groupId ?? null})
-      RETURNING id, name, field, op, threshold, active`;
+    const x: any = b;
+    const [row] = await db`INSERT INTO alert_rules (name, kind, severity, cooldown_seconds, persistence_seconds, active, field, op, threshold,
+        value_text, duration_seconds, geofence_id, distance_m, other_group_id, target_device_id, target_group_id)
+      VALUES (${b.name}, ${b.kind}, ${b.severity}, ${b.cooldownSeconds}, ${b.persistenceSeconds}, ${b.active}, ${x.field ?? null}, ${x.op ?? '-'},
+        ${x.threshold ?? null}, ${x.value ?? null}, ${x.durationSeconds ?? null}, ${x.geofenceId ?? null}, ${x.distanceMeters ?? null},
+        ${x.otherGroupId ?? null}, ${deviceUuid}, ${b.groupId ?? null})
+      RETURNING id`;
     reply.code(201);
-    return { rule: row };
+    return { rule: ruleDto((await loadRules(db)).find((r: any) => r.id === row.id)) };
+  });
+  /** Enable/disable and tune a rule (D5). Disabling resolves its open alerts and resets its state. */
+  app.patch('/api/events/:id/rules/:rid', async (req) => {
+    const { db } = await scope(req);
+    const { rid } = req.params as { rid: string };
+    if (!UUID_RE.test(rid)) throw new HttpError(404, 'not_found');
+    const b = parseBody(z.object({
+      active: z.boolean().optional(), name: common.name.optional(), severity: z.enum(['info', 'warning', 'critical']).optional(),
+      cooldownSeconds: z.number().int().min(0).max(86_400).optional(), persistenceSeconds: z.number().int().min(0).max(86_400).optional(),
+    }).strict(), req.body);
+    const [row] = await db.begin(async (tx: any) => {
+      const r = await tx`UPDATE alert_rules SET
+          active = COALESCE(${b.active ?? null}, active), name = COALESCE(${b.name ?? null}, name), severity = COALESCE(${b.severity ?? null}, severity),
+          cooldown_seconds = COALESCE(${b.cooldownSeconds ?? null}, cooldown_seconds), persistence_seconds = COALESCE(${b.persistenceSeconds ?? null}, persistence_seconds),
+          updated_at = now()
+        WHERE id = ${rid} RETURNING id, active`;
+      if (r.length && b.active === false) {
+        await tx`UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'rule_removed' WHERE rule_id = ${rid} AND status <> 'resolved'`;
+        await tx`DELETE FROM alert_rule_state WHERE rule_id = ${rid}`;
+      }
+      return r;
+    });
+    if (!row) throw new HttpError(404, 'not_found');
+    return { rule: ruleDto((await loadRules(db)).find((r: any) => r.id === rid)) };
   });
   app.delete('/api/events/:id/rules/:rid', async (req) => {
     const { db } = await scope(req);
     const { rid } = req.params as { rid: string };
     if (!UUID_RE.test(rid)) throw new HttpError(404, 'not_found');
-    await db`DELETE FROM alert_rules WHERE id = ${rid}`;
+    await db.begin(async (tx: any) => {
+      await tx`UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'rule_removed' WHERE rule_id = ${rid} AND status <> 'resolved'`;
+      await tx`DELETE FROM alert_rules WHERE id = ${rid}`;
+    });
     return { ok: true };
   });
 
-  // ---- Alerts ----
+  // ---- Alerts: current, acknowledged, resolved, historical (S21) ----
   app.get('/api/events/:id/alerts', async (req) => {
     const { db } = await scope(req);
-    return { alerts: await loadAlerts(db) };
+    const q = req.query as { status?: string };
+    const status = ['current', 'open', 'acknowledged', 'resolved', 'historical'].includes(q.status ?? '') ? q.status : undefined;
+    return { alerts: await loadAlerts(db, status) };
+  });
+  for (const action of ['acknowledge', 'resolve'] as const) {
+    app.post(`/api/events/:id/alerts/:aid/${action}`, async (req) => {
+      const { user, db } = await scope(req, 'edit');
+      const aid = Number((req.params as { aid: string }).aid);
+      if (!Number.isSafeInteger(aid) || aid < 1) throw new HttpError(404, 'not_found');
+      const [row] = action === 'acknowledge'
+        ? await db`UPDATE alerts SET status = 'acknowledged', acknowledged_at = now(), acknowledged_by = ${user.email} WHERE id = ${aid} AND status = 'open' RETURNING id`
+        : await db`UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'manual',
+            acknowledged_at = COALESCE(acknowledged_at, now()), acknowledged_by = COALESCE(acknowledged_by, ${user.email})
+          WHERE id = ${aid} AND status <> 'resolved' RETURNING id`;
+      if (!row) {
+        const [exists] = await db`SELECT status FROM alerts WHERE id = ${aid}`;
+        if (!exists) throw new HttpError(404, 'not_found');
+        throw new HttpError(409, 'invalid_transition', `alert is already ${exists.status}`);
+      }
+      const [a] = await loadAlerts(db, undefined, aid);
+      return { alert: a };
+    });
+  }
+
+  // ---- Preflight test data (S20, SPEC §8) ----
+  /**
+   * Deletes preflight test telemetry only: raw rows flagged is_test at ingestion (measured before the
+   * event start) and state derived from them (measured before the start). Research rows have
+   * is_test = false by construction, so they cannot match.
+   */
+  app.post('/api/events/:id/preflight/clear', async (req) => {
+    const { user, ev, db } = await scope(req, 'edit');
+    const b = parseBody(z.object({ confirm: z.literal('clear-test-data'), includeRejected: z.boolean().default(true) }), req.body ?? {});
+    const start = ev.starts_at;
+    const counts = await db.begin(async (tx: any) => {
+      const [raw] = await tx`WITH d AS (DELETE FROM telemetry_raw WHERE is_test AND measured_at < ${start} RETURNING 1) SELECT count(*)::int AS n FROM d`;
+      const [al] = await tx`WITH d AS (DELETE FROM alerts WHERE measured_at < ${start} RETURNING 1) SELECT count(*)::int AS n FROM d`;
+      await tx`DELETE FROM device_state WHERE measured_at < ${start}`;
+      await tx`DELETE FROM geofence_membership WHERE measured_at < ${start}`;
+      await tx`DELETE FROM alert_rule_state WHERE measured_at < ${start}`;
+      const [rej] = b.includeRejected
+        ? await tx`WITH d AS (DELETE FROM telemetry_rejected WHERE received_at < ${start} RETURNING 1) SELECT count(*)::int AS n FROM d`
+        : [{ n: 0 }];
+      return { telemetry: raw.n, alerts: al.n, rejected: rej.n };
+    });
+    await ctx.sql`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${user.email}, 'event.preflight_cleared', ${ev.id}, ${ctx.sql.json(counts)})`;
+    return { cleared: counts, note: 'Only preflight test data (measured before the event start) was removed. Previously generated reports, analytics runs and archives are unchanged; regenerate them if needed.' };
   });
 
   // ---- Exports (streamed, never stored) ----

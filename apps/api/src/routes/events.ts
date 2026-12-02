@@ -14,6 +14,15 @@ import { effectiveMaxConcurrent, getPlatformSettings } from '../platform.ts';
 import { resolveTemplate } from './templates.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
+/** Free-beta limits shown to researchers (SPEC §4); the same values are enforced above. */
+export const betaLimits = (ctx: Ctx) => ({
+  maxDevicesPerEvent: ctx.cfg.beta.maxDevicesPerEvent,
+  maxPreflightDays: MAX_PREFLIGHT_SECONDS / 86400,
+  maxLiveHours: ctx.cfg.beta.maxLiveSeconds / 3600,
+  maxPostEventHours: DEFAULT_POST_EVENT_SECONDS / 3600,
+  eventsPerAccount: ctx.cfg.beta.maxOverlappingEventsPerAccount,
+});
+
 export function eventDto(ctx: Ctx, e: any, receipt?: any) {
   return {
     /** The caller's role (ADR 0017), when known. */
@@ -21,6 +30,7 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
     id: e.id, name: e.name, slug: e.slug, description: e.description, timezone: e.timezone,
     state: e.state, startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at,
     preflightSeconds: e.preflight_seconds, postEventSeconds: e.post_event_seconds, expectedDevices: e.expected_devices,
+    expectedIntervalSeconds: e.expected_interval_seconds ?? null,
     mapCenter: { lat: e.map_center_lat, lon: e.map_center_lon, zoom: e.map_zoom },
     provisionedAt: e.provisioned_at, destroyedAt: e.destroyed_at, destroyRequestedAt: e.destroy_requested_at,
     provisionMs: e.provision_ms, teardownMs: e.teardown_ms, lastError: e.last_error,
@@ -58,6 +68,8 @@ const createSchema = z.object({
   preflightSeconds: z.number().int().min(0).max(MAX_PREFLIGHT_SECONDS).optional(),
   postEventSeconds: z.number().int().min(0).max(DEFAULT_POST_EVENT_SECONDS).optional(),
   expectedDevices: z.number().int().min(1).max(10_000).default(10),
+  /** Expected reporting interval in seconds (S20; used for capacity estimates and offline status). */
+  expectedIntervalSeconds: z.number().int().min(1).max(86_400).optional(),
   mapCenter: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), zoom: z.number().min(0).max(20).default(12) }).optional(),
   /** Event template (ADR 0023): built-in id or one of the caller's templates. */
   templateId: z.string().max(64).optional(),
@@ -77,6 +89,14 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     if (b.startsAt.getTime() < now - 5 * 60_000) throw new HttpError(400, 'invalid_schedule', 'startsAt must not be in the past');
     if (b.endsAt <= b.startsAt) throw new HttpError(400, 'invalid_schedule', 'endsAt must be after startsAt');
     if ((b.endsAt.getTime() - b.startsAt.getTime()) / 1000 > MAX_EVENT_DURATION_SECONDS) throw new HttpError(400, 'invalid_schedule', 'events can last at most 31 days');
+    // Free beta (SPEC §4): live operation is limited (default 3 days) and so is the device count.
+    const beta = ctx.cfg.beta;
+    if ((b.endsAt.getTime() - b.startsAt.getTime()) / 1000 > beta.maxLiveSeconds) {
+      throw new HttpError(400, 'beta_limit', `the free beta allows at most ${Math.round(beta.maxLiveSeconds / 3600)} hours of live operation`, { limit: 'live_duration', maxHours: beta.maxLiveSeconds / 3600 });
+    }
+    if (b.expectedDevices > beta.maxDevicesPerEvent) {
+      throw new HttpError(400, 'beta_limit', `the free beta allows at most ${beta.maxDevicesPerEvent} devices per event`, { limit: 'devices', max: beta.maxDevicesPerEvent });
+    }
     // Short windows in seconds are a development/test affordance only.
     if ((b.preflightSeconds !== undefined || b.postEventSeconds !== undefined) && !ctx.cfg.devFastLifecycle) {
       throw new HttpError(400, 'invalid_schedule', 'preflightSeconds/postEventSeconds are only allowed with DEV_FAST_LIFECYCLE');
@@ -96,6 +116,17 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
         const [{ mine }] = await tx`SELECT count(*)::int AS mine FROM events WHERE owner_id = ${user.id} AND state <> 'destroyed'`;
         if (mine >= platform.eventsPerOwner) throw new HttpError(403, 'quota_exceeded', `you can have at most ${platform.eventsPerOwner} events at a time`);
       }
+      // Free beta (SPEC §4): one provisioned event per account at a time (lifecycle windows may not overlap).
+      const [quotaRow] = await tx`SELECT event_quota FROM users WHERE id = ${user.id}`;
+      const accountLimit = quotaRow?.event_quota ?? beta.maxOverlappingEventsPerAccount;
+      if (accountLimit > 0) {
+        const [{ own }] = await tx`SELECT count(*)::int AS own FROM events
+          WHERE owner_id = ${user.id} AND state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo
+            AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+        if (own >= accountLimit) {
+          throw new HttpError(409, 'beta_limit', `your account may hold ${accountLimit} provisioned event${accountLimit === 1 ? '' : 's'} at a time; this event's window overlaps one you already have`, { limit: 'events_per_account', max: accountLimit });
+        }
+      }
       const [{ n }] = await tx`
         SELECT count(*)::int AS n FROM events
         WHERE state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
@@ -109,11 +140,11 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       const [row] = await tx`
         INSERT INTO events (short_id, owner_id, name, description, slug, timezone, starts_at, ends_at,
           preflight_seconds, post_event_seconds, provision_at, expires_at, expected_devices,
-          map_center_lat, map_center_lon, map_zoom, state, template_blueprint, template_name)
+          map_center_lat, map_center_lon, map_zoom, state, template_blueprint, template_name, expected_interval_seconds)
         VALUES (${shortId()}, ${user.id}, ${b.name}, ${b.description}, ${b.slug}, ${b.timezone}, ${b.startsAt}, ${b.endsAt},
           ${preflight}, ${postEvent}, ${provisionAt}, ${expiresAt}, ${b.expectedDevices},
           ${mapCenter.lat}, ${mapCenter.lon}, ${mapCenter.zoom}, 'scheduled',
-          ${template ? tx.json(template.blueprint as any) : null}, ${template?.name ?? null})
+          ${template ? tx.json(template.blueprint as any) : null}, ${template?.name ?? null}, ${b.expectedIntervalSeconds ?? null})
         RETURNING *`;
       await tx`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${user.email}, 'event.created', ${row.id}, ${tx.json({ slug: b.slug })})`;
       return row;
@@ -130,7 +161,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       SELECT e.*, CASE WHEN e.owner_id = ${user.id} THEN 'owner' ELSE m.role END AS my_role
       FROM events e LEFT JOIN event_members m ON m.event_id = e.id AND m.email = ${user.email}
       WHERE e.owner_id = ${user.id} OR m.email IS NOT NULL ORDER BY e.created_at DESC LIMIT 200`;
-    return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: effectiveMaxConcurrent(ctx, await getPlatformSettings(ctx)) } };
+    return { events: rows.map((e) => eventDto(ctx, e)), capacity: { maxConcurrentEvents: effectiveMaxConcurrent(ctx, await getPlatformSettings(ctx)) }, limits: betaLimits(ctx) };
   });
 
   /** Event host "/" lands here (via /app/e/<slug>): the owner's most recent event with this slug. */

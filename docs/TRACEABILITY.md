@@ -214,3 +214,27 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 2 | Save an event's setup as a template | `routes/templates.ts`, `blueprint.ts` `snapshotBlueprint` | templates.test "saves an event as a template…" | ✅ |
 | 3 | Create an event from a template | `POST /api/events` `templateId`, applier after provisioning | templates.test; e2e template picker | ✅ |
 | 4 | Privacy and validation | owner-only templates, 404 for others | templates.test "templates are private…" | ✅ |
+
+## S20: Beta limits and lifecycle gaps
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| 3-day live, 100 active devices, one overlapping event per account (server-side) | `routes/events.ts`, `routes/research.ts`, config `beta` | `integration/beta-limits.test.ts` | ✅ |
+| Operator per-account quota override | `PUT /api/admin/users/:uid/quota`, control migration 0009 | beta-limits.test | ✅ |
+| Per-device and per-event message rate limits (REST 429, WS error frame, MQTT ack-topic error) | `ingest-core.ts` `redisIngestLimiter` | beta-limits.test (REST, WS) | ✅ (MQTT path covered by code review only) |
+| Preflight test-data clearing | `POST /api/events/:id/preflight/clear` | beta-limits.test | ✅ |
+| Signed, independently verifiable receipts | `packages/shared/src/receipt.ts`, `/api/receipts/*`, docs/deletion-receipts.md | beta-limits.test, `unit/rules.test.ts` | ✅ |
+| Crash recovery mid-provisioning and mid-destruction; nothing recreated after destruction | `lease_owner`, `releaseOwnLeases()` | beta-limits.test | ✅ |
+| Limits and lifecycle countdown in the UI | `Dashboard.tsx`, `Countdown` | browser check in S26 | 🟢 |
+
+## S21: Alert engine
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Threshold, condition, offline, dwell, proximity rules | `event-worker/src/rules.ts`, `processor.ts`, event migration 0009 | `integration/alerts.test.ts` | ✅ |
+| Severity, persistence, cooldown | `applyOutcome` | alerts.test | ✅ |
+| Acknowledge, resolve, current/historical views | `routes/research.ts` | alerts.test | ✅ |
+| Enable/disable | `PATCH /rules/:rid` | alerts.test | ✅ |
+| Delayed data never raises current alerts | `isDelayed`, historical flag | alerts.test, `unit/rules.test.ts` | ✅ |
+| Expected reporting interval → online status | `onlineWindowMs` | alerts.test, unit | ✅ |
+| Rule UI for all kinds | `AlertsTab` | browser check in S26 | 🟢 |

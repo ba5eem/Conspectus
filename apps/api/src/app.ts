@@ -29,8 +29,9 @@ import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { setIngestObserver } from './ingest-core.ts';
+import { redisIngestLimiter, setIngestLimiter, setIngestObserver } from './ingest-core.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
+import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
 import { currentUser } from './routes/auth.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
@@ -71,6 +72,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.setErrorHandler((err: any, req, reply) => {
     if (err instanceof HttpError) {
+      if (typeof err.extra.retryAfterSeconds === 'number') reply.header('retry-after', String(err.extra.retryAfterSeconds));
       return reply.code(err.status).send({ error: err.code, message: err.message, ...err.extra });
     }
     if (UNAVAILABLE.has(err.code) || UNAVAILABLE.has(err.errno)) {
@@ -134,6 +136,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerMembers(app, ctx);
   registerPublic(app, ctx);
   registerAdmin(app, ctx, runtime);
+  setIngestLimiter(redisIngestLimiter(ctx.redis, ctx.cfg.ingestLimits));
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);
   registerFeedback(app, ctx);
@@ -144,6 +147,17 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (process.env.STATUS_SAMPLER !== 'false') app.addHook('onReady', async () => { stopSampler = startStatusSampler(ctx, app.log); });
 
   /** Public operator flags for banners (no internals). */
+  // Public key for verifying signed deletion receipts (S20).
+  app.get('/api/receipts/public-key', async (_req, reply) => {
+    const k = receiptKey(ctx.cfg.masterKey);
+    reply.header('cache-control', 'public, max-age=3600');
+    return { alg: 'Ed25519', keyId: k.keyId, publicKeyPem: k.publicKeyPem };
+  });
+  app.post('/api/receipts/verify', async (req) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') throw new HttpError(400, 'invalid_receipt');
+    return { valid: verifyReceipt(body, receiptKey(ctx.cfg.masterKey).publicKeyPem) };
+  });
   app.get('/api/platform', async () => {
     const s = await getPlatformSettings(ctx);
     return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused };

@@ -146,10 +146,10 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     await requireAdmin(req);
     const q = String((req.query as { q?: string }).q ?? '').toLowerCase().slice(0, 100);
     const rows = await ctx.sql`
-      SELECT u.id, u.email, u.created_at, u.last_login_at, u.suspended_at, u.suspended_reason,
+      SELECT u.id, u.email, u.created_at, u.last_login_at, u.suspended_at, u.suspended_reason, u.event_quota,
              (SELECT count(*)::int FROM events e WHERE e.owner_id = u.id AND e.state <> 'destroyed') AS events
       FROM users u WHERE ${q} = '' OR u.email LIKE ${'%' + q.replace(/[%_\\]/g, '') + '%'} ORDER BY u.created_at DESC LIMIT 200`;
-    return { users: rows.map((u: any) => ({ id: u.id, email: u.email, createdAt: u.created_at, lastLoginAt: u.last_login_at, suspendedAt: u.suspended_at, suspendedReason: u.suspended_reason, events: u.events, platformAdmin: isPlatformAdmin(u.email) })) };
+    return { users: rows.map((u: any) => ({ id: u.id, email: u.email, createdAt: u.created_at, lastLoginAt: u.last_login_at, suspendedAt: u.suspended_at, suspendedReason: u.suspended_reason, events: u.events, eventQuota: u.event_quota, platformAdmin: isPlatformAdmin(u.email) })) };
   });
   const userId = (req: FastifyRequest) => { const { uid } = req.params as { uid: string }; if (!UUID_RE.test(uid)) throw new HttpError(404, 'not_found'); return uid; };
   app.post('/api/admin/users/:uid/suspend', async (req) => {
@@ -162,6 +162,15 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     const ended = await ctx.sql`DELETE FROM sessions WHERE user_id = ${u.id} RETURNING 1`;
     await audit(admin.email, 'admin.user_suspended', null, { email: u.email, reason, sessionsEnded: ended.length });
     return { ok: true, sessionsEnded: ended.length };
+  });
+  /** Per-account quota override (S20): overlapping provisioned events allowed; null = beta default. */
+  app.put('/api/admin/users/:uid/quota', async (req) => {
+    const admin = await requireAdmin(req);
+    const { eventQuota } = parseBody(z.object({ eventQuota: z.number().int().min(0).max(20).nullable() }), req.body);
+    const [u] = await ctx.sql`UPDATE users SET event_quota = ${eventQuota} WHERE id = ${userId(req)} RETURNING email`;
+    if (!u) throw new HttpError(404, 'not_found');
+    await audit(admin.email, 'admin.user_quota_changed', null, { email: u.email, eventQuota });
+    return { ok: true, eventQuota };
   });
   app.post('/api/admin/users/:uid/unsuspend', async (req) => {
     const admin = await requireAdmin(req);

@@ -145,6 +145,10 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
         (err) => {
           // No acknowledgement: the client disconnects and (QoS >= 1) redelivers after reconnecting.
           if (!(err instanceof HttpError)) log.warn({ code: err?.code }, 'mqtt ingest failed');
+          if (err instanceof HttpError && err.status === 429) {
+            broker.publish({ cmd: 'publish', topic: s.ack, qos: 0, dup: false, retain: false,
+              payload: Buffer.from(JSON.stringify({ error: 'rate_limited', message: err.message, retry_after_s: err.extra.retryAfterSeconds })) }, () => {});
+          }
           cb(err instanceof Error ? err : new Error(String(err)));
         },
       );

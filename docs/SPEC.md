@@ -106,6 +106,15 @@ Ask only when the work actually reaches the point of needing it:
 - Read them as: an Azure Linux VM running Docker; `conspectus.cyclebyte.dev` delegated from Squarespace to an Azure DNS zone; Traefik DNS-01 with the Azure DNS provider; Terraform (plan-only) targeting Azure resources. The capacity target (about 2 vCPU / 4 GB, 2 concurrent events) is unchanged until the owner says otherwise.
 - What to ask for at production deployment: the Azure DNS zone delegation and credentials for DNS-01 (a service principal scoped to the zone, or a managed identity), plus SMTP credentials.
 
+### 0.12 Owner update (2026-12-02): finish the original specification
+
+- After the S19 requirements gap analysis (`docs/GAP-ANALYSIS.md`), the owner approved every essential gap for implementation as milestones **S20–S31** (see ROADMAP.md), to run autonomously without stopping between milestones. This replaces the "stop after each milestone and ask" rule in §0.1 for these milestones; the scope-check rule still applies to anything outside the approved gap analysis.
+- Preserve M0–S18: no rebuilds, rewrites or stack replacements. Additions only, plus fixes for the defects the audit found.
+- **No pushes to shared remotes** without authorization (this suspends the push/PR/merge part of §0.5 for S20–S31): work is committed locally, merged into the local `main`, and validated with the containerized test suites instead of GitHub CI.
+- Alert notifications stay in-app only. The five §25 repository packages are prepared as local folders and documented, never published.
+- S26 (design) is bounded by deliverables, not days: one full refinement pass and up to two corrective visual QA passes.
+- External dependencies (Azure, DNS, SMTP, map provider keys, hardware, live LoRaWAN servers) are documented and never block unrelated work.
+
 ---
 
 ## Original Specification — CONSPECTUS Autonomous Product Development

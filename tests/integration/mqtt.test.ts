@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { connectAsync, type MqttClient } from 'mqtt';
 import { runSimulation } from '../../services/simulator/src/sim.ts';
-import { client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, login, uniq, waitFor, waitForState, type Client, grantEventQuota } from '../helpers.ts';
 
 /** MQTT ingestion (ADR 0008): auth, topic ACL, commit-before-PUBACK, results, revocation, isolation, TLS. */
 const MQTT = process.env.MQTT_URL ?? 'mqtt://api:1883';
@@ -52,6 +52,7 @@ describe('MQTT ingestion', () => {
 
   beforeAll(async () => {
     c = client(await login('mqtt@example.test'));
+    await grantEventQuota('mqtt@example.test'); // two events under one account (isolation checks)
     await destroyAll(c);
     const mk = async (slug: string) => (await c.post('/api/events', { name: slug, slug, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 })).body.event;
     a = await mk(uniq('mq-a'));

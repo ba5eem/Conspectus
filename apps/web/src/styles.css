@@ -187,3 +187,20 @@ ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .
 .chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; }
 .swatch-input { width: 26px; height: 20px; padding: 0; border: 0; background: none; }
+.countdown { margin: -.4rem 0 .8rem; font-size: .85rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.countdown.warn { color: var(--warn); font-weight: 600; }
+.beta-limits { border-left: 3px solid var(--accent); padding-left: .6rem; }
+/* S21 alert severity and lifecycle */
+.badge.sev.info { background: color-mix(in srgb, var(--viz-1) 18%, transparent); color: var(--viz-1); }
+.badge.sev.warning { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.badge.sev.critical { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); font-weight: 700; }
+.alert.sev-critical { border-left: 3px solid var(--danger); }
+.alert.sev-warning { border-left: 3px solid var(--warn); }
+.alert.sev-info { border-left: 3px solid var(--viz-1); }
+.alert.status-resolved, .alert.historical { opacity: .72; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg-btn { background: transparent; color: var(--muted); border: 0; border-right: 1px solid var(--border); padding: .25rem .55rem; font-size: .78rem; border-radius: 0; }
+.seg-btn:last-child { border-right: 0; }
+.seg-btn.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
+.row.between { justify-content: space-between; align-items: center; }
+.rules li { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; padding: .25rem 0; border-bottom: 1px solid var(--border); }

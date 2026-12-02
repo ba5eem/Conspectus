@@ -10,13 +10,14 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 export function Dashboard() {
   const [events, setEvents] = useState<any[] | null>(null);
   const [max, setMax] = useState(2);
+  const [limits, setLimits] = useState<any>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const tomorrow = new Date(Date.now() + 86400_000);
   const [form, setForm] = useState({
     name: '', slug: '', description: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     startsAt: toLocalInput(tomorrow), endsAt: toLocalInput(new Date(tomorrow.getTime() + 2 * 86400_000)),
-    preflightDays: 1, expectedDevices: 10, lat: '10.3105', lon: '123.9784', zoom: '13', templateId: '',
+    preflightDays: 1, expectedDevices: 10, expectedIntervalSeconds: 5, lat: '10.3105', lon: '123.9784', zoom: '13', templateId: '',
   });
   const [templates, setTemplates] = useState<any[]>([]);
   const loadTemplates = () => api.get('/api/templates').then((r) => setTemplates(r.templates), () => {});
@@ -35,7 +36,7 @@ export function Dashboard() {
   async function delTemplate(id: string) { try { await api.del(`/api/templates/${id}`); loadTemplates(); } catch (e) { setError(errorText(e)); } }
   const set = (k: string, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
 
-  const load = () => api.get('/api/events').then((r) => { setEvents(r.events); setMax(r.capacity.maxConcurrentEvents); }, (e) => setError(errorText(e)));
+  const load = () => api.get('/api/events').then((r) => { setEvents(r.events); setMax(r.capacity.maxConcurrentEvents); setLimits(r.limits ?? null); }, (e) => setError(errorText(e)));
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
 
   async function create(e: React.FormEvent) {
@@ -46,7 +47,7 @@ export function Dashboard() {
       const r = await api.post('/api/events', {
         name: form.name, slug: form.slug, description: form.description, timezone: form.timezone,
         startsAt: new Date(form.startsAt).toISOString(), endsAt: new Date(form.endsAt).toISOString(),
-        preflightDays: Number(form.preflightDays), expectedDevices: Number(form.expectedDevices),
+        preflightDays: Number(form.preflightDays), expectedDevices: Number(form.expectedDevices), expectedIntervalSeconds: Number(form.expectedIntervalSeconds),
         mapCenter: { lat: Number(form.lat), lon: Number(form.lon), zoom: Number(form.zoom) },
         ...(form.templateId ? { templateId: form.templateId } : {}),
       });
@@ -77,6 +78,7 @@ export function Dashboard() {
         <form className="card form" onSubmit={create}>
           <h2>Schedule an event</h2>
           <p className="muted small">Capacity: up to {max} overlapping events platform-wide. The environment is provisioned when preflight begins and destroyed 48 h after the event ends.</p>
+          {limits && <p className="small beta-limits" data-testid="beta-limits">Free beta: up to {limits.maxDevicesPerEvent} devices, {limits.maxPreflightDays} days of preflight, {limits.maxLiveHours / 24} days live and {limits.maxPostEventHours} h post-event per event; {limits.eventsPerAccount} provisioned event per account at a time. Longer studies and more devices: coming soon.</p>}
           <label>Start from a template<select value={form.templateId} onChange={(e) => pickTemplate(e.target.value)} data-testid="template-select">
             <option value="">Blank event</option>
             <optgroup label="Starter templates">{templates.filter((t) => t.builtIn).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
@@ -93,7 +95,8 @@ export function Dashboard() {
           <div className="row">
             <label>Timezone<input value={form.timezone} onChange={(e) => set('timezone', e.target.value)} /></label>
             <label>Preflight days<input type="number" min={0} max={7} value={form.preflightDays} onChange={(e) => set('preflightDays', e.target.value)} /></label>
-            <label>Devices<input type="number" min={1} value={form.expectedDevices} onChange={(e) => set('expectedDevices', e.target.value)} /></label>
+            <label>Devices<input type="number" min={1} max={limits?.maxDevicesPerEvent ?? 100} value={form.expectedDevices} onChange={(e) => set('expectedDevices', e.target.value)} /></label>
+            <label>Report every (s)<input type="number" min={1} max={86400} value={form.expectedIntervalSeconds} onChange={(e) => set('expectedIntervalSeconds', e.target.value)} /></label>
           </div>
           <div className="row">
             <label>Map lat<input value={form.lat} onChange={(e) => set('lat', e.target.value)} /></label>

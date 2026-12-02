@@ -21,6 +21,12 @@ x-app-env: &app-env
   EVENT_DB_IMAGE: conspectus/postgis:dev
   EVENT_WORKER_IMAGE: conspectus/app:dev
   ORCHESTRATOR_INTERVAL_MS: ${ORCHESTRATOR_INTERVAL_MS:-2000}
+  # Free-beta limits and basic ingestion protection (SPEC §4, ADR 0026).
+  BETA_MAX_LIVE_HOURS: ${BETA_MAX_LIVE_HOURS:-72}
+  BETA_MAX_DEVICES_PER_EVENT: ${BETA_MAX_DEVICES_PER_EVENT:-100}
+  BETA_EVENTS_PER_ACCOUNT: ${BETA_EVENTS_PER_ACCOUNT:-1}
+  INGEST_DEVICE_MSGS_PER_10S: ${INGEST_DEVICE_MSGS_PER_10S:-300}
+  INGEST_EVENT_MSGS_PER_10S: ${INGEST_EVENT_MSGS_PER_10S:-3000}
   # Dev only: every test logs in from one container IP. Production default is 30 per 15 min.
   AUTH_LIMIT_PER_IP: ${AUTH_LIMIT_PER_IP:-1000}
   # Platform operators (ADR 0019): comma-separated emails. Dev default only; set your own in .env.
@@ -134,7 +140,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
-    mem_limit: 96m
+    # 96m was too tight: Traefik idled at ~80 MiB and its health check timed out under GC pressure (S20).
+    mem_limit: 160m
+    environment: { GOMEMLIMIT: 120MiB }
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--configFile=/etc/traefik/traefik.yml"]
       interval: 3s

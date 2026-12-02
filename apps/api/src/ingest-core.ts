@@ -64,7 +64,36 @@ let onIngest: ((c: IngestCounts) => void) | null = null;
 /** Counts only (admin dashboard, ADR 0019; Prometheus, ADR 0025): never payloads or device identities. */
 export function setIngestObserver(fn: (c: IngestCounts) => void): void { onIngest = fn; }
 
+/**
+ * Basic ingestion protection (S20): throws HttpError 429 (with retryAfterSeconds) before anything is
+ * stored when a device or event exceeds its message allowance. Set by the app; not applied to the demo.
+ */
+export type IngestLimiter = (ev: any, device: DeviceIdentity, count: number) => Promise<void>;
+let limiter: IngestLimiter | null = null;
+export function setIngestLimiter(fn: IngestLimiter | null): void { limiter = fn; }
+
+/** Fixed 10 s windows in Redis; a refused batch is refunded so it doesn't count against a retry. */
+export function redisIngestLimiter(redis: Ctx['redis'], limits: { perDevicePer10s: number; perEventPer10s: number }): IngestLimiter {
+  return async (ev, device, count) => {
+    const win = Math.floor(Date.now() / 10_000);
+    const devKey = `rl:ing:d:${ev.id}:${device.id}:${win}`;
+    const evKey = `rl:ing:e:${ev.id}:${win}`;
+    const res = await redis.multi().incrby(devKey, count).expire(devKey, 20).incrby(evKey, count).expire(evKey, 20).exec();
+    const dev = Number(res?.[0]?.[1] ?? 0);
+    const evn = Number(res?.[2]?.[1] ?? 0);
+    const over = dev > limits.perDevicePer10s ? 'device' : evn > limits.perEventPer10s ? 'event' : null;
+    if (!over) return;
+    await redis.multi().decrby(devKey, count).decrby(evKey, count).exec();
+    const retryAfterSeconds = Math.max(1, Math.ceil((10_000 - (Date.now() % 10_000)) / 1000));
+    const max = over === 'device' ? limits.perDevicePer10s : limits.perEventPer10s;
+    throw new HttpError(429, 'rate_limited',
+      `${over === 'device' ? 'this device' : 'this event'} may send at most ${max} messages per 10 seconds; nothing in this request was stored, retry after ${retryAfterSeconds} s`,
+      { scope: over, limitPer10s: max, retryAfterSeconds });
+  };
+}
+
 export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest'): Promise<IngestSummary> {
+  if (limiter && protocol !== 'demo' && messages.length > 0) await limiter(ev, device, messages.length);
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
   const now = new Date();
   const results: MessageResult[] = [];

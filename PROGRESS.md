@@ -1,7 +1,8 @@
 # Progress
 
-**Current milestone:** S19 requirements gap analysis written (`docs/GAP-ANALYSIS.md`, evidence in `docs/REQUIREMENTS-AUDIT.md`). Waiting for the owner to review and authorize the remaining scope.
-**Next task:** none until the owner authorizes. Proposed first: S20 beta limits and lifecycle gaps.
+**Current milestone:** S22 Device onboarding and SDKs (S20 and S21 complete, committed locally on `main`; not pushed per SPEC §0.12).
+**Next task:** S22: enrollment tokens (event DB table, API, abuse limits), then connectivity view, per-event connection page, OpenAPI, SDKs, examples, QR.
+**Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`).
 
 ## Log
 
@@ -131,3 +132,13 @@ None.
 - Compared the original spec with code, tests, ROADMAP, PROGRESS and ADRs; no code changed, no tests re-run.
 - Defects found: 31-day live window (beta: 3), no 100-device cap, unlimited events per account by default, no ingestion rate limit, rule enable/disable not exposed, late data can raise current alerts.
 - Proposed milestones S20–S31 in `docs/GAP-ANALYSIS.md`.
+
+### 2026-12-02: S20 beta limits and lifecycle gaps (local commit)
+- Server-side free-beta limits: 72 h live, 100 active devices (locked count), one overlapping event per account (later reservations allowed), operator per-account quota override. Basic message rate limits (300 per device / 3000 per event per 10 s) in `ingest-core` for every protocol. Preflight test-data clearing. Ed25519-signed deletion receipts with a public key and a verification guide. Orchestrator lease owner: a restarted orchestrator releases its own interrupted leases (recovery in seconds instead of 3 min). Countdown and limits in the UI. ADR 0026.
+- Found and fixed: Traefik at its 96 MiB limit had a failing health check (blocked `run test`); now 160 MiB with GOMEMLIMIT.
+- Tests updated where one account held two overlapping events (now a second account, or the quota override).
+- Full suite before the test fixes: 159 passed, 1 failed + 3 suites failed (all the per-account limit, fixed). Targeted reruns after fixes: all affected files pass (see S21 entry).
+
+### 2026-12-02: S21 alert engine (local commit)
+- Rule kinds threshold, condition, offline, dwell, proximity; severity; persistence; cooldown; acknowledge/resolve; enable/disable; historical alerts from delayed data; per-device expected intervals and online windows. Backward compatible with kind-less threshold rules. ADR 0027.
+- Tests: alerts.test 11/11 on first run; rules unit 6/6; reruns of beta-limits, mqtt, websocket, lorawan, admin, groups, lifecycle, history, analytics, archive, live, public, demo, templates and unit suites all green (161 tests). Browser (Playwright) suite not yet rerun: scheduled with S23/S26 UI work.

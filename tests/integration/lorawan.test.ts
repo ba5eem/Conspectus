@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import { encodeCayenneLpp } from '#shared/lorawan.ts';
 import { runSimulation } from '../../services/simulator/src/sim.ts';
-import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client, grantEventQuota } from '../helpers.ts';
 import { chirpstackUplink, ttnUplink } from '../fixtures/lorawan.ts';
 
 /** LoRaWAN network-server webhooks (ADR 0016): TTN and ChirpStack, DevEUI matching, decoders, auth, isolation. */
@@ -28,6 +28,7 @@ describe('LoRaWAN integrations', () => {
 
   beforeAll(async () => {
     c = client(await login('lorawan@example.test'));
+    await grantEventQuota('lorawan@example.test'); // two events under one account (isolation checks)
     await destroyAll(c);
     const mk = async (slug: string) => (await c.post('/api/events', { name: slug, slug, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 })).body.event;
     ev = await waitForState(c, (await mk(uniq('lora'))).id, ['preflight', 'active']);

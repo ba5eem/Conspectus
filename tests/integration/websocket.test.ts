@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { runSimulation } from '../../services/simulator/src/sim.ts';
-import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client, grantEventQuota } from '../helpers.ts';
 
 /** WebSocket ingestion (ADR 0009): auth, commit-before-ack, ordering, envelope errors, revocation, isolation. */
 const WS_BASE = API.replace(/^http/, 'ws');
@@ -50,6 +50,7 @@ describe('WebSocket ingestion', () => {
 
   beforeAll(async () => {
     c = client(await login('ws@example.test'));
+    await grantEventQuota('ws@example.test'); // two events under one account (isolation checks)
     await destroyAll(c);
     const mk = async (slug: string) => (await c.post('/api/events', { name: slug, slug, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 })).body.event;
     a = await mk(uniq('ws-a'));

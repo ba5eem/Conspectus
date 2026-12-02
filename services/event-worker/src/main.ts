@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runMigrations } from '#shared/migrate.ts';
 import { processBatch } from './processor.ts';
+import { evaluateOfflineRules } from './rules.ts';
 import { failInterruptedRuns, runPendingAnalytics } from './analytics.ts';
 import { failInterruptedReports, runPendingReport } from './report.ts';
 import { archiveHousekeeping, claimArchive, runArchive } from './archive.ts';
@@ -16,6 +17,7 @@ const archivePool = postgres(url, { max: 2, onnotice: () => {}, connect_timeout:
 let archiveRunning: Promise<void> | null = null;
 let lastArchiveCheck = 0;
 let lastHousekeeping = 0;
+let lastOfflineCheck = 0;
 let stopping = false;
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { stopping = true; });
@@ -45,6 +47,8 @@ while (!stopping) {
       if (job) archiveRunning = runArchive(archivePool, job).finally(() => { archiveRunning = null; });
     }
     if (now - lastHousekeeping > 60_000) { lastHousekeeping = now; await archiveHousekeeping(sql); }
+    // Offline rules are time-driven (no message arrives to trigger them), ADR 0027.
+    if (now - lastOfflineCheck > 5_000) { lastOfflineCheck = now; await evaluateOfflineRules(sql); }
     const n = await processBatch(sql);
     // Analytics only run when there is no telemetry backlog (ADR 0013).
     if (n === 0 && !(await runPendingAnalytics(sql)) && !(await runPendingReport(sql))) await sleep(300);

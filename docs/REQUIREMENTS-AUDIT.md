@@ -24,15 +24,18 @@ The headline finding: S1–S18 delivered the owner-selected stretch features wel
 
 ### Defects found by the audit (not just missing features)
 
+D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its health check timed out (GC pressure), blocking `docker compose run test`. ✅ Fixed in S20: 160 MiB with `GOMEMLIMIT=120MiB`.
+
+
 | ID | Defect | Spec | Evidence | Fix milestone |
 |---|---|---|---|---|
-| D1 | Live operation can last 31 days; the free beta allows 3 | §4 | `MAX_EVENT_DURATION_SECONDS = 31 d` in `packages/shared/src/lifecycle.ts`; `routes/events.ts` | S20 |
-| D2 | No 100-device limit per event (manual, CSV, LoRaWAN) | §4 | `routes/research.ts` `insertDevice` has no count check; CSV allows 1000 rows; `expectedDevices` max 10 000 | S20 |
-| D3 | One provisioned event per account is not enforced by default (`eventsPerOwner` defaults to 0 = unlimited) | §4 | `DEFAULT_PLATFORM_SETTINGS` in `packages/shared/src/platform.ts` | S20 |
-| D4 | No per-device or per-event ingestion rate limit (only body size and batch caps) | §9, §20 | `routes/ingest.ts`, `ingest-core.ts`; `rateLimit` used only by auth and demo | S20 |
-| D5 | Alert-rule enable/disable exists in the schema (`active`) but no API or UI toggles it | §14 | `alert_rules.active`; no PATCH route in `routes/research.ts` | S21 |
-| D6 | Delayed (late) telemetry can raise geofence and threshold alerts as if current | §14 | `processor.ts` evaluates rules for in-order messages regardless of `received_at − measured_at` | S21 |
-| D7 | `online` is a fixed 5-minute rule; the spec asks for configurable expected reporting intervals | §10 | `loadState` in `routes/research.ts` | S21 |
+| D1 | ✅ fixed in S20. Live operation could last 31 days; the free beta allows 3 | §4 | `MAX_EVENT_DURATION_SECONDS = 31 d` in `packages/shared/src/lifecycle.ts`; `routes/events.ts` | S20 |
+| D2 | ✅ fixed in S20. No 100-device limit per event (manual, CSV, LoRaWAN) | §4 | `routes/research.ts` `insertDevice` has no count check; CSV allows 1000 rows; `expectedDevices` max 10 000 | S20 |
+| D3 | ✅ fixed in S20. One provisioned event per account is not enforced by default (`eventsPerOwner` defaults to 0 = unlimited) | §4 | `DEFAULT_PLATFORM_SETTINGS` in `packages/shared/src/platform.ts` | S20 |
+| D4 | ✅ basic limits in S20 (adaptive in S25). No per-device or per-event ingestion rate limit (only body size and batch caps) | §9, §20 | `routes/ingest.ts`, `ingest-core.ts`; `rateLimit` used only by auth and demo | S20 |
+| D5 | ✅ fixed in S21. Alert-rule enable/disable exists in the schema (`active`) but no API or UI toggles it | §14 | `alert_rules.active`; no PATCH route in `routes/research.ts` | S21 |
+| D6 | ✅ fixed in S21. Delayed (late) telemetry can raise geofence and threshold alerts as if current | §14 | `processor.ts` evaluates rules for in-order messages regardless of `received_at − measured_at` | S21 |
+| D7 | ✅ fixed in S21. `online` is a fixed 5-minute rule; the spec asks for configurable expected reporting intervals | §10 | `loadState` in `routes/research.ts` | S21 |
 | D8 | Orchestrator lifecycle tests are slow/flaky under host load (provisioning 5–83 s); never root-caused | §26 | PROGRESS S10–S13 notes | S27 |
 
 ## §0 Owner decisions
@@ -79,37 +82,37 @@ The headline finding: S1–S18 delivered the owner-selected stretch features wel
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §4 | Anyone may register (no domain restriction) | ✅ | `routes/auth.ts`; `integration/auth.test.ts` | — |
-| §4 | ≤ 100 devices per event, enforced server-side | ⬜ | D2 | S20 |
+| §4 | ≤ 100 devices per event, enforced server-side | ✅ | `BETA_MAX_DEVICES_PER_EVENT` (100 active), checked under a lock in `routes/research.ts` and at event creation; `tests/integration/beta-limits.test.ts` (S20) | — |
 | §4 | ≤ 7 days preflight | ✅ | `MAX_PREFLIGHT_SECONDS`, `preflightDays ≤ 7` in `routes/events.ts`; events.test | — |
-| §4 | ≤ 3 days live operation | ⬜ | D1 (31 days allowed) | S20 |
+| §4 | ≤ 3 days live operation | ✅ | `BETA_MAX_LIVE_HOURS` (72) in `routes/events.ts`; `tests/integration/beta-limits.test.ts` (S20) | — |
 | §4 | ≤ 48 h post-event | ✅ | `postEventSeconds ≤ DEFAULT_POST_EVENT_SECONDS` | — |
-| §4 | One provisioned event per account at a time | 🟡 | Operator setting `eventsPerOwner` exists but defaults to unlimited (D3) | S20 |
-| §4 | Limits displayed to users | ⬜ | Dashboard shows no beta limits | S20, S26 |
+| §4 | One provisioned event per account at a time | ✅ | Overlapping lifecycle windows per account refused (`BETA_EVENTS_PER_ACCOUNT`=1), later reservations allowed (ADR 0026); `tests/integration/beta-limits.test.ts` (S20) | — |
+| §4 | Limits displayed to users | ✅ | `limits` in `GET /api/events`; dashboard beta-limits note (S20) | — |
 | §4 | Future commercial offerings shown as coming soon | ⬜ | Landing page has none | S26 |
 | §4 | No payments | ⊘ | §4, §29 | — |
 | §8 | Persistent state machine with the 9 states | ✅ | `packages/shared/src/lifecycle.ts`, `services/orchestrator/src/lifecycle.ts`; lifecycle.test | — |
 | §8 | Idempotent, retryable, duplicate-protected provisioning and destruction (leases) | ✅ | orchestrator leases and reconcile; lifecycle.test | — |
-| §8 | Survives restarts; interrupted provisioning/destruction recovered | 🟢 | Reconcile on start; M1 demo verified API recreation. No automated test kills the orchestrator mid-provisioning or mid-destruction | S20 |
+| §8 | Survives restarts; interrupted provisioning/destruction recovered | ✅ | `lease_owner` + `releaseOwnLeases()` (ADR 0026); `tests/integration/beta-limits.test.ts` kills the orchestrator mid-provisioning and mid-destruction (S20) | — |
 | §8 | Guided onboarding wizard (name, description, slug, timezone, dates, preflight, privacy, collaborators, devices, frequency, schema, map, reservation) | 🟡 | Single create form in `pages/Dashboard.tsx` (name, slug, timezone, dates, preflight days, expected devices, map centre, template). Missing: multi-step wizard, privacy, collaborators, expected frequency, schema step, map picker, capacity preview | S23 |
 | §8 | Unique event URL, wildcard DNS, automated TLS, configurable domain, local equivalent | ✅ | `hosts.ts`, Traefik; routing.test | — |
 | §8 | UTC storage, local display | ✅ | timestamptz everywhere; timezone on event; report axes in event zone | — |
 | §8 | Preflight: connect, validate credentials, test telemetry, configure, simulate, inspect | 🟡 | All possible except researcher-run simulation (no UI) and a connectivity test | S22, S23 |
-| §8 | Clear preflight test telemetry; cannot affect research data | ⬜ | `is_test` flag exists (`ingest-core.ts`), but no clear operation | S20 |
+| §8 | Clear preflight test telemetry; cannot affect research data | ✅ | `POST /api/events/:id/preflight/clear` deletes `is_test` rows and pre-start derived state only; Settings panel; `tests/integration/beta-limits.test.ts` (S20) | — |
 | §8 | Test data distinguished from research data | ✅ | `is_test`; "Include preflight test data" toggles in Playback/Analytics/Reports; history.test | — |
-| §8 | Capacity and storage limits during preflight | 🟡 | Capacity reserved across preflight; no storage/rate limits (D4) | S20, S25 |
+| §8 | Capacity and storage limits during preflight | 🟡 | Capacity reserved across preflight; message rate limits apply (S20); no storage quota yet | S25 |
 | §8 | Modify devices, groups, schema, geofences, rules while active | ✅ | All write routes work in live states; schema versioning | — |
 | §8 | Post-event: playback, analytics, reports, export for 48 h | ✅ | Live states include `post_event`; tests run in post-event | — |
 | §8 | Reject measurements outside window; accept late buffered measurements from the active period | ✅ | `ingest-core.ts` window checks; lifecycle.test "window" | — |
 | §8 | Regenerate reports/exports after late arrivals | 🟢 | Reports and archives are generated on request from current data, so regeneration includes late data; not tested explicitly | S20 |
-| §8 | Expiration time and remaining export window displayed | 🟡 | Expiry shown as a timestamp on the event header; no countdown | S23 |
+| §8 | Expiration time and remaining export window displayed | ✅ | Live countdown (`Countdown` in `EventPage.tsx`) for each phase, including the remaining export window (S20) | — |
 | §8 | Destruction steps (revoke, stop, remove containers/DB/volume/network, exports, queues, routing) | ✅ | `lifecycle.ts` teardown; lifecycle.test verifies Docker resources removed | — |
 | §8 | Reconciliation of orphaned resources | ✅ | `reconcile()`; lifecycle.test | — |
 | §8 | Deletion receipt that reflects completed operations | ✅ | `deletion_receipts`; lifecycle.test | — |
-| §8 | Independently verifiable receipt | ⬜ | Receipt is JSON in the control DB, not signed; cannot be verified outside the platform | S20 |
+| §8 | Independently verifiable receipt | ✅ | Ed25519-signed receipts (`packages/shared/src/receipt.ts`), `/api/receipts/public-key`, docs/deletion-receipts.md; `tests/integration/beta-limits.test.ts` verifies offline and detects tampering (S20) | — |
 | §8 | Address logs, backups, snapshots, caches, keys; no forensic claims | 🟡 | Receipt lists retained items; SECURITY.md brief; no backup policy doc (no backups exist yet) | S28, S29 |
 | §8 | Event-specific encryption / crypto-erasure evaluated | ⬜ | Not evaluated in an ADR | S28 |
 | §8 | Manual early destruction with confirmation | ✅ | `POST /destroy` with slug confirmation; lifecycle.test | — |
-| §8 | Stale jobs or delayed messages cannot recreate destroyed environments | 🟢 | Ingestion refuses non-live states; orchestrator state guards. No adversarial test of a stale lease after destruction | S20 |
+| §8 | Stale jobs or delayed messages cannot recreate destroyed environments | ✅ | `tests/integration/beta-limits.test.ts`: delayed telemetry refused and an orchestrator restart recreates nothing after destruction (S20) | — |
 
 ## §9 Authentication and security
 
@@ -160,9 +163,9 @@ The headline finding: S1–S18 delivered the owner-selected stretch features wel
 | §10 | Aliases and descriptions | ✅ | `name`, `description` | — |
 | §10 | Device groups | ✅ | ADR 0022; groups.test | — |
 | §10 | Connectivity testing | 🟡 | LoRaWAN status counters only; no per-device "test connection" | S22 |
-| §10 | Device status monitoring | 🟢 | Online/offline from last receipt in `loadState`; fixed 5 min (D7) | S21 |
-| §10 | Configurable expected reporting intervals | ⬜ | D7 | S21 |
-| §10 | Offline detection | 🟡 | Displayed online/offline; no offline alert | S21 |
+| §10 | Device status monitoring | ✅ | Online window from expected interval (D7); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §10 | Configurable expected reporting intervals | ✅ | Event-level (`expectedIntervalSeconds`, S20) and per-device intervals (S21); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §10 | Offline detection | ✅ | Online/offline status plus `offline` rules; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §10 | Event-specific API documentation and connection instructions | 🟡 | Data tab shows URLs/topics per protocol; no generated per-event docs page or OpenAPI | S22 |
 | §10 | Examples: cURL, Python, JavaScript, ESP32, Arduino, Raspberry Pi, MQTT clients | ⬜ | Only LoRaWAN guide and the simulator | S22 |
 | §10 | QR provisioning without exposing long-lived credentials | ⬜ | — | S22 |
@@ -194,14 +197,14 @@ The headline finding: S1–S18 delivered the owner-selected stretch features wel
 | §11 | Generated telemetry charts | 🟡 | Analytics/report charts per numeric field; no per-device history chart in the live panel | S23 |
 | §11 | Generated filters | ⬜ | No telemetry value filters | S23 |
 | §11 | Generated validation rules | ✅ | `validateMessage` | — |
-| §11 | Generated alert configuration options | 🟢 | Rule form lists numeric fields | S21 |
+| §11 | Generated alert configuration options | ✅ | Rule form lists schema fields by type, units and enum values; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §11 | Generated analytics | ✅ | analytics per field and semantic mapping | — |
 | §11 | Generated export columns | ✅ | CSV/Excel/Parquet columns from schema (archive.test) | — |
 | §11 | Schema versioning during active events; data keeps its schema version | ✅ | `schema_versions`, `telemetry_raw.schema_version`; archive `schema-history.json` | — |
 | §11 | Original payloads kept separately from normalized telemetry | ✅ | `payload_text`; archive.test key order | — |
 | §11 | Additional fields policy without silent discard | ✅ | `additionalFields: keep|reject` | — |
 | §11 | Schema templates for common device categories | 🟢 | Built-in event templates (from demo scenarios) carry schemas; not offered separately in the schema editor | S23 |
-| §11 | Warning thresholds used in UI/alerts | ⬜ | Stored, unused | S21, S23 |
+| §11 | Warning thresholds used in UI/alerts | 🟡 | Stored; used by the device panel in S23 (not by rules: rules are explicit) | S23 |
 
 ## §13 Common operating picture and mapping
 
@@ -245,22 +248,22 @@ The headline finding: S1–S18 delivered the owner-selected stretch features wel
 
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
-| §14 | No-code rule UI | 🟡 | Threshold form only | S21 |
+| §14 | No-code rule UI | ✅ | Rule form for every kind with severity, persistence, cooldown and targets (`AlertsTab`); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §14 | Battery below threshold / temperature / altitude limits | ✅ | Threshold rules on any numeric field; lifecycle.test | — |
-| §14 | Device not reported for duration (offline) | ⬜ | — | S21 |
+| §14 | Device not reported for duration (offline) | ✅ | `offline` rules on a worker timer; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §14 | Geofence enter / exit | ✅ | `processor.ts`; lifecycle.test | — |
-| §14 | Dwell (remains within zone) | ⬜ | — | S21 |
-| §14 | Proximity to another device | ⬜ | — | S21 |
-| §14 | Custom field condition (string/boolean/enum equals, etc.) | ⬜ | Numeric comparisons only | S21 |
+| §14 | Dwell (remains within zone) | ✅ | `dwell` rules using `geofence_membership.since`; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Proximity to another device | ✅ | `proximity` rules with `ST_DWithin` on a geography GiST index; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Custom field condition (string/boolean/enum equals, etc.) | ✅ | `condition` rules (=, !=, contains, not contains, is true/false, enum-checked); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §14 | Targets: device, group, all | ✅ | ADR 0022; groups.test | — |
-| §14 | Severity | ⬜ | — | S21 |
-| §14 | Cooldowns | ⬜ | — | S21 |
-| §14 | Persistence duration | ⬜ | — | S21 |
-| §14 | Acknowledgement | ⬜ | — | S21 |
-| §14 | Resolution tracking (current vs resolved vs historical) | ⬜ | `alert_rule_state.firing` tracks state but no resolved record or UI | S21 |
-| §14 | Enable/disable | 🟡 | D5 | S21 |
-| §14 | Efficient geospatial evaluation and proximity (no all-pairs per message) | 🟡 | GiST index on geofences; proximity not implemented | S21 |
-| §14 | Delayed telemetry doesn't create misleading current alerts | ⬜ | D6 | S21 |
+| §14 | Severity | ✅ | info / warning / critical on rules and alerts; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Cooldowns | ✅ | `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Persistence duration | ✅ | Measured-time persistence; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Acknowledgement | ✅ | `POST …/alerts/:aid/acknowledge` (owner, administrators); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Resolution tracking (current vs resolved vs historical) | ✅ | open → acknowledged → resolved (condition cleared, manual, rule removed, historical); filters in the Alerts tab; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Enable/disable | ✅ | `PATCH …/rules/:rid` and toggle; disabling resolves open alerts (D5); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Efficient geospatial evaluation and proximity (no all-pairs per message) | ✅ | GiST on geofences and on `device_state` geography; one indexed query per message for proximity; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
+| §14 | Delayed telemetry doesn't create misleading current alerts | ✅ | Historical alerts for data delayed > max(120 s, 3 × interval); current alert raised only from current data (D6); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §14 | Geofence entity: circles, rectangles, GeoJSON polygons | ⬜ | Polygons by clicking only | S24 |
 | §14 | In-app only | ✅ | No external delivery exists | — |
 
@@ -387,7 +390,7 @@ The headline finding: S1–S18 delivered the owner-selected stretch features wel
 | §22 | Visual direction (instrumentation, mission control, cartography) | 🟡 | Clean generic dashboard styling; little of the requested identity | S26 |
 | §22 | Design tokens | 🟡 | CSS custom properties for colour/radius; no spacing/type scale tokens | S26 |
 | §22 | Light and dark themes | 🟡 | Follows OS `prefers-color-scheme`; no in-app toggle; map style is light only | S26 |
-| §22 | Restrained palette; info/warning/critical distinction | 🟡 | Teal-dominant; severity colours exist but no severity model yet | S21, S26 |
+| §22 | Restrained palette; info/warning/critical distinction | 🟡 | Severity colours for info/warning/critical (S21); palette work in S26 | S26 |
 | §22 | Loading, empty, error states | 🟡 | Present in places, inconsistent | S26 |
 | §22 | Accessibility; keyboard navigation | 🟡 | Native controls; no axe audit; tab bar not an ARIA tablist | S26 |
 | §22 | Responsive layouts | 🟡 | Not reviewed at tablet/mobile | S26 |

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MAILPIT, client, destroyAll, dockerExec, ingest, login, requestCode, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { MAILPIT, client, destroyAll, dockerExec, grantEventQuota, ingest, login, requestCode, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
 
 /** Platform administration (ADR 0019): operator-only, payload-free, predefined and audited operations. */
 const ADMIN = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
@@ -73,8 +73,11 @@ describe('platform administration', () => {
     const quota = await owner.post('/api/events', { name: 'x', slug: uniq('quo'), startsAt: new Date(Date.now() + 86400_000), endsAt: new Date(Date.now() + 90000_000) });
     expect(quota.body.error).toBe('quota_exceeded');
     await admin.put('/api/admin/settings', { eventsPerOwner: 0, maxConcurrentEvents: 1 });
-    const cap = await owner.post('/api/events', { name: 'x', slug: uniq('cap'), startsAt: new Date(Date.now() + 60_000), endsAt: new Date(Date.now() + 600_000) });
+    const capOwner = client(await login('admin-test-cap@example.test')); // owner already holds an event (one per account, S20)
+    await destroyAll(capOwner);
+    const cap = await capOwner.post('/api/events', { name: 'x', slug: uniq('cap'), startsAt: new Date(Date.now() + 60_000), endsAt: new Date(Date.now() + 600_000) });
     expect(cap.status).toBe(409);
+    expect(cap.body.error).toBe('capacity_unavailable');
     expect(cap.body.max).toBe(1);
     expect((await owner.get('/api/events')).body.capacity.maxConcurrentEvents).toBe(1);
     const reset = await admin.put('/api/admin/settings', { maxConcurrentEvents: null });
@@ -150,6 +153,7 @@ describe('platform administration', () => {
 
   it('retry failed provisioning, retry destruction and operator removal with a reason', async () => {
     const pg = (q: string) => dockerExec('conspectus-postgres-1', ['psql', '-U', 'conspectus', '-d', 'conspectus', '-tAc', q]);
+    await grantEventQuota('admin-test-owner@example.test'); // owner already holds an event (one per account by default)
     const r = await owner.post('/api/events', { name: 'Will fail', slug: uniq('fail'), startsAt: new Date(Date.now() + 86400_000), endsAt: new Date(Date.now() + 90000_000) });
     const failId = r.body.event.id;
     await pg(`UPDATE events SET state = 'failed', last_error = 'simulated provisioning failure' WHERE id = '${failId}'`);

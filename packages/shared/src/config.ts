@@ -31,6 +31,10 @@ export interface Config {
   eventDbImage: string;
   eventWorkerImage: string;
   orchestratorIntervalMs: number;
+  /** Free-beta limits (SPEC §4), enforced on the server. */
+  beta: { maxLiveSeconds: number; maxDevicesPerEvent: number; maxOverlappingEventsPerAccount: number };
+  /** Basic ingestion protection (S20): messages per 10 s window, per device and per event. */
+  ingestLimits: { perDevicePer10s: number; perEventPer10s: number };
 }
 
 function env(name: string, fallback?: string): string {
@@ -58,5 +62,14 @@ export function loadConfig(): Config {
     eventDbImage: env('EVENT_DB_IMAGE', 'conspectus/postgis:dev'),
     eventWorkerImage: env('EVENT_WORKER_IMAGE', 'conspectus/app:dev'),
     orchestratorIntervalMs: Number(env('ORCHESTRATOR_INTERVAL_MS', '2000')),
+    beta: {
+      maxLiveSeconds: Number(env('BETA_MAX_LIVE_HOURS', '72')) * 3600,
+      maxDevicesPerEvent: Number(env('BETA_MAX_DEVICES_PER_EVENT', '100')),
+      maxOverlappingEventsPerAccount: Number(env('BETA_EVENTS_PER_ACCOUNT', '1')),
+    },
+    ingestLimits: {
+      perDevicePer10s: Number(env('INGEST_DEVICE_MSGS_PER_10S', '300')),
+      perEventPer10s: Number(env('INGEST_EVENT_MSGS_PER_10S', '3000')),
+    },
   };
 }

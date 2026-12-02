@@ -73,7 +73,14 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
       await storeRejected(db, conn.device!.id, [{ errors: [envelopeError], payload: { ...frame, messages: undefined, message: undefined, count: messages.length } }]);
       summary = { accepted: 0, duplicates: 0, rejected: 1, results: [{ message_id: null, status: 'rejected', errors: [envelopeError] }] };
     } else {
-      summary = await ingestMessages(ev, db, conn.device!, messages, 'ws');
+      try {
+        summary = await ingestMessages(ev, db, conn.device!, messages, 'ws');
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 429) {
+          return send(conn.ws, { type: 'error', ref, code: 'rate_limited', message: e.message, retry_after_s: e.extra.retryAfterSeconds });
+        }
+        throw e;
+      }
     }
     // Sent only now: every "accepted" message is committed.
     send(conn.ws, { type: 'ack', ref, ...summary, received_at: new Date().toISOString() });

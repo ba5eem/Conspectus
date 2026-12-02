@@ -212,3 +212,37 @@ ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .
 .select-all { user-select: all; word-break: break-all; }
 .diag .hints { color: var(--warn); }
 .kv th { text-align: left; color: var(--muted); font-weight: 500; padding-right: .75rem; white-space: nowrap; vertical-align: top; }
+/* S23 setup and operations screens */
+.badge.sim { background: color-mix(in srgb, var(--violet) 18%, transparent); color: var(--violet); margin-left: .3rem; }
+.tabular { font-variant-numeric: tabular-nums; }
+.metric-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); margin-bottom: 1rem; }
+.metric-strip > div { padding: .65rem .9rem; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: .15rem; }
+.metric-strip > div:last-child { border-right: 0; }
+.metric-strip span { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.metric-strip strong { font-size: 1.35rem; font-weight: 600; } .metric-strip small { font-size: .75rem; color: var(--muted); font-weight: 400; }
+.metric-strip .warn strong { color: var(--warn); } .metric-strip .crit strong { color: var(--danger); }
+.gauge { display: inline-flex; align-items: center; gap: .4rem; min-width: 8rem; }
+.gauge > span { position: relative; flex: 1; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+.gauge > span > span { position: absolute; inset: 0 auto 0 0; background: var(--viz-1); }
+.gauge em { font-style: normal; font-variant-numeric: tabular-nums; }
+.stream { list-style: none; margin: 0; padding: 0; max-height: 26rem; overflow-y: auto; }
+.stream li { border-bottom: 1px solid var(--border); padding: .3rem 0; }
+.stream li.rejected { background: color-mix(in srgb, var(--danger) 5%, transparent); }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-align: left; font: inherit; }
+.stream .linkish { color: var(--text); width: 100%; }
+.checklist { margin: 0; padding-left: 1.2rem; } .checklist li { margin: .3rem 0; } .checklist li.done { color: var(--muted); } .checklist li.done::marker { content: '✓  '; color: var(--accent); }
+.narrow { max-width: 760px; }
+.sim-row { display: flex; justify-content: space-between; gap: .75rem; align-items: flex-start; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.device-history .chart { margin: .25rem 0; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .75rem; margin: .5rem 0; }
+legend { padding: 0 .3rem; }
+/* S23 creation wizard */
+.wizard .steps { list-style: none; display: flex; flex-wrap: wrap; gap: .25rem .9rem; padding: 0; margin: 0 0 1rem; border-bottom: 1px solid var(--border); padding-bottom: .5rem; font-size: .82rem; }
+.wizard .steps li { color: var(--muted); } .wizard .steps li.current button { color: var(--text); font-weight: 600; } .wizard .steps li.done button { color: var(--accent); }
+.wizard .steps button:disabled { color: var(--muted); cursor: default; }
+.slug-field { display: flex; align-items: center; gap: .3rem; } .slug-field input { flex: 1; }
+.capacity { border-left: 3px solid var(--border); padding: .4rem .7rem; font-size: .85rem; background: var(--panel-2); border-radius: 0 6px 6px 0; }
+.capacity.ok { border-color: var(--accent); } .capacity.bad { border-color: var(--danger); color: var(--danger); } .capacity ul { margin: 0; padding-left: 1rem; }
+.wizard-map { height: 260px; border-radius: 8px; overflow: hidden; margin-bottom: .5rem; border: 1px solid var(--border); }
+.wizard-map .map, .wizard-map > div { height: 100%; }
+.wizard-nav { margin-top: 1rem; }

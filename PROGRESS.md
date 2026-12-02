@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S23 Simulator and setup screens (S20–S22 complete, committed locally on `main`; not pushed per SPEC §0.12).
-**Next task:** S23: researcher-run simulator (server-side runner using the demo engine through ingest-core, UI panel), then live inspector, creation wizard, schema form editor, device panel charts, Overview tab, GPS-tracking and weather-station templates. Rerun the Playwright suite after the UI changes.
+**Current milestone:** S24 Map tools (S20–S23 complete, committed locally on `main`; not pushed per SPEC §0.12).
+**Next task:** S24: layer switcher and provider config (satellite/terrain unavailable until keyed), clustering, measure distance/area, circle/rectangle drawing, waypoints/markers, GeoJSON/KML import (validated), fit-to-devices, tile fallback, Geofences tab, value filters.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`).
 
 ## Log
@@ -148,3 +148,7 @@ None.
 - Found and fixed: SDK batches larger than the per-device allowance could never succeed (now shrink to `limitPer10s`); diagnostics couldn't tell a rotated token from an unknown one (previous hash kept for diagnostics only).
 - Tests: onboarding 6/6, sdk-js 5/5, examples 3/3, Python SDK 7/7.
 - Note: `npm audit` reports 12 advisories in the dependency tree (5 moderate, 5 high, 2 critical): triage in S28.
+
+### 2026-12-02: S23 simulator and setup screens (local commits)
+- Deterministic scenario generator shared by the CLI (`--scenario`, `--seed`) and a dashboard simulator (API runner, event-DB state, flagged devices, quotas apply, pause/resume/stop deliver buffered data). Live inspector, 6-step creation wizard with capacity check, schema form editor with presets and history, device panel history/trail/alerts/warnings/visualization, Overview and Groups tabs, GPS-tracking and weather-station templates, server-enforced template location consent (was missing). ADR 0029.
+- Tests: simulations 4/4, setup 5/5, scenarios unit 4/4, templates updated (six built-ins, consent), Playwright 12/12 (new wizard test, template test updated for the wizard). New Playwright simulator test written; runs with the S26 visual pass.

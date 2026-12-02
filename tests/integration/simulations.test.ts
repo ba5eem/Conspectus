@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { runSimulation } from '../../services/simulator/src/sim.ts';
 
 /** Researcher-run simulator (S23, ADR 0029): genuine pipeline, flagged devices, controls, quotas. */
 describe('researcher simulator', () => {
@@ -70,4 +71,13 @@ describe('researcher simulator', () => {
     expect((await c.post(`/api/events/${ev.id}/simulations/${sid}/remove-devices`)).body.revoked).toBe(2);
     expect((await c.post(`/api/events/${ev.id}/simulations/${sid}/resume`)).status).toBe(409);
   }, 120_000);
+
+  it('the standalone CLI simulator uses the same scenarios (vehicle) through the API', async () => {
+    await c.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'latitude', type: 'number' }, { name: 'longitude', type: 'number' }, { name: 'battery', type: 'number' }, { name: 'speed', type: 'number' }, { name: 'temperature', type: 'number', min: -10, max: 45 }], mapping: { latitude: 'latitude', longitude: 'longitude', battery: 'battery', speed: 'speed' } });
+    const d = await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'cli-car-1' });
+    const stats = await runSimulation({ apiUrl: API, slug: ev.slug, devices: [{ deviceId: 'cli-car-1', token: d.body.device.token }], center: { lat: 10.31, lon: 123.97 },
+      steps: 12, stepSeconds: 5, startTime: new Date(Date.now() - 70_000), seed: 5, duplicateRate: 0, outOfOrderRate: 0, scenario: { kind: 'vehicle' } });
+    expect(stats.accepted).toBe(12);
+    expect(stats.rejected).toBe(0);
+  });
 });

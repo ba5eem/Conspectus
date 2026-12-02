@@ -267,7 +267,68 @@ test('event templates: pick a starter template when creating an event', async ({
   await page.goto('/app');
   await page.getByTestId('template-select').selectOption({ label: 'Environmental monitoring' });
   await expect(page.getByTestId('template-summary')).toContainText('pm25');
-  await expect(page.getByLabel('Map lat')).toHaveValue('45.8326'); // prefilled from the template
+  // The creation wizard (S23) carries the template's map view to its Map step.
+  await page.getByLabel('Name', { exact: true }).fill('Template check');
+  for (let i = 0; i < 3; i++) await page.getByTestId('wizard-next').click();
+  await expect(page.getByLabel('Latitude')).toHaveValue('45.8326'); // prefilled from the template
+});
+
+test('creation wizard: guided steps, live capacity check, schema preset, collaborators, then the event page', async ({ page, context }) => {
+  const email = 'e2e-wizard@example.test';
+  const cookie = await login(email);
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  const c = client(cookie);
+  await destroyAll(c);
+  await page.goto('/app');
+  const wizard = page.getByTestId('create-wizard');
+  await wizard.getByLabel('Name', { exact: true }).fill(`Wizard survey ${Date.now().toString(36)}`);
+  await expect(wizard.getByLabel('Event address')).toHaveValue(/^wizard-survey-/); // derived from the name
+  await page.getByTestId('wizard-next').click();
+  await expect(page.getByTestId('capacity-check')).toContainText('Capacity available');
+  await page.getByTestId('wizard-next').click();
+  await page.getByTestId('schema-preset').selectOption({ label: 'Weather stations (8 fields)' });
+  await page.getByTestId('wizard-next').click();
+  await page.getByTestId('wizard-next').click(); // map: keep the default centre
+  await wizard.getByLabel('Collaborator email').fill('e2e-wizard-observer@example.test');
+  await wizard.getByRole('button', { name: 'Add' }).click();
+  await page.getByTestId('wizard-next').click();
+  await expect(wizard).toContainText('1 collaborator');
+  await page.getByTestId('wizard-create').click();
+  await page.waitForURL(/\/app\/events\//);
+  const id = page.url().split('/app/events/')[1].split('?')[0];
+  const ev = (await c.get(`/api/events/${id}`)).body.event;
+  expect(ev.expectedIntervalSeconds).toBe(5);
+  expect((await c.get(`/api/events/${id}/members`)).body.members.map((m: any) => m.email)).toEqual(['e2e-wizard-observer@example.test']);
+  await destroyAll(c);
+});
+
+test('researcher simulator from the dashboard: start, watch it in the inspector and overview, stop', async ({ page, context }) => {
+  const cookie = await login('e2e-sim@example.test');
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  const c = client(cookie);
+  await destroyAll(c);
+  const r = await c.post('/api/events', { name: 'E2E sim', slug: `e2e-sim-${Date.now().toString(36)}`, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, mapCenter: { lat: 10.31, lon: 123.97, zoom: 14 } });
+  await waitForState(c, r.body.event.id, ['preflight', 'active']);
+  await c.put(`/api/events/${r.body.event.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'battery', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon', battery: 'battery' } });
+  await page.goto(`/app/events/${r.body.event.id}`);
+  await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+  const form = page.getByTestId('simulation-form');
+  await form.getByLabel('Devices').fill('3');
+  await form.getByLabel('Every (s)').fill('1');
+  await page.getByTestId('sim-scenario').selectOption('formation');
+  await form.getByRole('button', { name: 'Start simulation' }).click();
+  await expect(page.getByTestId('simulation-list')).toContainText('running');
+  await expect(page.getByTestId('simulation-list')).toContainText(/[1-9]\d* accepted/, { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Data', exact: true }).click();
+  await expect(page.getByTestId('inspector')).toContainText('sim', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page.getByTestId('overview')).toContainText('Devices online');
+  await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByTestId('simulation-list')).toContainText('stopped');
+  await destroyAll(c);
 });
 
 test('installable app: service worker controls the page and precaches the offline page', async ({ page }) => {

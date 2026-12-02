@@ -93,10 +93,10 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §8 | Persistent state machine with the 9 states | ✅ | `packages/shared/src/lifecycle.ts`, `services/orchestrator/src/lifecycle.ts`; lifecycle.test | — |
 | §8 | Idempotent, retryable, duplicate-protected provisioning and destruction (leases) | ✅ | orchestrator leases and reconcile; lifecycle.test | — |
 | §8 | Survives restarts; interrupted provisioning/destruction recovered | ✅ | `lease_owner` + `releaseOwnLeases()` (ADR 0026); `tests/integration/beta-limits.test.ts` kills the orchestrator mid-provisioning and mid-destruction (S20) | — |
-| §8 | Guided onboarding wizard (name, description, slug, timezone, dates, preflight, privacy, collaborators, devices, frequency, schema, map, reservation) | 🟡 | Single create form in `pages/Dashboard.tsx` (name, slug, timezone, dates, preflight days, expected devices, map centre, template). Missing: multi-step wizard, privacy, collaborators, expected frequency, schema step, map picker, capacity preview | S23 |
+| §8 | Guided onboarding wizard (name, description, slug, timezone, dates, preflight, privacy, collaborators, devices, frequency, schema, map, reservation) | ✅ | 6-step `CreateWizard` (basics, schedule with live capacity check, devices and schema preset, map picker, visibility and collaborators, review); Playwright wizard test (S23, ADR 0029) | — |
 | §8 | Unique event URL, wildcard DNS, automated TLS, configurable domain, local equivalent | ✅ | `hosts.ts`, Traefik; routing.test | — |
 | §8 | UTC storage, local display | ✅ | timestamptz everywhere; timezone on event; report axes in event zone | — |
-| §8 | Preflight: connect, validate credentials, test telemetry, configure, simulate, inspect | 🟡 | All possible except researcher-run simulation (no UI) and a connectivity test | S22, S23 |
+| §8 | Preflight: connect, validate credentials, test telemetry, configure, simulate, inspect | ✅ | Connect panel, ping, diagnostics (S22); dashboard simulator; inspector (S23, ADR 0029) | — |
 | §8 | Clear preflight test telemetry; cannot affect research data | ✅ | `POST /api/events/:id/preflight/clear` deletes `is_test` rows and pre-start derived state only; Settings panel; `tests/integration/beta-limits.test.ts` (S20) | — |
 | §8 | Test data distinguished from research data | ✅ | `is_test`; "Include preflight test data" toggles in Playback/Analytics/Reports; history.test | — |
 | §8 | Capacity and storage limits during preflight | 🟡 | Capacity reserved across preflight; message rate limits apply (S20); no storage quota yet | S25 |
@@ -180,7 +180,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §12 | SDKs/firmware with local buffering, retry, backoff, timestamp preservation | ✅ | Python (SQLite) and JS (file/localStorage) SDKs: buffering, backoff, dedupe, timestamp preservation, ack handling; Python 7 + JS 5 integration tests (S22, ADR 0028) | — |
 | §12 | Delayed/duplicate uploads don't corrupt analysis | ✅ | late handling in `processor.ts`; history and analytics tests | — |
 | §12 | Limitation (unrecorded data unrecoverable) documented | ✅ | Stated in the Connect panel, SDK docs and docs/integrations/devices.md (S22, ADR 0028) | — |
-| §12 | Live telemetry inspector: accepted, rejected, errors, connection status, last received, frequency | 🟡 | Data tab lists recent telemetry and rejected payloads with errors; no live inspector view, no per-device frequency or connection status | S23 |
+| §12 | Live telemetry inspector: accepted, rejected, errors, connection status, last received, frequency | ✅ | `InspectorPanel` + `/inspector`: accepted/rejected stream with errors and payloads, per-device status, last received, measured vs expected interval, protocol, last refusal; setup.test (S23, ADR 0029) | — |
 | §12 | Bounded rejected-payload retention | ✅ | `REJECTED_KEEP = 1000` | — |
 | §12 | Enough diagnostics to self-serve firmware/auth/connectivity problems | ✅ | Diagnostics show refusal reasons (incl. rotated tokens), validation errors and hints (S22, ADR 0028) | — |
 
@@ -192,10 +192,10 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §11 | Types: number, integer, string, boolean, timestamp, bounded JSON | ✅ | `FIELD_TYPES`, `MAX_JSON_FIELD_BYTES` | — |
 | §11 | Semantic mapping: lat, lon, altitude, battery, speed, heading, signal | ✅ | `SEMANTIC_KEYS` | — |
 | §11 | No GPS required; manual stationary locations; location-less devices usable | ✅ | `manual_lat/lon`; `loadState` | — |
-| §11 | Schema UI exposes all field options without code | 🟡 | `SchemaTab` edits schema as JSON text plus a field list; not a form for every option | S23 |
-| §11 | Dynamically generated device panels | 🟡 | Device panel lists latest values with units; ignores `visualization`, warning thresholds not highlighted | S23 |
-| §11 | Generated telemetry charts | 🟡 | Analytics/report charts per numeric field; no per-device history chart in the live panel | S23 |
-| §11 | Generated filters | ⬜ | No telemetry value filters | S23 |
+| §11 | Schema UI exposes all field options without code | ✅ | Form editor: name, label, type, unit, required, min/max, enum, warn below/above, visualization; presets; version history (S23, ADR 0029) | — |
+| §11 | Dynamically generated device panels | ✅ | Panel honours visualization (gauge/text/hidden), highlights warning ranges, shows groups and expected interval (S23, ADR 0029) | — |
+| §11 | Generated telemetry charts | ✅ | Per-field history charts in the device panel (`/devices/:id/series`), plus analytics/report charts (S23, ADR 0029) | — |
+| §11 | Generated filters | 🟡 | Group filters on map/playback; telemetry value filters not added (map filtering by value is S24 map work) | S24 |
 | §11 | Generated validation rules | ✅ | `validateMessage` | — |
 | §11 | Generated alert configuration options | ✅ | Rule form lists schema fields by type, units and enum values; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §11 | Generated analytics | ✅ | analytics per field and semantic mapping | — |
@@ -203,15 +203,15 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §11 | Schema versioning during active events; data keeps its schema version | ✅ | `schema_versions`, `telemetry_raw.schema_version`; archive `schema-history.json` | — |
 | §11 | Original payloads kept separately from normalized telemetry | ✅ | `payload_text`; archive.test key order | — |
 | §11 | Additional fields policy without silent discard | ✅ | `additionalFields: keep|reject` | — |
-| §11 | Schema templates for common device categories | 🟢 | Built-in event templates (from demo scenarios) carry schemas; not offered separately in the schema editor | S23 |
-| §11 | Warning thresholds used in UI/alerts | 🟡 | Stored; used by the device panel in S23 (not by rules: rules are explicit) | S23 |
+| §11 | Schema templates for common device categories | ✅ | Presets from 6 built-in templates in the schema editor and wizard (S23, ADR 0029) | — |
+| §11 | Warning thresholds used in UI/alerts | ✅ | Device panel warnings (S23); alert rules for alerts (S21) (S23, ADR 0029) | — |
 
 ## §13 Common operating picture and mapping
 
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §13 | Map-first COP, standard dashboard (no builder) | ✅ | `EventPage.tsx` Map tab | — |
-| §13 | Navigation: Overview, Live Map, Devices, Groups, Geofences, Alerts, Playback, Analytics, Reports, Data Export, Settings | 🟡 | Tabs: Map, Playback, Analytics, Reports, Schema, Devices, Alerts & rules, Data, Team, Settings. No Overview; groups and geofences are folded into other tabs | S26 |
+| §13 | Navigation: Overview, Live Map, Devices, Groups, Geofences, Alerts, Playback, Analytics, Reports, Data Export, Settings | 🟡 | Overview, Map, Playback, Analytics, Reports, Schema, Devices, Groups, Alerts & rules, Simulate, Data, Team, Settings. Geofences still on the Alerts tab (dedicated view with map tools in S24) | S24 |
 | §13 | MapLibre GL JS | ✅ | `MapView.tsx` | — |
 | §13 | Street map (OpenFreeMap default) | ✅ | `MAP_STYLE` | — |
 | §13 | Satellite imagery (configurable provider) | ⬜ | — | S24 |
@@ -239,7 +239,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §13 | Alternative map providers configurable | ⬜ | Hard-coded style URL | S24 |
 | §13 | Satellite/terrain with a real provider key | ⛔ | Needs owner key (§0.10); integration built in S24, shown unavailable until configured | — |
 | §13 | Device panel: name, id, groups, status, last seen, location, latest values | ✅ | Map tab detail panel; e2e | — |
-| §13 | Device panel: history graphs, trail, recent alerts, configuration | ⬜ | — | S23 |
+| §13 | Device panel: history graphs, trail, recent alerts, configuration | ✅ | History charts, trail on the map, recent alerts, configuration (S23, ADR 0029) | — |
 | §13 | Coalesced updates, no full history in browser | ✅ | ADR 0010 debounce; bounded history API | — |
 | §13 | Desktop, tablet, mobile | 🟡 | Responsive CSS; no systematic viewport review | S26 |
 | §13 | Map performance at 100 devices / 1 Hz | ⛔→S27 | Not measured | S27 |
@@ -310,10 +310,10 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §18 | Save schema, groups, geofences, map, rules | ✅ | templates.test | — |
 | §18 | Dashboard preferences, device configuration patterns | 🟡 | Not included | S23 |
 | §18 | No telemetry, credentials, annotations, reports | ✅ | ADR 0023; templates.test | — |
-| §18 | Explicit consent before saving locations/geofences | 🟢 | Consent checkbox in UI; verify server requires it | S28 |
-| §18 | Built-in: GPS tracking, drones, robotics, environmental, weather, search-and-rescue | 🟡 | Built-ins derived from 4 demo scenarios (drones, environment, robots, search-rescue); GPS tracking and weather station missing | S23 |
+| §18 | Explicit consent before saving locations/geofences | ✅ | Server requires `locationConsent` to keep geofences/map centre, else strips them; audit entry; templates.test (S23, ADR 0029) | — |
+| §18 | Built-in: GPS tracking, drones, robotics, environmental, weather, search-and-rescue | ✅ | Drones, environmental, robotics, search-and-rescue, GPS tracking, weather stations (S23, ADR 0029) | — |
 | §18 | Clones get new credentials, storage, lifecycle | ✅ | templates.test | — |
-| §18 | Template location privacy reviewed | ⬜ | — | S28 |
+| §18 | Template location privacy reviewed | ✅ | Consent gate and stripping by default (S23, ADR 0029) | — |
 | §18 | Private to owner | ✅ | templates.test | — |
 | §18 | Quick launch | ✅ | Create from template; e2e | — |
 
@@ -322,16 +322,16 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §19 | Containerized simulator through the real pipeline | ✅ | `services/simulator`; lifecycle.test | — |
-| §19 | Stationary, random, waypoint, formation, vehicle movement | 🟡 | CLI simulator: circular orbits only. Demo scenarios (`packages/shared/src/demo.ts`) cover drones/robots/sensors deterministically, but not as researcher options | S23 |
-| §19 | Configurable intervals; device count | 🟢 | CLI flags | S23 |
-| §19 | Battery depletion, sensor fluctuations | 🟡 | Demo scenarios only | S23 |
+| §19 | Stationary, random, waypoint, formation, vehicle movement | ✅ | Shared generator for CLI and dashboard; unit/scenarios.test (S23, ADR 0029) | — |
+| §19 | Configurable intervals; device count | ✅ | Dashboard form and CLI (S23, ADR 0029) | — |
+| §19 | Battery depletion, sensor fluctuations | ✅ | (S23, ADR 0029) | — |
 | §19 | Intermittent connectivity, offline buffering, delays, duplicates | ✅ | sim.ts offline/duplicates/out-of-order; lifecycle.test | — |
-| §19 | Geofence violations | 🟡 | Demo scenarios only | S23 |
-| §19 | Invalid payloads | ⬜ | — | S23 |
+| §19 | Geofence violations | ✅ | Route through the first geofence (S23, ADR 0029) | — |
+| §19 | Invalid payloads | ✅ | `invalidRate`; rejected messages visible in the inspector (S23, ADR 0029) | — |
 | §19 | Deterministic modes, seeds | ✅ | `mulberry32` seed | — |
-| §19 | Researcher-operated from the dashboard (start/pause/resume/stop, count, frequency, scenario) up to the device limit | ⬜ | Requires terminal + Docker today | S23 |
-| §19 | Simulated devices distinguished from physical | ⬜ | — | S23 |
-| §19 | Simulation applies normal quotas | ⬜ | — | S23 |
+| §19 | Researcher-operated from the dashboard (start/pause/resume/stop, count, frequency, scenario) up to the device limit | ✅ | Simulate tab: start/pause/resume/stop/remove devices, count, interval, scenario, faults, seed, duration; simulations.test, Playwright (S23, ADR 0029) | — |
+| §19 | Simulated devices distinguished from physical | ✅ | Flag in API/map/inspector/archive, badge in UI, unusable credentials (S23, ADR 0029) | — |
+| §19 | Simulation applies normal quotas | ✅ | Device cap (locked) and ingestion rate limits apply (`sim` protocol not exempt) (S23, ADR 0029) | — |
 | §19 | Launch Live Demo, 4 scenarios | ✅ | ADR 0021; demo.test, e2e | — |
 | §19 | Demo shows telemetry, maps, geofences, alerts, statistics, analytics, playback | ✅ | demo.test, e2e | — |
 | §19 | Isolated, bounded, rate-limited, shared stacks | ✅ | demo.test | — |
@@ -412,7 +412,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §25 | Private `conspectus-platform` repo | ⊘ | §0.4: one public monorepo replaces the split. | — |
 | §25 | `conspectus` portfolio README with screenshots, diagrams, lifecycle, challenges, ADRs, security, benchmarks, stack, methodology, links | 🟡 | README is short (41 lines), 3 screenshots, ADRs exist; no diagrams, benchmarks or case study | S30 |
 | §25 | `conspectus-sdk` | 🟡 | `sdk/python`, `sdk/javascript` self-contained with README, LICENSE, tests; packaging/publication docs in S30 | S30 |
-| §25 | `conspectus-simulator` package with Docker and scenarios | 🟡 | Self-contained `services/simulator`; no standalone README/Dockerfile | S23, S30 |
+| §25 | `conspectus-simulator` package with Docker and scenarios | 🟡 | Self-contained `services/simulator` with scenarios and CLI flags; standalone README/Dockerfile in S30 | S30 |
 | §25 | `conspectus-examples` | 🟡 | `examples/` self-contained with LICENSE and validation table; publication docs in S30 | S30 |
 | §25 | No secrets or private infrastructure in public components | ✅ | gitleaks in CI | — |
 | §25 | Licensing and third-party obligations | ✅ | THIRD_PARTY_LICENSES.md (update as deps change) | — |

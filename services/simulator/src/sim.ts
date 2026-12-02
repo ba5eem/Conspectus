@@ -3,6 +3,8 @@
  * extracted into its own repository. Drives the real ingestion API (REST, MQTT or WebSocket), including
  * batches, duplicates, out-of-order delivery, offline buffering and retry with backoff.
  */
+import { messageAt, type ScenarioConfig, type ScenarioKind } from './scenarios.ts';
+
 export interface SimDevice { deviceId: string; token: string }
 
 export interface SimOptions {
@@ -32,6 +34,8 @@ export interface SimOptions {
   wsUrl?: string;
   mqttUrl?: string;
   mqttCa?: string | Buffer;
+  /** Scenario generator (S23) instead of the default orbit: same scenarios as the dashboard simulator. */
+  scenario?: { kind: ScenarioKind; batteryDrainPerHour?: number; noise?: number; speedMps?: number };
 }
 
 export interface SimStats { generated: number; sent: number; accepted: number; duplicates: number; rejected: number; requests: number; retries: number; errors: string[] }
@@ -82,6 +86,12 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
   const buffers = o.devices.map(() => [] as Record<string, unknown>[]);
   const lastSent = o.devices.map(() => null as Record<string, unknown> | null);
   const url = `${o.apiUrl.replace(/\/$/, '')}/api/v1/ingest/${encodeURIComponent(o.slug)}/telemetry`;
+  const scenarioCfg: ScenarioConfig | null = o.scenario ? {
+    kind: o.scenario.kind, seed: o.seed, deviceCount: o.devices.length, intervalSeconds: o.stepSeconds, center: o.center, radiusMeters: o.radiusMeters,
+    speedMps: o.scenario.speedMps, batteryDrainPerHour: o.scenario.batteryDrainPerHour, noise: o.scenario.noise,
+    fields: [{ name: 'temperature', type: 'number', min: -10, max: 45 }, { name: 'flight_mode', type: 'string', enum: ['AUTO', 'LOITER'] }, { name: 'armed', type: 'boolean' }],
+    mapping: { latitude: o.fields.latitude, longitude: o.fields.longitude, altitude: 'altitude', battery: 'battery', speed: 'speed', heading: 'heading' },
+  } : null;
 
   // ---- MQTT transport ----
   const mqttClients = new Map<string, any>();
@@ -273,7 +283,9 @@ export async function runSimulation(opts: SimOptions): Promise<SimStats> {
 
   for (let step = 0; step < o.steps; step++) {
     for (let i = 0; i < o.devices.length; i++) {
-      const msg = makeMessage(o, o.devices[i].deviceId, i, step, start, runId);
+      const msg = scenarioCfg
+        ? messageAt(scenarioCfg, o.devices[i].deviceId, i, step, start.getTime() + step * o.stepSeconds * 1000, runId)
+        : makeMessage(o, o.devices[i].deviceId, i, step, start, runId);
       stats.generated++;
       buffers[i].push(msg);
       if (lastSent[i] && rand() < o.duplicateRate) buffers[i].push(lastSent[i]!); // retransmission

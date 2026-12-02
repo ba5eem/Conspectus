@@ -12,6 +12,8 @@ import { loadEventFor } from '../access.ts';
 import { disclosure } from './public.ts';
 import { effectiveMaxConcurrent, getPlatformSettings } from '../platform.ts';
 import { resolveTemplate } from './templates.ts';
+import { telemetrySchemaDef } from '#shared/telemetry.ts';
+import { blueprintSchema } from '#shared/templates.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 
 /** Free-beta limits shown to researchers (SPEC §4); the same values are enforced above. */
@@ -73,6 +75,8 @@ const createSchema = z.object({
   mapCenter: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), zoom: z.number().min(0).max(20).default(12) }).optional(),
   /** Event template (ADR 0023): built-in id or one of the caller's templates. */
   templateId: z.string().max(64).optional(),
+  /** Telemetry schema chosen in the creation wizard (S23); applied when the environment is ready. */
+  schema: telemetrySchemaDef.optional(),
 });
 
 export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
@@ -81,7 +85,11 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/events', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const b = parseBody(createSchema, req.body);
-    const template = b.templateId ? await resolveTemplate(ctx, user, b.templateId) : null;
+    const resolved = b.templateId ? await resolveTemplate(ctx, user, b.templateId) : null;
+    // A wizard-chosen schema overrides the template's (or forms a schema-only blueprint).
+    const template = b.schema
+      ? { name: resolved?.name ?? 'Setup wizard', blueprint: blueprintSchema.parse({ ...(resolved?.blueprint ?? {}), schema: b.schema }) }
+      : resolved;
     const mapCenter = b.mapCenter ?? template?.blueprint.mapCenter ?? { lat: 0, lon: 0, zoom: 2 };
     const slugErr = validateSlug(b.slug);
     if (slugErr) throw new HttpError(400, 'invalid_slug', slugErr);
@@ -152,6 +160,31 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     await wake();
     reply.code(201);
     return { event: eventDto(ctx, ev) };
+  });
+
+  /**
+   * Capacity check for the creation wizard (S23): would this window be admitted right now? The same
+   * rules as POST /api/events (platform overlap, the account's overlapping-event limit); nothing is reserved.
+   */
+  app.get('/api/events/capacity-check', async (req) => {
+    const user = await requireUser(ctx, req);
+    const q = parseBody(z.object({ startsAt: z.coerce.date(), endsAt: z.coerce.date(), preflightDays: z.coerce.number().int().min(0).max(7).default(7) }), req.query);
+    const { provisionAt, expiresAt } = computeWindows(q.startsAt, q.endsAt, q.preflightDays * 86400, DEFAULT_POST_EVENT_SECONDS);
+    const platform = await getPlatformSettings(ctx);
+    const max = effectiveMaxConcurrent(ctx, platform);
+    const [{ n }] = await ctx.sql`SELECT count(*)::int AS n FROM events WHERE state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+    const [{ own }] = await ctx.sql`SELECT count(*)::int AS own FROM events WHERE owner_id = ${user.id} AND state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+    const [quota] = await ctx.sql`SELECT event_quota FROM users WHERE id = ${user.id}`;
+    const accountLimit = quota?.event_quota ?? ctx.cfg.beta.maxOverlappingEventsPerAccount;
+    const liveHours = (q.endsAt.getTime() - q.startsAt.getTime()) / 3600_000;
+    const problems = [
+      ...(platform.eventCreationPaused ? ['Event creation is paused by the platform operator.'] : []),
+      ...(n >= max ? [`Platform capacity is full for this window (${n} of ${max} environments reserved).`] : []),
+      ...(accountLimit > 0 && own >= accountLimit ? [`Your account already holds ${own} event(s) overlapping this window (limit ${accountLimit}).`] : []),
+      ...(liveHours > ctx.cfg.beta.maxLiveSeconds / 3600 ? [`The free beta allows at most ${ctx.cfg.beta.maxLiveSeconds / 3600} hours of live operation.`] : []),
+      ...(q.endsAt <= q.startsAt ? ['The end must be after the start.'] : []),
+    ];
+    return { available: problems.length === 0, problems, window: { provisionAt, expiresAt }, platform: { reserved: n, max }, account: { overlapping: own, limit: accountLimit } };
   });
 
   app.get('/api/events', async (req) => {

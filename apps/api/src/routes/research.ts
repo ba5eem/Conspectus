@@ -136,6 +136,14 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const { db } = await scope(req);
     return { schema: await latestSchema(db) };
   });
+  /** Schema history (SPEC §11): every version stays, and each message keeps the version it was validated with. */
+  app.get('/api/events/:id/schema/versions', async (req) => {
+    const { db } = await scope(req);
+    const rows = await db`SELECT v.version, v.created_at, jsonb_array_length(v.definition -> 'fields') AS fields,
+        (SELECT count(*)::int FROM telemetry_raw r WHERE r.schema_version = v.version) AS messages
+      FROM schema_versions v ORDER BY v.version DESC LIMIT 50`;
+    return { versions: rows.map((r: any) => ({ version: r.version, createdAt: r.created_at, fields: r.fields, messages: r.messages })) };
+  });
   app.put('/api/events/:id/schema', async (req) => {
     const { db } = await scope(req);
     const def = parseBody(telemetrySchemaDef, req.body);
@@ -245,6 +253,68 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
       WHERE ${q.device ? db`d.device_key = ${q.device}` : db`true`}
       ORDER BY r.measured_at DESC LIMIT ${limit}`;
     return { messages: rows.map((r: any) => ({ deviceId: r.device_key, messageId: r.message_id, measuredAt: r.measured_at, receivedAt: r.received_at, isTest: r.is_test, payload: r.payload })) };
+  });
+
+  /**
+   * Live telemetry inspector (S23, SPEC §12): accepted and rejected messages interleaved, plus per-device
+   * connection status, last seen, measured reporting interval and last refusal. Bounded queries only.
+   */
+  app.get('/api/events/:id/inspector', async (req) => {
+    const { ev, db, role } = await scope(req);
+    const accepted = await db`
+      SELECT d.device_key, r.message_id, r.measured_at, r.received_at, r.is_test, r.schema_version, r.payload
+      FROM telemetry_raw r JOIN devices d ON d.id = r.device_id ORDER BY r.id DESC LIMIT 40`;
+    const rejected = await db`
+      SELECT x.id, d.device_key, x.received_at, x.errors, x.payload FROM telemetry_rejected x LEFT JOIN devices d ON d.id = x.device_id ORDER BY x.id DESC LIMIT 20`;
+    const devices = await db`
+      SELECT d.device_key, d.simulated, d.revoked_at, d.expected_interval_seconds, s.received_at, s.measured_at, s.message_count,
+        (SELECT count(*)::int FROM telemetry_raw r WHERE r.device_id = d.id AND r.received_at > now() - interval '10 minutes') AS recent,
+        (SELECT EXTRACT(EPOCH FROM (max(t.measured_at) - min(t.measured_at))) / NULLIF(count(*) - 1, 0)
+           FROM (SELECT measured_at FROM telemetry_raw r WHERE r.device_id = d.id ORDER BY r.id DESC LIMIT 20) t) AS mean_interval_s
+      FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key LIMIT 200`;
+    const conn = role === 'observer' ? [] : await Promise.all(devices.map((d: any) => ctx.redis.hgetall(`ev:${ev.id}:conn:${d.device_key}`)));
+    const now = Date.now();
+    const recent = [
+      ...accepted.map((r: any) => ({ kind: 'accepted', deviceId: r.device_key, messageId: r.message_id, measuredAt: r.measured_at, receivedAt: r.received_at,
+        delaySeconds: Math.round((new Date(r.received_at).getTime() - new Date(r.measured_at).getTime()) / 100) / 10, test: r.is_test, schemaVersion: r.schema_version, payload: r.payload })),
+      ...rejected.map((r: any) => ({ kind: 'rejected', deviceId: r.device_key, receivedAt: r.received_at, errors: r.errors, payload: role === 'observer' ? undefined : r.payload })),
+    ].sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()).slice(0, 50);
+    return {
+      recent,
+      devices: devices.map((d: any, i: number) => ({
+        deviceId: d.device_key, simulated: !!d.simulated, revoked: !!d.revoked_at,
+        online: d.received_at ? now - new Date(d.received_at).getTime() < onlineWindowMs(d.expected_interval_seconds, ev.expected_interval_seconds) : false,
+        lastReceivedAt: d.received_at, lastMeasuredAt: d.measured_at, messageCount: Number(d.message_count ?? 0), messagesLast10Min: d.recent,
+        meanIntervalSeconds: d.mean_interval_s === null ? null : Math.round(Number(d.mean_interval_s) * 10) / 10,
+        expectedIntervalSeconds: d.expected_interval_seconds ?? ev.expected_interval_seconds ?? null,
+        lastProtocol: conn[i]?.last_ok_protocol ?? (d.simulated ? 'sim' : null),
+        lastFailure: conn[i]?.last_fail_at ? { at: conn[i].last_fail_at, reason: conn[i].last_fail_reason, protocol: conn[i].last_fail_protocol } : null,
+      })),
+    };
+  });
+
+  /** Recent history for the device panel (S23): numeric series (sampled to ≤ 300 points), trail, alerts. */
+  app.get('/api/events/:id/devices/:deviceId/series', async (req) => {
+    const { db } = await scope(req);
+    const { deviceId } = req.params as { deviceId: string };
+    const minutes = Math.min(Math.max(Number((req.query as any).minutes ?? 60) || 60, 5), 72 * 60);
+    const [d] = await db`SELECT id FROM devices WHERE device_key = ${deviceId}`;
+    if (!d) throw new HttpError(404, 'not_found');
+    const schema = await latestSchema(db);
+    const numeric = (schema?.definition.fields ?? []).filter((f) => (f.type === 'number' || f.type === 'integer') && f.visualization !== 'none').map((f) => f.name).slice(0, 12);
+    const rows = await db.begin('read only', async (tx: any) => {
+      await tx`SET LOCAL statement_timeout = '5s'`;
+      const [{ n }] = await tx`SELECT count(*)::int AS n FROM telemetry_raw WHERE device_id = ${d.id} AND measured_at > now() - ${minutes + ' minutes'}::interval`;
+      const stride = Math.max(1, Math.ceil(n / 300));
+      return tx`SELECT measured_at, payload, lat, lon FROM (
+          SELECT measured_at, payload, lat, lon, row_number() OVER (ORDER BY measured_at) AS rn
+          FROM telemetry_raw WHERE device_id = ${d.id} AND measured_at > now() - ${minutes + ' minutes'}::interval) t
+        WHERE (rn - 1) % ${stride} = 0 ORDER BY measured_at`;
+    });
+    const series: Record<string, [string, number][]> = Object.fromEntries(numeric.map((f) => [f, []]));
+    for (const r of rows) for (const f of numeric) { const v = r.payload[f]; if (typeof v === 'number') series[f].push([r.measured_at, v]); }
+    const alerts = (await loadAlerts(db)).filter((a: any) => a.deviceId === deviceId).slice(0, 8);
+    return { minutes, series, trail: rows.filter((r: any) => r.lat !== null).map((r: any) => [r.lon, r.lat]), alerts, sampled: rows.length };
   });
 
   app.get('/api/events/:id/rejected', async (req) => {

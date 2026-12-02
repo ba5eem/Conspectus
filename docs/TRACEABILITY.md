@@ -250,3 +250,16 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | Python SDK (REST, MQTT, SQLite buffer) | `sdk/python` | `docker compose --profile sdk run --rm sdk-python` (7) | ✅ |
 | JavaScript SDK (REST, WS, MQTT, file/localStorage buffer) | `sdk/javascript` | `integration/sdk-js.test.ts` (5) | ✅ |
 | Examples (cURL, MQTT, ESP32, Arduino, Raspberry Pi, payloads) | `examples/` | `integration/examples.test.ts` (3); firmware not hardware-validated | ✅ / ⚠️ hardware |
+
+## S23: Simulator and setup screens
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Deterministic scenarios (5 kinds, faults, seeds), shared CLI and platform | `services/simulator/src/scenarios.ts`, CLI `--scenario` | `unit/scenarios.test.ts`, simulations.test (CLI) | ✅ |
+| Dashboard simulator through the genuine pipeline, flagged, under quotas | `apps/api/src/simulations.ts`, event migration 0011, `SimulateTab` | `integration/simulations.test.ts`, Playwright simulator flow | ✅ |
+| Live inspector | `/inspector`, `InspectorPanel` | `integration/setup.test.ts` | ✅ |
+| Creation wizard with capacity check, schema preset, access | `Wizard.tsx`, `/events/capacity-check`, `schema` on create | setup.test, Playwright wizard | ✅ |
+| Schema editor (all options, presets, history) | `SchemaTab`, `/schema/versions` | setup.test | ✅ |
+| Device panel history, trail, alerts, warnings, visualization | `DeviceHistory`, `FieldValue`, `/devices/:id/series` | setup.test | ✅ |
+| Overview and Groups tabs | `OverviewTab`, `GroupsTab` | Playwright simulator flow | ✅ |
+| Template location consent (server) and two new built-ins | `routes/templates.ts`, `templates.ts` | templates.test, setup.test | ✅ |

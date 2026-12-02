@@ -43,10 +43,20 @@ export function registerTemplates(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/events/:id/save-template', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'edit');
-    const b = parseBody(z.object({ name: z.string().trim().min(1).max(80), description: z.string().max(500).default('') }), req.body);
+    const b = parseBody(z.object({
+      name: z.string().trim().min(1).max(80), description: z.string().max(500).default(''),
+      /**
+       * Geographic data (geofences, map centre) outlives the event in a template, so it is saved only with
+       * explicit consent (SPEC §18). Without it the template keeps schema, groups and rules only.
+       */
+      includeLocations: z.boolean().default(false),
+      locationConsent: z.boolean().default(false),
+    }).refine((x) => !x.includeLocations || x.locationConsent, { message: 'saving geofences and the map location requires locationConsent: true', path: ['locationConsent'] }), req.body);
     const [{ n }] = await ctx.sql`SELECT count(*)::int AS n FROM event_templates WHERE owner_id = ${user.id}`;
     if (n >= 50) throw new HttpError(409, 'too_many_templates', 'at most 50 templates per account');
-    const bp = await snapshotBlueprint(ctx.eventDbs.get(ev), ev);
+    const full = await snapshotBlueprint(ctx.eventDbs.get(ev), ev);
+    const bp = b.includeLocations ? full : { ...full, geofences: [], mapCenter: undefined };
+    if (b.includeLocations) await ctx.sql`INSERT INTO audit_log (actor, action, event_id, detail) VALUES (${user.email}, 'template.saved_with_locations', ${ev.id}, ${ctx.sql.json({ name: b.name, geofences: full.geofences.length })})`;
     const [row] = await ctx.sql`INSERT INTO event_templates (owner_id, name, description, blueprint) VALUES (${user.id}, ${b.name}, ${b.description}, ${ctx.sql.json(bp as any)}) RETURNING id`;
     reply.code(201);
     return { template: { id: row.id, name: b.name, description: b.description, builtIn: false, contents: summarize(bp) } };

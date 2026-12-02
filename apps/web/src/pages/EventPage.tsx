@@ -7,14 +7,16 @@ import { AnalyticsTab } from './Analytics';
 import { ReportsTab } from './Reports';
 import { StateBadge } from './Dashboard';
 import { ConnectPanel, DeviceDiagnostics } from './Connect';
+import { DeviceHistory, FieldValue, InspectorPanel, OverviewTab, SimulateTab } from './Setup';
+import { SCHEMA_PRESETS } from '#shared/templates.ts';
 
 const LIVE = ['preflight', 'active', 'post_event'];
-const TABS = ['Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Team', 'Settings'] as const;
+const TABS = ['Overview', 'Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Groups', 'Alerts & rules', 'Simulate', 'Data', 'Team', 'Settings'] as const;
 type Tab = (typeof TABS)[number];
 /** Role-based UI (ADR 0017); the server enforces the same rules. */
 export const canEdit = (ev: any) => ev.role === 'owner' || ev.role === 'admin';
 export const isOwner = (ev: any) => ev.role === 'owner';
-const tabsFor = (ev: any): readonly Tab[] => TABS.filter((t) => (t === 'Settings' ? isOwner(ev) : t === 'Team' ? canEdit(ev) : true));
+const tabsFor = (ev: any): readonly Tab[] => TABS.filter((t) => (t === 'Settings' ? isOwner(ev) : t === 'Team' || t === 'Simulate' ? canEdit(ev) : true));
 
 export function EventPage({ id }: { id: string }) {
   const [ev, setEv] = useState<any>(null);
@@ -49,7 +51,10 @@ export function EventPage({ id }: { id: string }) {
         <>
           {!canEdit(ev) && <p className="card notice small" data-testid="observer-note">You are an <strong>observer</strong> of this event: you can view the map, playback, analytics, alerts and reports, but not change anything or export raw data.</p>}
           <div className="tabs">{tabsFor(ev).map((t) => <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
+          {tab === 'Overview' && <OverviewTab ev={ev} onTab={(t) => setTab(t as Tab)} />}
           {tab === 'Map' && <MapTab ev={ev} />}
+          {tab === 'Groups' && <GroupsTab ev={ev} />}
+          {tab === 'Simulate' && canEdit(ev) && <SimulateTab ev={ev} />}
           {tab === 'Playback' && <PlaybackTab ev={ev} />}
           {tab === 'Analytics' && <AnalyticsTab ev={ev} />}
           {tab === 'Reports' && <ReportsTab ev={ev} />}
@@ -112,6 +117,7 @@ function MapTab({ ev }: { ev: any }) {
   const [draft, setDraft] = useState<[number, number][]>([]);
   const [fenceName, setFenceName] = useState('');
   const [error, setError] = useState('');
+  const [trail, setTrail] = useState<[number, number][]>([]);
 
   const loadFences = () => api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
   useEffect(() => {
@@ -141,7 +147,8 @@ function MapTab({ ev }: { ev: any }) {
     <div className="cop">
       <div className="map-wrap">
         <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={shown} geofences={fences} selected={selected}
-          onSelect={setSelected} drawing={drawing} draft={draft} onDraftPoint={(p) => setDraft((d) => [...d, p])} />
+          onSelect={setSelected} drawing={drawing} draft={draft} onDraftPoint={(p) => setDraft((d) => [...d, p])}
+          trails={selected && trail.length > 1 ? [{ deviceId: selected, coords: trail }] : []} />
         {canEdit(ev) && <div className="map-tools card">
           {!drawing ? <button className="small-btn" onClick={() => { setDrawing(true); setDraft([]); }}>Draw geofence</button> : (
             <>
@@ -173,16 +180,20 @@ function MapTab({ ev }: { ev: any }) {
         {dev ? (
           <div className="card detail" data-testid="device-detail">
             <div className="detail-head"><h3>{dev.deviceId}</h3><button className="ghost small-btn" onClick={() => setSelected(null)}>×</button></div>
-            <p className="muted small">{dev.name || 'Unnamed device'} · {dev.revoked ? 'revoked' : dev.online ? 'online' : 'offline'} · last measured {relative(dev.lastMeasuredAt)}</p>
+            <p className="muted small">{dev.simulated && <span className="badge sim">simulated</span>} {dev.name || 'Unnamed device'} · {dev.revoked ? 'revoked' : dev.online ? 'online' : 'offline'} · last measured {relative(dev.lastMeasuredAt)}
+              {dev.groupIds?.length > 0 && <> · {groups.filter((g) => dev.groupIds.includes(g.id)).map((g) => g.name).join(', ')}</>}
+              {dev.expectedIntervalSeconds && <> · expected every {dev.expectedIntervalSeconds} s</>}</p>
             {dev.position && <p className="small">📍 {dev.position.lat.toFixed(5)}, {dev.position.lon.toFixed(5)} <span className="muted">({dev.position.source})</span></p>}
             <table className="kv"><tbody>
               {Object.entries(dev.values).filter(([k]) => !['message_id', 'device_id', 'timestamp'].includes(k)).map(([k, v]) => {
                 const f: any = units[k];
                 const warn = f && typeof v === 'number' && ((f.warningMax !== undefined && v > f.warningMax) || (f.warningMin !== undefined && v < f.warningMin));
-                return <tr key={k} className={warn ? 'warn' : ''}><th>{f?.label ?? k}</th><td>{String(v)}{f?.unit ? ` ${f.unit}` : ''}</td></tr>;
+                if (f?.visualization === 'none') return null;
+                return <tr key={k} className={warn ? 'warn' : ''} title={warn ? `Outside the warning range (${f.warningMin ?? '−∞'} – ${f.warningMax ?? '∞'})` : undefined}><th>{f?.label ?? k}</th><td><FieldValue f={f} v={v} />{warn ? ' ⚠' : ''}</td></tr>;
               })}
             </tbody></table>
             <p className="small muted">{dev.messageCount} messages · {dev.lateCount} late arrivals</p>
+            <DeviceHistory ev={ev} deviceId={dev.deviceId} schema={schema} onTrail={setTrail} />
             <h4>Recent messages</h4>
             <ul className="recent">{recent.map((m) => <li key={m.messageId} className="small"><code>{m.messageId}</code> {fmt(m.measuredAt)} {m.isTest && <span className="badge">test</span>}</li>)}</ul>
           </div>
@@ -235,20 +246,24 @@ function SchemaTab({ ev }: { ev: any }) {
   return (
     <div className="card">
       <div className="detail-head"><h3>Telemetry schema {version !== null && <span className="muted small">v{version}</span>}</h3>
-        <button className="ghost small-btn" onClick={() => setDef(TEMPLATE)}>Use drone template</button></div>
+        <select className="small-input" value="" onChange={(e) => { if (e.target.value === '__drone') return setDef(TEMPLATE); const p = SCHEMA_PRESETS.find((x) => x.id === e.target.value); if (p) setDef(structuredClone(p.schema)); }} aria-label="Start from a preset" data-testid="schema-presets">
+          <option value="">Start from a preset…</option><option value="__drone">Drone (classic)</option>{SCHEMA_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
       <p className="muted small">Define the fields your devices send. Envelope keys <code>message_id</code>, <code>device_id</code> and <code>timestamp</code> are always required by ingestion.</p>
       <table className="grid">
-        <thead><tr><th>Field</th><th>Type</th><th>Unit</th><th>Req.</th><th>Min</th><th>Max</th><th>Enum (comma)</th><th>Warn &gt;</th><th /></tr></thead>
+        <thead><tr><th>Field</th><th>Label</th><th>Type</th><th>Unit</th><th>Req.</th><th>Min</th><th>Max</th><th>Enum (comma)</th><th title="Highlight values below">Warn &lt;</th><th title="Highlight values above">Warn &gt;</th><th>Show as</th><th /></tr></thead>
         <tbody>{def.fields.map((f: any, i: number) => (
           <tr key={i}>
-            <td><input value={f.name} onChange={(e) => upd(i, 'name', e.target.value)} /></td>
+            <td><input value={f.name} onChange={(e) => upd(i, 'name', e.target.value)} aria-label="Field name" /></td>
+            <td><input value={f.label ?? ''} onChange={(e) => upd(i, 'label', e.target.value)} aria-label="Display label" title={f.description ?? ''} /></td>
             <td><select value={f.type} onChange={(e) => upd(i, 'type', e.target.value)}>{FIELD_TYPES.map((t) => <option key={t}>{t}</option>)}</select></td>
             <td><input value={f.unit ?? ''} onChange={(e) => upd(i, 'unit', e.target.value)} /></td>
             <td><input type="checkbox" checked={!!f.required} onChange={(e) => upd(i, 'required', e.target.checked)} /></td>
             <td><input type="number" value={f.min ?? ''} onChange={(e) => upd(i, 'min', e.target.value === '' ? '' : Number(e.target.value))} /></td>
             <td><input type="number" value={f.max ?? ''} onChange={(e) => upd(i, 'max', e.target.value === '' ? '' : Number(e.target.value))} /></td>
             <td><input value={(f.enum ?? []).join(',')} onChange={(e) => upd(i, 'enum', e.target.value ? e.target.value.split(',').map((s) => s.trim()) : '')} /></td>
-            <td><input type="number" value={f.warningMax ?? ''} onChange={(e) => upd(i, 'warningMax', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+            <td><input type="number" value={f.warningMin ?? ''} onChange={(e) => upd(i, 'warningMin', e.target.value === '' ? '' : Number(e.target.value))} aria-label="Warning below" /></td>
+            <td><input type="number" value={f.warningMax ?? ''} onChange={(e) => upd(i, 'warningMax', e.target.value === '' ? '' : Number(e.target.value))} aria-label="Warning above" /></td>
+            <td><select value={f.visualization ?? ''} onChange={(e) => upd(i, 'visualization', e.target.value)} aria-label="Default visualization"><option value="">auto</option><option value="line">chart</option><option value="gauge">gauge</option><option value="text">text</option><option value="none">hidden</option></select></td>
             <td><button className="ghost small-btn" onClick={() => setDef((d: any) => ({ ...d, fields: d.fields.filter((_: any, j: number) => j !== i) }))}>×</button></td>
           </tr>
         ))}</tbody>
@@ -268,9 +283,30 @@ function SchemaTab({ ev }: { ev: any }) {
         </label>
       </div>
       {canEdit(ev) ? <><button onClick={save}>Save new schema version</button> {msg && <span className="small">{msg}</span>}</> : <p className="muted small">Read-only (observer).</p>}
+      <SchemaVersions ev={ev} version={version} />
       {canEdit(ev) && <SaveTemplate ev={ev} />}
     </div>
   );
+}
+
+/** Schema history: older data keeps the version it was validated against (SPEC §11). */
+function SchemaVersions({ ev, version }: { ev: any; version: number | null }) {
+  const [list, setList] = useState<any[]>([]);
+  useEffect(() => { api.get(`/api/events/${ev.id}/schema/versions`).then((r) => setList(r.versions), () => {}); }, [ev.id, version]);
+  if (list.length < 2) return null;
+  return (
+    <details className="small versions"><summary>Schema history ({list.length} versions)</summary>
+      <table className="grid"><thead><tr><th>Version</th><th>Saved</th><th>Fields</th><th>Messages validated with it</th></tr></thead>
+        <tbody>{list.map((v) => <tr key={v.version}><td>v{v.version}</td><td>{fmt(v.createdAt, ev.timezone)}</td><td>{v.fields}</td><td className="tabular">{v.messages}</td></tr>)}</tbody></table>
+    </details>
+  );
+}
+
+function GroupsTab({ ev }: { ev: any }) {
+  const [devices, setDevices] = useState<any[]>([]);
+  const load = () => api.get(`/api/events/${ev.id}/devices`).then((r) => setDevices(r.devices));
+  useEffect(() => { load(); }, [ev.id]);
+  return <div className="narrow"><GroupsPanel ev={ev} devices={devices} onChange={load} /></div>;
 }
 
 function DevicesTab({ ev }: { ev: any }) {
@@ -523,6 +559,8 @@ function DataTab({ ev }: { ev: any }) {
   -H "Content-Type: application/json" \\
   -d '{"message_id":"drone-001-0001","device_id":"drone-001","timestamp":"${new Date().toISOString()}","latitude":${ev.mapCenter.lat},"longitude":${ev.mapCenter.lon},"battery":78}'`;
   return (
+    <>
+    <InspectorPanel ev={ev} />
     <div className="grid-2">
       <div className="card">
         {canEdit(ev) ? <>
@@ -564,6 +602,7 @@ function DataTab({ ev }: { ev: any }) {
           {rejected.length === 0 && <li className="muted small">None.</li>}</ul>
       </div>
     </div>
+    </>
   );
 }
 
@@ -878,13 +917,15 @@ function GroupsPanel({ ev, devices, onChange }: { ev: any; devices: any[]; onCha
 function SaveTemplate({ ev }: { ev: any }) {
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
+  const [locations, setLocations] = useState(false);
   async function save() {
-    try { const r = await api.post(`/api/events/${ev.id}/save-template`, { name }); setMsg(`Saved "${r.template.name}": ${r.template.contents.fields} fields, ${r.template.contents.groups} groups, ${r.template.contents.geofences} geofences, ${r.template.contents.rules} rules.`); setName(''); } catch (e) { setMsg(errorText(e)); }
+    try { const r = await api.post(`/api/events/${ev.id}/save-template`, { name, includeLocations: locations, locationConsent: locations }); setLocations(false); setMsg(`Saved "${r.template.name}": ${r.template.contents.fields} fields, ${r.template.contents.groups} groups, ${r.template.contents.geofences} geofences, ${r.template.contents.rules} rules.`); setName(''); } catch (e) { setMsg(errorText(e)); }
   }
   return (
     <div className="card form" data-testid="save-template">
       <h3>Save as template</h3>
       <p className="muted small">Reuse this event's schema, groups, geofences, alert rules and map view for future events. Devices, data and credentials are not included.</p>
+      <label className="check small" data-testid="template-locations"><input type="checkbox" checked={locations} onChange={(e) => setLocations(e.target.checked)} /> Also keep this event's geofences and map location. I understand they will be stored in my account after the event and its data are deleted.</label>
       <div className="row"><input placeholder="Template name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /><button className="small-btn" disabled={!name.trim()} onClick={save}>Save template</button></div>
       {msg && <p className="small">{msg}</p>}
     </div>

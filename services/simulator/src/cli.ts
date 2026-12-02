@@ -17,6 +17,8 @@ const { values } = parseArgs({
     protocol: { type: 'string', default: 'http' },
     mqtt: { type: 'string', default: process.env.MQTT_URL ?? 'mqtt://api:1883' },
     ws: { type: 'string' },
+    scenario: { type: 'string' },
+    seed: { type: 'string', default: '42' },
     help: { type: 'boolean', default: false },
   },
 });
@@ -37,7 +39,9 @@ Usage: docker compose --profile sim run --rm simulator --event <slug> --device <
   --protocol P         http (default), mqtt, ws, ttn or chirpstack
                        (ttn/chirpstack: --device <DevEUI>:<integration token>; sends network-server webhooks)
   --ws URL             WebSocket base URL (default: --api with http→ws)
-  --mqtt URL           MQTT broker URL (default mqtt://api:1883; use mqtts://... for TLS)`);
+  --mqtt URL           MQTT broker URL (default mqtt://api:1883; use mqtts://... for TLS)
+  --scenario KIND      stationary, random_walk, waypoints, formation or vehicle (default: circular orbits)
+  --seed N             random seed (same seed, same data; default 42)`);
   process.exit(values.help ? 0 : 1);
 }
 
@@ -56,6 +60,8 @@ const stats = await runSimulation({
   steps, intervalMs: Number(values.interval), stepSeconds: Number(values['step-seconds']),
   startTime: values.live ? new Date() : undefined, log: console.log,
   protocol: (['mqtt', 'ws', 'ttn', 'chirpstack'] as const).find((p) => p === values.protocol) ?? 'http', mqttUrl: values.mqtt, wsUrl: values.ws,
+  seed: Number(values.seed),
+  ...(values.scenario ? { scenario: { kind: values.scenario as any } } : {}),
 });
 console.log(JSON.stringify(stats, null, 2));
 process.exit(stats.errors.length ? 2 : 0);

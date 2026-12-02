@@ -263,3 +263,13 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | Device panel history, trail, alerts, warnings, visualization | `DeviceHistory`, `FieldValue`, `/devices/:id/series` | setup.test | ✅ |
 | Overview and Groups tabs | `OverviewTab`, `GroupsTab` | Playwright simulator flow | ✅ |
 | Template location consent (server) and two new built-ins | `routes/templates.ts`, `templates.ts` | templates.test, setup.test | ✅ |
+
+## S24: Map tools
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Basemaps (streets/light/dark, satellite when configured), terrain/3D, fallback | `MapView.tsx`, `packages/shared/src/mapproviders.ts` | `unit/geo.test.ts` (providers), Playwright map tools (screenshots) | ✅ (satellite ⛔ key) |
+| Clustering, icons/colours, altitude labels and 3D columns | `MapView.tsx`, `PATCH /devices/:id`, event migration 0012 | mapfeatures.test, Playwright | ✅ |
+| Measure distance/area; polygon, circle, rectangle; markers; routes | `MapTools.tsx`, `packages/shared/src/geo.ts` | unit/geo.test, Playwright | ✅ |
+| GeoJSON/KML import as overlays or geofences, validated | `parseImport`, `routes/mapfeatures.ts` | unit/geo.test, mapfeatures.test (adversarial) | ✅ |
+| Layers, fit, value filter, Geofences tab | `MapToolbar`, `MapTab`, `GeofencesTab` | Playwright | ✅ |

@@ -27,6 +27,13 @@ x-app-env: &app-env
   BETA_EVENTS_PER_ACCOUNT: ${BETA_EVENTS_PER_ACCOUNT:-1}
   INGEST_DEVICE_MSGS_PER_10S: ${INGEST_DEVICE_MSGS_PER_10S:-300}
   INGEST_EVENT_MSGS_PER_10S: ${INGEST_EVENT_MSGS_PER_10S:-3000}
+  # Map providers (S24, docs/map-providers.md). Streets: OpenFreeMap by default. Satellite and terrain are
+  # unavailable unless configured. Dev default terrain: AWS Open Data terrain tiles (no key; attribution required).
+  MAP_SATELLITE_TILES: ${MAP_SATELLITE_TILES:-}
+  MAP_SATELLITE_ATTRIBUTION: ${MAP_SATELLITE_ATTRIBUTION:-}
+  MAP_TERRAIN_TILES: "${MAP_TERRAIN_TILES-https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png}"
+  MAP_TERRAIN_ENCODING: ${MAP_TERRAIN_ENCODING:-terrarium}
+  MAP_TERRAIN_ATTRIBUTION: "${MAP_TERRAIN_ATTRIBUTION-Terrain Tiles (AWS Open Data; Mapzen and contributors - SRTM, GMTED, ETOPO1, others)}"
   # Dev only: every test logs in from one container IP. Production default is 30 per 15 min.
   AUTH_LIMIT_PER_IP: ${AUTH_LIMIT_PER_IP:-1000}
   # Platform operators (ADR 0019): comma-separated emails. Dev default only; set your own in .env.

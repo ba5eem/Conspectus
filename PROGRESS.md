@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S24 Map tools (S20–S23 complete, committed locally on `main`; not pushed per SPEC §0.12).
-**Next task:** S24: layer switcher and provider config (satellite/terrain unavailable until keyed), clustering, measure distance/area, circle/rectangle drawing, waypoints/markers, GeoJSON/KML import (validated), fit-to-devices, tile fallback, Geofences tab, value filters.
+**Current milestone:** S25 Capacity and scheduling (S20–S24 complete, committed locally on `main`; not pushed per SPEC §0.12).
+**Next task:** S25: availability calendar API/UI, alternatives on refusal, waiting list, reservation confirmation and cancellation, reserved vs opportunistic vs emergency ingestion rates (per-event allowance from expected devices × interval), worker-backlog and disk based throttling, per-event storage quota, operator reservations view, container network bytes.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`).
 
 ## Log
@@ -152,3 +152,8 @@ None.
 ### 2026-12-02: S23 simulator and setup screens (local commits)
 - Deterministic scenario generator shared by the CLI (`--scenario`, `--seed`) and a dashboard simulator (API runner, event-DB state, flagged devices, quotas apply, pause/resume/stop deliver buffered data). Live inspector, 6-step creation wizard with capacity check, schema form editor with presets and history, device panel history/trail/alerts/warnings/visualization, Overview and Groups tabs, GPS-tracking and weather-station templates, server-enforced template location consent (was missing). ADR 0029.
 - Tests: simulations 4/4, setup 5/5, scenarios unit 4/4, templates updated (six built-ins, consent), Playwright 12/12 (new wizard test, template test updated for the wizard). New Playwright simulator test written; runs with the S26 visual pass.
+
+### 2026-12-02: S24 map tools (local commit)
+- MapView rebuilt on the same props: base styles (OpenFreeMap streets/light/dark; satellite when configured), offline-grid fallback, clustering, SDF device icons and colours, altitude labels and 3D columns, terrain (keyless AWS terrain tiles in dev). Map toolbar: layers, fit, distance/area, polygon/circle/rectangle geofences, markers, routes, GeoJSON/KML import (browser parse + API validation). Geofences tab (rename, disable), value filter, `map_features`, device PATCH. ADR 0030, docs/map-providers.md.
+- Found and fixed in browser tests: leaving the Map tab crashed the page (toolbar cleanup touched the removed map); toolbar labels inherited the column layout; labels were unreadable on the dark basemap.
+- Tests: geo unit 8/8, mapfeatures 5/5, Playwright map-tools and live-map flows pass; screenshots reviewed (2D dark basemap; 3D terrain and altitude).

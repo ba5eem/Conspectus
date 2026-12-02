@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorText, fmt, navigate, relative } from '../api';
 import { MapView } from '../MapView';
+import { DEFAULT_VIEW, MapToolbar, type ViewOptions } from '../MapTools';
+import { useMapProviders } from '../providers';
 import { useLiveState } from '../live';
 import { PlaybackTab } from './Playback';
 import { AnalyticsTab } from './Analytics';
@@ -11,7 +13,7 @@ import { DeviceHistory, FieldValue, InspectorPanel, OverviewTab, SimulateTab } f
 import { SCHEMA_PRESETS } from '#shared/templates.ts';
 
 const LIVE = ['preflight', 'active', 'post_event'];
-const TABS = ['Overview', 'Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Groups', 'Alerts & rules', 'Simulate', 'Data', 'Team', 'Settings'] as const;
+const TABS = ['Overview', 'Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Groups', 'Geofences', 'Alerts & rules', 'Simulate', 'Data', 'Team', 'Settings'] as const;
 type Tab = (typeof TABS)[number];
 /** Role-based UI (ADR 0017); the server enforces the same rules. */
 export const canEdit = (ev: any) => ev.role === 'owner' || ev.role === 'admin';
@@ -54,6 +56,7 @@ export function EventPage({ id }: { id: string }) {
           {tab === 'Overview' && <OverviewTab ev={ev} onTab={(t) => setTab(t as Tab)} />}
           {tab === 'Map' && <MapTab ev={ev} />}
           {tab === 'Groups' && <GroupsTab ev={ev} />}
+          {tab === 'Geofences' && <GeofencesTab ev={ev} onTab={(t) => setTab(t as Tab)} />}
           {tab === 'Simulate' && canEdit(ev) && <SimulateTab ev={ev} />}
           {tab === 'Playback' && <PlaybackTab ev={ev} />}
           {tab === 'Analytics' && <AnalyticsTab ev={ev} />}
@@ -113,15 +116,21 @@ function MapTab({ ev }: { ev: any }) {
   const [schema, setSchema] = useState<any>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [recent, setRecent] = useState<any[]>([]);
-  const [drawing, setDrawing] = useState(false);
-  const [draft, setDraft] = useState<[number, number][]>([]);
-  const [fenceName, setFenceName] = useState('');
   const [error, setError] = useState('');
   const [trail, setTrail] = useState<[number, number][]>([]);
+  const [features, setFeatures] = useState<any[]>([]);
+  const [mapRef, setMapRef] = useState<any>(null);
+  const [basemap, setBasemap] = useState<'ok' | 'fallback'>('ok');
+  const providers = useMapProviders();
+  const viewKey = `cx-map-view-${ev.id}`;
+  const [view, setViewState] = useState<ViewOptions>(() => { try { return { ...DEFAULT_VIEW, ...JSON.parse(localStorage.getItem(viewKey) ?? '{}') }; } catch { return DEFAULT_VIEW; } });
+  const setView = (v: ViewOptions) => { setViewState(v); try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch { /* private mode */ } };
+  const [valueFilter, setValueFilter] = useState<{ field: string; min: string; max: string }>({ field: '', min: '', max: '' });
 
   const loadFences = () => api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
+  const loadFeatures = () => api.get(`/api/events/${ev.id}/map-features`).then((r) => setFeatures(r.features), () => {});
   useEffect(() => {
-    loadFences();
+    loadFences(); loadFeatures();
     api.get(`/api/events/${ev.id}/schema`).then((r) => setSchema(r.schema?.definition ?? null));
   }, [ev.id]);
   useEffect(() => {
@@ -130,35 +139,30 @@ function MapTab({ ev }: { ev: any }) {
     f(); // re-fetched whenever a new message arrives (pushed or polled counts)
   }, [selected, state?.counts?.accepted]);
 
-  async function saveFence() {
-    try {
-      await api.post(`/api/events/${ev.id}/geofences`, { name: fenceName || `Geofence ${fences.length + 1}`, coordinates: draft });
-      setDraft([]); setDrawing(false); setFenceName(''); loadFences();
-    } catch (e) { setError(errorText(e)); }
-  }
-
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const groups: any[] = state?.groups ?? [];
   const colorOf = (d: any) => groups.find((g) => d.groupIds?.includes(g.id))?.color;
-  const shown = (state?.devices ?? []).filter((d: any) => !groupFilter || d.groupIds?.includes(groupFilter)).map((d: any) => ({ ...d, color: colorOf(d) }));
+  const vf = valueFilter;
+  const passesValue = (d: any) => {
+    if (!vf.field) return true;
+    const v = d.values?.[vf.field];
+    if (typeof v !== 'number') return false;
+    return (vf.min === '' || v >= Number(vf.min)) && (vf.max === '' || v <= Number(vf.max));
+  };
+  const shown = (state?.devices ?? []).filter((d: any) => (!groupFilter || d.groupIds?.includes(groupFilter)) && passesValue(d)).map((d: any) => ({ ...d, color: d.color ?? colorOf(d) }));
+  const featureGeo = features.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { name: f.name, kind: f.kind, ...f.style } }));
   const dev = state?.devices.find((d: any) => d.deviceId === selected);
   const units = Object.fromEntries((schema?.fields ?? []).map((f: any) => [f.name, f]));
   return (
     <div className="cop">
       <div className="map-wrap">
         <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={shown} geofences={fences} selected={selected}
-          onSelect={setSelected} drawing={drawing} draft={draft} onDraftPoint={(p) => setDraft((d) => [...d, p])}
-          trails={selected && trail.length > 1 ? [{ deviceId: selected, coords: trail }] : []} />
-        {canEdit(ev) && <div className="map-tools card">
-          {!drawing ? <button className="small-btn" onClick={() => { setDrawing(true); setDraft([]); }}>Draw geofence</button> : (
-            <>
-              <span className="small">Click the map to add points ({draft.length})</span>
-              <input className="small-input" placeholder="Name" value={fenceName} onChange={(e) => setFenceName(e.target.value)} />
-              <button className="small-btn" disabled={draft.length < 3} onClick={saveFence}>Save</button>
-              <button className="small-btn ghost" onClick={() => { setDrawing(false); setDraft([]); }}>Cancel</button>
-            </>
-          )}
-        </div>}
+          onSelect={setSelected} drawing={false} draft={[]} onDraftPoint={() => {}}
+          trails={selected && trail.length > 1 ? [{ deviceId: selected, coords: trail }] : []}
+          providers={providers} baseStyle={view.baseStyle} terrain={view.terrain} altitude3d={view.altitude3d} cluster={view.cluster}
+          layers={view.layers} features={featureGeo} onMap={setMapRef} onBasemapStatus={setBasemap} autoFit />
+        <MapToolbar map={mapRef} ev={ev} providers={providers} view={view} setView={setView} editable={canEdit(ev)} devices={shown}
+          onChanged={() => { loadFences(); loadFeatures(); }} basemap={basemap} />
       </div>
       <aside className="side">
         {(error || liveError) && <p className="error small">{error || liveError}</p>}
@@ -171,6 +175,14 @@ function MapTab({ ev }: { ev: any }) {
             {groups.map((g) => <button key={g.id} className={`chip ${groupFilter === g.id ? 'on' : ''}`} onClick={() => setGroupFilter(groupFilter === g.id ? null : g.id)}><span className="swatch" style={{ background: g.color }} />{g.name}</button>)}
           </div>
         )}
+        {(schema?.fields ?? []).some((f: any) => f.type === 'number' || f.type === 'integer') && (
+          <div className="value-filter row" data-testid="value-filter">
+            <select className="small-input" value={vf.field} onChange={(e) => setValueFilter({ ...vf, field: e.target.value })} aria-label="Filter devices by value">
+              <option value="">Filter by value…</option>{(schema?.fields ?? []).filter((f: any) => f.type === 'number' || f.type === 'integer').map((f: any) => <option key={f.name} value={f.name}>{f.label ?? f.name}</option>)}</select>
+            {vf.field && <><input className="small-input" type="number" step="any" placeholder="min" value={vf.min} onChange={(e) => setValueFilter({ ...vf, min: e.target.value })} aria-label="Minimum" />
+              <input className="small-input" type="number" step="any" placeholder="max" value={vf.max} onChange={(e) => setValueFilter({ ...vf, max: e.target.value })} aria-label="Maximum" />
+              <button className="ghost small-btn" onClick={() => setValueFilter({ field: '', min: '', max: '' })} aria-label="Clear filter">×</button></>}
+          </div>)}
         <div className="stats">
           <div><strong>{state?.devices.length ?? 0}</strong><span>devices</span></div>
           <div><strong>{state?.counts.accepted ?? 0}</strong><span>accepted</span></div>
@@ -299,6 +311,45 @@ function SchemaVersions({ ev, version }: { ev: any; version: number | null }) {
       <table className="grid"><thead><tr><th>Version</th><th>Saved</th><th>Fields</th><th>Messages validated with it</th></tr></thead>
         <tbody>{list.map((v) => <tr key={v.version}><td>v{v.version}</td><td>{fmt(v.createdAt, ev.timezone)}</td><td>{v.fields}</td><td className="tabular">{v.messages}</td></tr>)}</tbody></table>
     </details>
+  );
+}
+
+/** Geofences and map features (S24): rename, enable/disable, delete. Drawing and import are on the Map toolbar. */
+function GeofencesTab({ ev, onTab }: { ev: any; onTab: (t: string) => void }) {
+  const [fences, setFences] = useState<any[]>([]);
+  const [features, setFeatures] = useState<any[]>([]);
+  const [msg, setMsg] = useState('');
+  const load = () => {
+    api.get(`/api/events/${ev.id}/geofences`).then((r) => setFences(r.geofences));
+    api.get(`/api/events/${ev.id}/map-features`).then((r) => setFeatures(r.features), () => {});
+  };
+  useEffect(() => { load(); }, [ev.id]);
+  const patch = async (g: any, body: object) => { try { await api.patch(`/api/events/${ev.id}/geofences/${g.id}`, body); load(); } catch (e) { setMsg(errorText(e)); } };
+  const editable = canEdit(ev);
+  return (
+    <div className="grid-2">
+      <div className="card" data-testid="geofence-list">
+        <h3>Geofences</h3>
+        <p className="muted small">Entry and exit raise informational alerts; add rules on the Alerts tab for time in a zone. Disabled geofences stay on the map but never trigger alerts. Draw polygons, circles or rectangles, or import KML/GeoJSON, from the <button className="linkish" onClick={() => onTab('Map')}>Map</button> toolbar.</p>
+        <table className="grid small"><thead><tr><th>Name</th><th>Active</th><th /></tr></thead>
+          <tbody>{fences.map((g) => (
+            <tr key={g.id}>
+              <td>{editable ? <input defaultValue={g.name} aria-label="Geofence name" onBlur={(e) => e.target.value.trim() && e.target.value !== g.name && patch(g, { name: e.target.value.trim() })} /> : g.name}</td>
+              <td><input type="checkbox" checked={g.active} disabled={!editable} onChange={(e) => patch(g, { active: e.target.checked })} aria-label={`${g.name} active`} /></td>
+              <td>{editable && <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/geofences/${g.id}`); load(); }} aria-label={`Delete ${g.name}`}>×</button>}</td>
+            </tr>))}
+            {fences.length === 0 && <tr><td colSpan={3} className="muted">None yet.</td></tr>}</tbody></table>
+      </div>
+      <div className="card" data-testid="feature-list">
+        <h3>Markers, routes and overlays</h3>
+        <p className="muted small">Shown on the map for orientation only; they never trigger alerts.</p>
+        <ul className="recent small">{features.map((f) => (
+          <li key={f.id}><span className="swatch" style={{ background: f.style?.color ?? '#6250d6' }} /> <strong>{f.name}</strong> <span className="muted">{f.kind}{f.source ? ` · ${f.source}` : ''} · {f.geometry.type}</span>
+            {editable && <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/map-features/${f.id}`); load(); }} aria-label={`Delete ${f.name}`}>×</button>}</li>))}
+          {features.length === 0 && <li className="muted">None yet.</li>}</ul>
+      </div>
+      {msg && <p className="error small">{msg}</p>}
+    </div>
   );
 }
 

@@ -331,6 +331,61 @@ test('researcher simulator from the dashboard: start, watch it in the inspector 
   await destroyAll(c);
 });
 
+test('map tools: measure, draw a circle geofence, switch basemap, cluster, import GeoJSON overlay', async ({ page, context }) => {
+  const cookie = await login('e2e-maptools@example.test');
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  const c = client(cookie);
+  await destroyAll(c);
+  const r = await c.post('/api/events', { name: 'E2E map tools', slug: `e2e-map-${Date.now().toString(36)}`, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, mapCenter: { lat: 10.31, lon: 123.97, zoom: 14 } });
+  const ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+  await c.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'alt', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon', altitude: 'alt' } });
+  for (const [i, d] of ['m-1', 'm-2', 'm-3'].entries()) {
+    const tok = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: d })).body.device.token;
+    await ingest(ev.slug, tok, { message_id: `${d}-1`, timestamp: new Date().toISOString(), lat: 10.31 + i * 0.001, lon: 123.97, alt: 20 + i * 10 });
+  }
+  await page.goto(`/app/events/${ev.id}`);
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  const map = page.getByTestId('map');
+  await expect(map.locator('canvas')).toBeVisible();
+  const box = (await map.boundingBox())!;
+  const at = (fx: number, fy: number) => page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  // Distance measurement
+  await page.getByTestId('tool-measure-line').click();
+  await at(0.4, 0.5); await at(0.6, 0.5);
+  await expect(page.getByTestId('measurement')).toContainText(/\d+(\.\d+)? (m|km)/);
+  await page.getByRole('button', { name: 'Done' }).click();
+  // Circle geofence
+  await page.getByTestId('tool-circle').click();
+  await at(0.5, 0.55); await at(0.58, 0.55);
+  await expect(page.getByTestId('measurement')).toContainText('radius');
+  await page.getByTestId('tool-panel').getByLabel('Name').fill('Landing zone');
+  await page.getByTestId('tool-save').click();
+  await expect(page.getByTestId('tool-msg')).toContainText('Saved "Landing zone"');
+  // Basemap and clustering
+  await page.getByTestId('basemap').selectOption('dark');
+  await page.getByTestId('cluster-toggle').check();
+  await page.getByTestId('fit-devices').click();
+  // GeoJSON import as overlay
+  await page.getByTestId('import-file').setInputFiles({ name: 'route.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'Survey line' }, geometry: { type: 'LineString', coordinates: [[123.965, 10.305], [123.975, 10.315]] } }] })) });
+  await page.getByTestId('import-overlay').click();
+  await expect(page.getByTestId('tool-msg')).toContainText('Imported 1 overlay');
+  await page.screenshot({ path: 'test-results/map-tools.png' });
+  // 3D: terrain (when an elevation provider is configured) and altitude columns.
+  const terrain = page.getByTestId('map-toolbar').getByLabel('Terrain');
+  if (await terrain.isEnabled()) await terrain.check();
+  await page.getByTestId('map-toolbar').getByLabel('Altitude 3D').check();
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: 'test-results/map-3d.png' });
+  const fences = (await c.get(`/api/events/${ev.id}/geofences`)).body.geofences;
+  expect(fences.map((g: any) => g.name)).toEqual(['Landing zone']);
+  expect(fences[0].geometry.coordinates[0]).toHaveLength(65);
+  expect((await c.get(`/api/events/${ev.id}/map-features`)).body.features.map((f: any) => f.name)).toEqual(['Survey line']);
+  await page.getByRole('button', { name: 'Geofences', exact: true }).click();
+  await expect(page.getByTestId('geofence-list').getByLabel('Geofence name')).toHaveValue('Landing zone');
+  await destroyAll(c);
+});
+
 test('installable app: service worker controls the page and precaches the offline page', async ({ page }) => {
   const origin = 'http://conspectus.localhost:3000'; // secure context by name (service workers need one)
   await page.goto(`${origin}/`);

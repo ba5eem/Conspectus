@@ -16,6 +16,7 @@ import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
 import { registerOnboarding } from './routes/onboarding.ts';
 import { registerSimulations, startSimulationRunner } from './simulations.ts';
+import { registerMapFeatures } from './routes/mapfeatures.ts';
 import { registerHistory } from './routes/history.ts';
 import { registerAnalytics } from './routes/analytics.ts';
 import { registerReports } from './routes/reports.ts';
@@ -34,6 +35,7 @@ import { countIngest, getPlatformSettings } from './platform.ts';
 import { redisIngestLimiter, setIngestLimiter, setIngestObserver } from './ingest-core.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
+import { mapProvidersFromEnv } from '#shared/mapproviders.ts';
 import { currentUser } from './routes/auth.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
@@ -162,13 +164,15 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (!body || typeof body !== 'object') throw new HttpError(400, 'invalid_receipt');
     return { valid: verifyReceipt(body, receiptKey(ctx.cfg.masterKey).publicKeyPem) };
   });
+  const mapProviders = mapProvidersFromEnv();
   app.get('/api/platform', async () => {
     const s = await getPlatformSettings(ctx);
-    return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused };
+    return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused, map: mapProviders };
   });
   registerIngest(app, ctx);
   registerOnboarding(app, ctx);
   registerSimulations(app, ctx);
+  registerMapFeatures(app, ctx);
   const wsIngest = registerWsIngest(app, ctx);
   const live = registerLive(app, ctx);
 

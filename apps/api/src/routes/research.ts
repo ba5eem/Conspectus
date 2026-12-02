@@ -42,11 +42,12 @@ export async function latestSchema(db: any): Promise<{ version: number; definiti
 /** Map state snapshot: device positions and latest values, plus counters. */
 export async function loadState(ev: any, db: any) {
   const rows = await db`
-    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon, d.expected_interval_seconds, d.simulated,
+    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon, d.expected_interval_seconds, d.simulated, d.icon, d.color,
            s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count,
            (SELECT coalesce(array_agg(m.group_id::text), '{}') FROM device_group_members m WHERE m.device_id = d.id) AS group_ids
     FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key`;
   const groups = await db`SELECT id, name, color FROM device_groups ORDER BY name`;
+  const altField = (await latestSchema(db))?.definition.mapping.altitude;
   const [counts] = await db`SELECT
     (SELECT count(*)::int FROM telemetry_raw) AS accepted,
     (SELECT count(*)::int FROM telemetry_raw WHERE processed_at IS NULL) AS pending,
@@ -67,7 +68,8 @@ export async function loadState(ev: any, db: any) {
         online: r.received_at ? now - new Date(r.received_at).getTime() < onlineWindowMs(r.expected_interval_seconds, ev.expected_interval_seconds) : false,
         expectedIntervalSeconds: r.expected_interval_seconds ?? ev.expected_interval_seconds ?? null,
         groupIds: r.group_ids,
-        simulated: !!r.simulated,
+        simulated: !!r.simulated, icon: r.icon ?? null, color: r.color ?? null,
+        ...(altField && typeof r.values?.[altField] === 'number' ? { altitude: r.values[altField] } : {}),
       };
     }),
     groups: groups.map((g: any) => ({ id: g.id, name: g.name, color: g.color })),

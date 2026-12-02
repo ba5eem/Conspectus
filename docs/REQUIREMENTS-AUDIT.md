@@ -195,7 +195,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §11 | Schema UI exposes all field options without code | ✅ | Form editor: name, label, type, unit, required, min/max, enum, warn below/above, visualization; presets; version history (S23, ADR 0029) | — |
 | §11 | Dynamically generated device panels | ✅ | Panel honours visualization (gauge/text/hidden), highlights warning ranges, shows groups and expected interval (S23, ADR 0029) | — |
 | §11 | Generated telemetry charts | ✅ | Per-field history charts in the device panel (`/devices/:id/series`), plus analytics/report charts (S23, ADR 0029) | — |
-| §11 | Generated filters | 🟡 | Group filters on map/playback; telemetry value filters not added (map filtering by value is S24 map work) | S24 |
+| §11 | Generated filters | ✅ | Group filters and a numeric value filter on the live map (S24, ADR 0030) | — |
 | §11 | Generated validation rules | ✅ | `validateMessage` | — |
 | §11 | Generated alert configuration options | ✅ | Rule form lists schema fields by type, units and enum values; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §11 | Generated analytics | ✅ | analytics per field and semantic mapping | — |
@@ -211,33 +211,33 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §13 | Map-first COP, standard dashboard (no builder) | ✅ | `EventPage.tsx` Map tab | — |
-| §13 | Navigation: Overview, Live Map, Devices, Groups, Geofences, Alerts, Playback, Analytics, Reports, Data Export, Settings | 🟡 | Overview, Map, Playback, Analytics, Reports, Schema, Devices, Groups, Alerts & rules, Simulate, Data, Team, Settings. Geofences still on the Alerts tab (dedicated view with map tools in S24) | S24 |
+| §13 | Navigation: Overview, Live Map, Devices, Groups, Geofences, Alerts, Playback, Analytics, Reports, Data Export, Settings | ✅ | Overview, Map, Playback, Analytics, Reports, Schema, Devices, Groups, Geofences, Alerts & rules, Simulate, Data, Team, Settings (S24, ADR 0030) | — |
 | §13 | MapLibre GL JS | ✅ | `MapView.tsx` | — |
 | §13 | Street map (OpenFreeMap default) | ✅ | `MAP_STYLE` | — |
-| §13 | Satellite imagery (configurable provider) | ⬜ | — | S24 |
-| §13 | Terrain / 3D terrain | ⬜ | — | S24 |
-| §13 | Altitude visualization | ⬜ | — | S24 |
+| §13 | Satellite imagery (configurable provider) | ✅ | Configurable raster provider (`MAP_SATELLITE_TILES`), shown unavailable until set; unit/geo.test providers (S24, ADR 0030) | — |
+| §13 | Terrain / 3D terrain | ✅ | raster-DEM terrain + hillshade + pitch; dev uses AWS terrain tiles; Playwright 3D screenshot (S24, ADR 0030) | — |
+| §13 | Altitude visualization | ✅ | Altitude in labels and 3D columns from the altitude mapping; mapfeatures.test (S24, ADR 0030) | — |
 | §13 | Live device markers | ✅ | e2e ui.spec | — |
-| §13 | Clustering | ⬜ | — | S24 |
-| §13 | Device colours and icons | 🟡 | Group colours; no per-device icon choice | S24 |
+| §13 | Clustering | ✅ | Cluster toggle (GeoJSON clustering, click to expand) (S24, ADR 0030) | — |
+| §13 | Device colours and icons | ✅ | Per-device icon (5 shapes) and colour via PATCH; group/status colours otherwise (S24, ADR 0030) | — |
 | §13 | Group filtering | ✅ | groups.test, e2e | — |
 | §13 | Historical trails | ✅ | Playback trails | — |
 | §13 | Heatmaps | ✅ | Analytics heat layer | — |
-| §13 | Custom markers | ⬜ | — | S24 |
-| §13 | Waypoints | ⬜ | — | S24 |
-| §13 | Distance measurement | ⬜ | — | S24 |
-| §13 | Area measurement | ⬜ | — | S24 |
+| §13 | Custom markers | ✅ | Marker tool and `map_features` (S24, ADR 0030) | — |
+| §13 | Waypoints | ✅ | Route tool (named waypoint LineStrings) (S24, ADR 0030) | — |
+| §13 | Distance measurement | ✅ | Haversine, live to pointer; unit/geo.test, Playwright (S24, ADR 0030) | — |
+| §13 | Area measurement | ✅ | Spherical polygon area; unit/geo.test (S24, ADR 0030) | — |
 | §13 | Polygon drawing | ✅ | Click-to-draw geofence; e2e | — |
-| §13 | Circle and rectangle drawing | ⬜ | — | S24 |
-| §13 | KML import | ⬜ | — | S24 |
-| §13 | GeoJSON import | ⬜ | — | S24 |
-| §13 | Map overlays | ⬜ | — | S24 |
-| §13 | Automatic map fitting | 🟢 | `fitBounds` prop used by playback/analytics; not on the live map | S24 |
-| §13 | Configurable map layers | ⬜ | — | S24 |
-| §13 | Unavailable layers clearly indicated | ⬜ | — | S24 |
-| §13 | Tile fallback when provider unavailable | ⬜ | Map is blank if OpenFreeMap fails | S24 |
-| §13 | Alternative map providers configurable | ⬜ | Hard-coded style URL | S24 |
-| §13 | Satellite/terrain with a real provider key | ⛔ | Needs owner key (§0.10); integration built in S24, shown unavailable until configured | — |
+| §13 | Circle and rectangle drawing | ✅ | Circle (64-gon) and rectangle geofence tools; Playwright draws a circle (S24, ADR 0030) | — |
+| §13 | KML import | ✅ | Browser parser (no DOCTYPE/entities, 2 MiB) + API validation; unit/geo.test, mapfeatures.test (S24, ADR 0030) | — |
+| §13 | GeoJSON import | ✅ | As overlay or geofences; Playwright import (S24, ADR 0030) | — |
+| §13 | Map overlays | ✅ | `map_features` overlays from imports (S24, ADR 0030) | — |
+| §13 | Automatic map fitting | ✅ | Auto-fit on first positions; Fit devices button (S24, ADR 0030) | — |
+| §13 | Configurable map layers | ✅ | Layers menu (devices, labels, geofences, overlays, trails); persisted per event in the browser (S24, ADR 0030) | — |
+| §13 | Unavailable layers clearly indicated | ✅ | Disabled with reasons in the toolbar (S24, ADR 0030) | — |
+| §13 | Tile fallback when provider unavailable | ✅ | Offline grid style on basemap failure with a notice (S24, ADR 0030) | — |
+| §13 | Alternative map providers configurable | ✅ | `MAP_STYLE_*` overrides; docs/map-providers.md (S24, ADR 0030) | — |
+| §13 | Satellite/terrain with a real provider key | ⛔ | Satellite needs an owner-chosen provider and key (terrain works keyless in dev) | — |
 | §13 | Device panel: name, id, groups, status, last seen, location, latest values | ✅ | Map tab detail panel; e2e | — |
 | §13 | Device panel: history graphs, trail, recent alerts, configuration | ✅ | History charts, trail on the map, recent alerts, configuration (S23, ADR 0029) | — |
 | §13 | Coalesced updates, no full history in browser | ✅ | ADR 0010 debounce; bounded history API | — |
@@ -264,7 +264,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §14 | Enable/disable | ✅ | `PATCH …/rules/:rid` and toggle; disabling resolves open alerts (D5); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §14 | Efficient geospatial evaluation and proximity (no all-pairs per message) | ✅ | GiST on geofences and on `device_state` geography; one indexed query per message for proximity; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §14 | Delayed telemetry doesn't create misleading current alerts | ✅ | Historical alerts for data delayed > max(120 s, 3 × interval); current alert raised only from current data (D6); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
-| §14 | Geofence entity: circles, rectangles, GeoJSON polygons | ⬜ | Polygons by clicking only | S24 |
+| §14 | Geofence entity: circles, rectangles, GeoJSON polygons | ✅ | Circle/rectangle/polygon drawing and polygon imports; rename and disable (S24, ADR 0030) | — |
 | §14 | In-app only | ✅ | No external delivery exists | — |
 
 ## §15 Playback, §16 analytics, §17 reporting and data ownership
@@ -434,7 +434,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | Performance tests | ⬜ | — | S27 |
 | §26 | Container lifecycle and recovery tests | 🟡 | Reconcile on API recreate; no kill-mid-provisioning test | S20 |
 | §26 | Required scenarios: registration … public demo limits (36 items) | 🟡 | Covered except: capacity reservation flow, schema evolution test (partial), recovery after interrupted provisioning/destruction, container restarts, host restart, resource exhaustion, mobile usability | S20, S25, S27 |
-| §26 | Adversarial: abusive enrollment, invalid map imports, unauthorized admin ops | 🟡 | Unauthorized admin ✅ (admin.test); enrollment and imports don't exist yet | S22, S24, S28 |
+| §26 | Adversarial: abusive enrollment, invalid map imports, unauthorized admin ops | ✅ | Enrollment abuse (S22); invalid/oversized/self-intersecting imports (mapfeatures.test, unit/geo.test) (S24, ADR 0030) | — |
 | §26 | Unauthorized requests cannot create containers | ✅ | No API path reaches Docker; specs.test | — |
 | §26 | Docker acceptance: clean start, health, migrations, discovery, persistence, isolation, cleanup | ✅ | health.test, lifecycle.test | — |
 | §26 | Production configuration validation | ⬜ | No production compose to validate | S29 |
@@ -470,7 +470,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §27 | Troubleshooting, upgrade and rollback guides | ⬜ | — | S29 |
 | §27 | Backup policy (control plane only) and recovery | ⬜ | — | S29 |
 | §27 | Production email provider configuration | 🟡 | SMTP env exists; provider guide missing | S29 |
-| §27 | Map provider configuration doc | ⬜ | — | S24 |
+| §27 | Map provider configuration doc | ✅ | docs/map-providers.md (S24, ADR 0030) | — |
 | §27 | Cost controls and external cost list | ⬜ | — | S29 |
 | §27 | Real Azure deployment, DNS delegation, DNS-01 credentials, SMTP credentials | ⛔ | Owner authorization and credentials (§0.11) | — |
 | §27 | Production launch checklist | ⬜ | — | S29 |

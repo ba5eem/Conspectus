@@ -751,7 +751,7 @@ function ArchivePanel({ ev }: { ev: any }) {
   return (
     <div className="archive">
       <h3>Complete event archive</h3>
-      <p className="muted small">One zip with every accepted message (JSONL with original payloads, CSV, Excel, Parquet, GeoJSON), devices, schemas, geofences, alerts, annotations, analytics, the PDF report, charts, rejected-payload diagnostics and a manifest with SHA-256 checksums. Built by this event's worker; downloadable for 24 hours.</p>
+      <p className="muted small">One zip with every accepted message (JSONL with original payloads, CSV, Parquet, GeoJSON), devices, schemas, geofences, alerts, annotations, analytics, the PDF report, charts, rejected-payload diagnostics and a manifest with SHA-256 checksums. Built by this event's worker; downloadable for 24 hours.</p>
       <p><button data-testid="request-archive" onClick={request} disabled={busy}>{busy ? 'Building…' : 'Build archive'}</button></p>
       {msg && <p className="error small">{msg}</p>}
       <ul className="recent" data-testid="archives">

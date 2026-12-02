@@ -199,7 +199,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §11 | Generated validation rules | ✅ | `validateMessage` | — |
 | §11 | Generated alert configuration options | ✅ | Rule form lists schema fields by type, units and enum values; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §11 | Generated analytics | ✅ | analytics per field and semantic mapping | — |
-| §11 | Generated export columns | ✅ | CSV/Excel/Parquet columns from schema (archive.test) | — |
+| §11 | Generated export columns | ✅ | CSV/Parquet columns from schema (archive.test); Excel removed (SPEC §0.13) | — |
 | §11 | Schema versioning during active events; data keeps its schema version | ✅ | `schema_versions`, `telemetry_raw.schema_version`; archive `schema-history.json` | — |
 | §11 | Original payloads kept separately from normalized telemetry | ✅ | `payload_text`; archive.test key order | — |
 | §11 | Additional fields policy without silent discard | ✅ | `additionalFields: keep|reject` | — |
@@ -288,7 +288,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §16 | No AI | ✅ | none | — |
 | §16 | Bounded background workloads not affecting ingestion | ✅ | S27: report + archive + analytics + 12 export downloads on 100k messages with ingestion at 20 msg/s: ingest p95 9.9 ms; two OOM defects found and fixed (ADR 0033) | — |
 | §17 | Individual exports: JSONL, CSV, GeoJSON | ✅ | lifecycle.test, archive.test | — |
-| §17 | Excel, Parquet individually | 🟡 | Only inside the archive | S23 |
+| §17 | Parquet individually | 🟡 | Only inside the archive (Excel removed, SPEC §0.13) | — |
 | §17 | PDF | ✅ | reports.test | — |
 | §17 | Original payloads preserved; metadata envelope | ✅ | archive.test | — |
 | §17 | Credentials excluded | ✅ | archive.test credential scan | — |

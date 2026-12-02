@@ -29,7 +29,7 @@ The full specification is a multi-month product. Work is delivered in milestones
 
 After M1 is complete, **stop**, write the Section 31 handoff scoped to M1, and ask which stretch milestone to do next. This overrides the instructions in Sections 3, 28 and 31 to continue automatically through all phases.
 
-**Stretch (not in M1; order to be chosen by the owner):** MQTT and WebSocket ingestion; LoRaWAN gateway adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public interactive demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles beyond owner; Prometheus and Grafana; full k6 benchmark suite; Terraform; Ansible; production deployment.
+**Stretch (not in M1; order to be chosen by the owner):** MQTT and WebSocket ingestion; LoRaWAN gateway adapters; historical playback; analytics; PDF reports; GeoJSON and Parquet exports and the full archive (Excel removed, §0.13); event templates; public interactive demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles beyond owner; Prometheus and Grafana; full k6 benchmark suite; Terraform; Ansible; production deployment.
 
 **Scope-check rule.** Before starting any work that is outside the current milestone, or that you estimate at more than about 3 days of work or a large share of the remaining usage budget, stop and ask the owner in this form:
 
@@ -114,6 +114,12 @@ Ask only when the work actually reaches the point of needing it:
 - Alert notifications stay in-app only. The five §25 repository packages are prepared as local folders and documented, never published.
 - S26 (design) is bounded by deliverables, not days: one full refinement pass and up to two corrective visual QA passes.
 - External dependencies (Azure, DNS, SMTP, map provider keys, hardware, live LoRaWAN servers) are documented and never block unrelated work.
+
+### 0.13 Owner update (2026-12-02): reporting interval and export formats
+
+- Free beta and public demo: one reading per device every 10 seconds at most, configurable by product tier; faster reporting is reserved for future paid tiers, shown as "coming soon" on the pricing page without committed limits or billing (ADR 0034).
+- **Native Excel (.xlsx) export is removed** from the product. JSON Lines (with the original payloads) is the primary raw telemetry format; CSV, GeoJSON and Parquet are provided for analysis and interoperability (spreadsheet tools open the CSV). This overrides the format list in Section 17 and the Excel mentions elsewhere.
+- Analytics, PDF reports and the complete archive must work for a full free-tier event, with live ingestion unaffected while they run (ADR 0035).
 
 ---
 
@@ -1285,12 +1291,13 @@ Support individual exports and a complete downloadable event archive.
 
 Supported formats should include:
 
-- Raw JSON or JSON Lines.
+- Raw JSON or JSON Lines (the primary raw format, with original payloads).
 - CSV.
-- Excel.
 - GeoJSON.
 - Parquet where appropriate.
 - PDF.
+
+(Native Excel export was removed by the owner, see §0.13.)
 
 Preserve all original accepted telemetry messages in their original payload representation, including fields not displayed in the dashboard.
 

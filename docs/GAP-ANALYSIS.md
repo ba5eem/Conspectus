@@ -44,7 +44,7 @@
 | 2.7 | Device detail panel (§13) | Name, ID, groups, status, last seen, location, latest values. | Per-field history graphs (bounded query), the device's trail, recent alerts, configuration summary. | Essential |
 | 2.8 | Simulator movement and behaviour (§19) | CLI: circular orbits, offline buffering, duplicates, out-of-order, seeds. Demo: richer scripted scenarios. | Covered by 1.11. The CLI also gets the new scenario options so it stays usable as the standalone `conspectus-simulator`. | Essential |
 | 2.9 | Built-in templates (§18) | Drones, environment, robotics, search-and-rescue. | Add **GPS tracking** and **weather station**. Include dashboard preferences in templates. Check that the server, not just the UI, requires consent before a template stores locations. | Essential (the consent check is a security item) |
-| 2.10 | Individual Excel and Parquet exports (§17) | Both exist inside the archive. | Expose them as individual downloads by reusing the archive writers. | Optional (they're already deliverable via the archive) |
+| 2.10 | Individual Parquet export (§17; Excel removed by the owner, SPEC §0.13) | Both exist inside the archive. | Expose them as individual downloads by reusing the archive writers. | Optional (they're already deliverable via the archive) |
 | 2.11 | Deletion receipt (§8) | An accurate JSON receipt in the control DB. | Sign it (for example Ed25519 with a published key) so a researcher can verify it outside the platform. | Essential ("independently verifiable" in your brief; the spec says "accurate") |
 | 2.12 | Restart and interruption recovery (§8, §26) | Reconcile on startup. Manual checks in M1. | Automated tests that kill the orchestrator mid-provisioning and mid-destruction, plus a stale-lease / late-message test after destruction. | Essential |
 | 2.13 | Capacity signals (§20, §21) | The orchestrator reports container CPU, memory and disk to the admin dashboard. | Feed backlog and disk into admission and throttling (1.14). Add container network bytes. A reservations view for operators. | Essential |
@@ -75,7 +75,7 @@
 
 These aren't required by the spec, or they go beyond what it literally asks.
 
-- Individual Excel and Parquet downloads (2.10).
+- Individual Parquet download (2.10; Excel removed, SPEC §0.13).
 - A basemap under the PDF report track plot (it currently says "no basemap"). Needs a tile-rendering approach that respects provider terms.
 - A per-event cryptographic-erasure key for event volumes. The spec says "evaluate where practical", so an ADR is essential, but implementing it is optional.
 - Researcher-visible dashboard-latency metric in Grafana (beyond k6 measurements).

@@ -10,8 +10,8 @@ const FREE: [string, string][] = [
   ['Live operation', 'up to 3 days, plus up to 7 days of pre-event testing and 48 hours of post-event analysis'],
   ['Storage', 'about 4 GiB per event: enough for a full free-beta event with typical payloads'],
   ['Provisioned events', '1 per account at a time'],
-  ['Exports', 'JSONL, CSV and GeoJSON of the whole event, at any size'],
-  ['Analysis', 'analytics, PDF reports and the complete archive with checksums (verified up to about 100,000 readings; full-size events are being worked on)'],
+  ['Your data', 'every reading in JSON Lines with the original payload, plus CSV, GeoJSON and Parquet; a complete archive with checksums'],
+  ['Analysis', 'research analytics and PDF reports, for a full-size free-beta event'],
 ];
 
 const SOON: { name: string; who: string; items: string[] }[] = [

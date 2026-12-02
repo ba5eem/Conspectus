@@ -56,7 +56,9 @@ Not reproduced in three attempts: the exact original sequence, the same load, an
 - A **pool watchdog**: every 15 s it runs `SELECT 1` through each recently used pool. Probes over 5 s are logged. If the ingest pool can't answer for 30 s (the read pool: 5 minutes, so long exports aren't cut) while a fresh connection to the same database works, the pool is logged as wedged, counted (`conspectus_event_db_pool_recycles`) and recycled. Pending queries fail fast, and the next request gets a new pool. It fired once in testing, during the ingest stall caused by the `EXISTS` defect above, and ingestion recovered.
 - Separate ingest and read pools (above) remove the shared-pool starvation that is the most likely mechanism.
 
-### Background jobs at full free-tier size: open defect (scope check)
+### Background jobs at full free-tier size: fixed in ADR 0035
+
+_Superseded by [ADR 0035](0035-background-jobs-at-full-scale.md), which fixed this after the owner approved the scope check. Kept as found:_
 
 Analytics, the PDF report and the complete archive fail on a full free-tier event (2.59 M readings). Analytics exceeds its 30 s per-query limit. With longer limits, each job alone pushed the event database past its 256 MiB memory limit: a backend was OOM-killed, Postgres reset every connection (including live ingestion) and the worker crashed on a postgres.js teardown bug (3.4.10, the latest 3.x). The original limits were kept: they fail quickly and cleanly instead. Streaming exports (JSONL, CSV, GeoJSON) work at full size. The jobs are verified to about 100k readings. Making them work at full size needs per-query memory work across analytics, report and archive (and Excel's 1,048,576-row sheet limit, the 512 MiB archive quota), estimated at 1–2 days. It is offered to the owner as a scope check, and the pricing page states the verified size.
 

@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S27 follow-up complete (branch `s27-followup` merged into local `main`; not pushed per SPEC §0.12). **S28 not started: waiting for the owner's authorization.**
-**Next task:** owner decisions: (1) scope check for background jobs (analytics, report, archive) at full free-tier size (ADR 0034, ~1–2 days); (2) authorization for S28 security hardening.
+**Current milestone:** S27 follow-up and full-scale background jobs complete (merged into local `main`; not pushed per SPEC §0.12). **S28 not started: waiting for the owner's authorization.**
+**Next task:** owner authorization for S28 security hardening.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -184,3 +184,11 @@ None.
 - Browser map benchmark (`tests/e2e/map-perf.spec.ts`, PERF=1): 100 devices, stable heap, numbers in TESTING.md.
 - Tests: full suite 254 passed, 4 skipped (monitoring); Playwright 14 passed, 8 skipped (visual + map-perf opt-in). Test updates for deliberate changes: dense-data tests run on the internal tier; 5 s intervals → 10 s; reserved-rate expectations.
 - Open: analytics, report and archive fail at full free-tier size (DB memory; scope check offered); worker crashes on a postgres.js 3.4.10 teardown bug when its DB connection is reset (4.x upgrade belongs to S28).
+
+### 2026-12-02: background jobs at full free-tier scale; Excel removed (owner-approved scope check)
+- Analytics, PDF reports and the complete archive now work on the 2.59 M-reading free-tier event with live ingestion running: 60 s / 60 s / 530 s, archive 217 MiB, no OOM, ingestion p99 37 ms. ADR 0035.
+- Root causes (measured): worker migrations left an 81 MiB backend for the worker's lifetime; in-database convex hull of every position (OOM by itself); two heavy backends at once; 150k-point report figure (worker 190 MiB, call-stack overflow); array_agg/DISTINCT; full sorts for ordered exports; jobs blocking processing.
+- Fixes: short-lived connections for migrations and each heavy job; one heavy job at a time in the background; streaming exact hull; index lookups for battery; figure point budget; event migration 0014 (measured_at, id) for sort-free exports; archive quota 768 MiB from measurement. Memory limits, CPU limits and query limits unchanged.
+- Native Excel removed (SPEC §0.13): writer, archive file, manifest field, UI and spec mentions. Pricing page restored to full research functionality.
+- Tests: full suite 257 passed, 4 skipped (monitoring); unit 73/73 (new: hull, 200k-point chart, figure budget); Playwright 14 passed, 8 skipped (opt-in).
+- Open: dashboard updates can lag up to ~16 s while a heavy query holds the event database CPU (ingestion unaffected).

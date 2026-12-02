@@ -20,7 +20,7 @@ const CAPABILITIES: [string, string][] = [
   ['No-code alerts', 'Thresholds, conditions, geofence entry, exit and dwell, proximity between devices and offline detection, with severity, cooldowns and acknowledgement.'],
   ['Reliable by default', 'An acknowledgement means the data is stored. Duplicates, retries, batches, out-of-order and delayed uploads are handled; delayed data never raises a current alarm.'],
   ['Playback and analytics', 'Scrub through the experiment, compare devices, and compute availability, distance, speed, zone time and outliers, with methods and limitations stated.'],
-  ['Reports and exports', 'Publication-friendly PDF reports, plus JSON Lines with original payloads, CSV, Excel, Parquet and GeoJSON in one checksummed archive.'],
+  ['Reports and exports', 'Publication-friendly PDF reports, plus JSON Lines with original payloads, CSV, Parquet and GeoJSON in one checksummed archive.'],
   ['Built-in simulator', 'Rehearse with simulated drones, vehicles or sensors (dropouts, duplicates and faults included) through the real ingestion pipeline.'],
 ];
 

@@ -174,9 +174,45 @@ The S27 "large history" run (10 stress readers, 100k readings) had ingest p50 1,
 
 With the real basemap, software rendering of tiles dominates and varies from run to run (it depends on which tiles are fetched). The offline grid isolates Conspectus' own layers and UI. Live snapshots were about 3.5 per second before the throttle (at most one per second per event since this follow-up, ADR 0034). No memory growth across a 2.5-minute run.
 
-**Background jobs at full free-tier size: open defect.** Analytics, the PDF report and the complete archive **fail** on the full event. Analytics hits its 30 s per-query limit; with longer limits, each job alone pushed the event database past its 256 MiB limit (backend OOM-killed, all connections reset, worker crashed), so the limits were kept. Verified working at 100k readings (S27: analytics 7 s, archive 31 s, report 37 s). Recorded in ADR 0034 and offered as a scope check. The pricing page says what is verified.
+**Background jobs at full free-tier size: fixed** (owner-approved, [ADR 0035](docs/adr/0035-background-jobs-at-full-scale.md)). Earlier in this follow-up, analytics, the PDF report and the complete archive failed on the full event (30 s limit; event database OOM kills). The results after the fix are below.
 
 **Database stall (S27).** Not reproduced by the exact original sequence, by the same load, or by detaching and re-attaching the API from the event network (sockets fail immediately and the pool reconnects; requests 14–40 ms throughout). Safeguards are in place (ADR 0034).
+
+### Background jobs at full free-tier scale (2026-12-02)
+
+**Labelled local.** Dataset: the 2.59 M-reading free-tier event (`driver.ts fill`). Memory: cgroup `memory.stat` anonymous and current memory sampled every 0.2–0.25 s in the event database and worker containers. Per query: peak private memory measured as `VmHWM − RssFile − RssShmem` in a fresh backend.
+
+| Analytics query on 2.59 M readings | Time | Peak private memory |
+|---|---|---|
+| Per-device intervals and gaps (window + percentiles) | 4.1 s | ~28 MiB (127 MB sort spilled to disk) |
+| Positions: distance, derived speed | 6.3 s | 74 MiB |
+| Field statistics (GROUPING SETS percentiles) | 3.5 s | 28 MiB |
+| Outliers | 2.3 s | 27 MiB |
+| Battery, before (array_agg of every reading) | 8.6 s | 51 MiB |
+| Geofence time inside | 3.6 s | 46 MiB |
+| Overview, before (`count(DISTINCT)`) | 1.9 s | 62 MiB |
+| Coverage hull, before (one collection, or per device hashed or sorted) | – | **database OOM-killed** |
+| Worker migrations at startup, before (kept by the main connection for its lifetime) | – | **81 MiB, permanently** |
+
+| Job on the full event (alone) | Before | After |
+|---|---|---|
+| Analytics | failed (30 s limit, then OOM with longer limits) | **54 s**, DB anon max 144 MiB, no OOM |
+| PDF report | failed (worker restart, then call-stack overflow) | **63 s**, 16 pages, worker 190 → 113 MiB after the figure budget |
+| Complete archive | failed (OOM) | **391–401 s, 217 MiB**, DB anon max 128 MiB (was 186–205) |
+
+**All three requested together, with live free-tier ingestion for 15 minutes** (100 devices every 10 s through Traefik, 20 live dashboards; 3 heavy jobs run one at a time in the background):
+
+| | Result |
+|---|---|
+| Analytics / report / archive | done in 60 s / 120 s (60 s waiting) / 530 s; archive 217 MiB |
+| Archive parts | analytics 60 s, report 6 s (reuses analytics), JSONL 822 MiB in 87 s, CSV 284 MiB in 84 s, Parquet 129 MiB in 117 s, GeoJSON 530 MiB in 50 s |
+| OOM kills / worker restarts | 0 / 0; DB anon max 125 MiB, worker 113 MiB |
+| Ingestion | 9,001 / 9,001 stored; p50 5.4 ms, p95 17 ms, p99 37 ms, max 215 ms |
+| Dashboard update latency | p50 259 ms, p95 1.4 s, p99 12.5 s, max 15.9 s (processing lags while a heavy query holds the event database's single CPU) |
+
+Archive quota: 768 MiB (was 512). The full free-tier event's archive is 217 MiB (12.6% of its 1.72 GB database); an event filling its 4 GiB storage quota would need ~520 MiB at that ratio.
+
+Ordered export read of all 2.59 M rows: 27.3 s with 961 MB of temp files (sort) → 21.5 s with none (index `(measured_at, id)`, event migration 0014).
 
 ### M1 test inventory
 
@@ -203,7 +239,7 @@ With the real basemap, software rendering of tiles dominates and varies from run
 | `unit/charts.test.ts` | SVG chart builders: ticks, number formatting, escaping, tooltips, empty states |
 | `integration/analytics.test.ts` | Analytics with hand-derived expectations: intervals, gaps, availability formula, loss (regular vs irregular), distance, derived speed, battery rate, field stats/histogram/trend, z-score and IQR outliers, geofence time with gap cap, alert breakdowns, spatial grid, preflight exclusion, single active run, JSON download, owner-only, validation |
 | `integration/reports.test.ts` | PDF reports: worker generation, single active job, inline/attachment headers, page-count range, decoded text for every section, data and honest labels (provisional, silent devices, time zone, no tokens), owner-only, file-name validation |
-| `integration/archive.test.ts` | Event archive: worker build, single job, download size and SHA-256, unzip, layout, manifest checksums and completeness, original payload key order, CSV quoting, Parquet read-back, Excel rows, GeoJSON, alerts, annotations, analytics, report, diagnostics, credential scan, 24 h expiry (410), delete, owner-only, GeoJSON export |
+| `integration/archive.test.ts` | Event archive: worker build, single job, download size and SHA-256, unzip, layout, manifest checksums and completeness, original payload key order, CSV quoting, Parquet read-back, no Excel (removed, SPEC §0.13), GeoJSON, alerts, annotations, analytics, report, diagnostics, credential scan, 24 h expiry (410), delete, owner-only, GeoJSON export |
 | `unit/lorawan.test.ts` | DevEUI normalization, Cayenne LPP reference vectors and round trip, TTN and ChirpStack mapping, retries, ignored events, invalid bodies |
 | `integration/lorawan.test.ts` | LoRaWAN webhooks: DevEUI registration, TTN and ChirpStack end to end, duplicates on retry, Cayenne LPP decoder, unknown DevEUI (202), schema rejection, 400s, token auth matrix, owner-only, event-host route, simulator as both servers |
 | `integration/collaborators.test.ts` | Roles: invitation email, shared listing with role, observer allow and deny matrix, administrator rights and limits, invite validation, role change and re-invite, revocation (404, live socket 4401), audit trail, strangers 404 |

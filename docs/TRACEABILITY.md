@@ -123,7 +123,7 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 
 | # | Requirement | Implementation | Test | Status |
 |---|---|---|---|---|
-| 1 | §17 archive layout and formats | `event-worker/src/archive.ts`, `xlsx.ts` | archive.test "documented layout…", "every message in each telemetry format" | ✅ |
+| 1 | §17 archive layout and formats | `event-worker/src/archive.ts` (Excel removed, ADR 0035) | archive.test "documented layout…", "every message in each telemetry format" | ✅ |
 | 2 | Original payloads; no credentials | migration `0006` `payload_text`, `ingest-core.ts`, `exportrows.ts` | archive.test key-order check; credential scan of every file | ✅ |
 | 3 | Manifest with checksums and completeness | manifest entry | archive.test recomputes every SHA-256 and size | ✅ |
 | 4 | Streaming, bounded memory, beside ingestion | separate worker pool, cursors, chunk sink | `scripts/measure-archive.ts` (50k/120k, peak 86/94 MiB) | ✅ |

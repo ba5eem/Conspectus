@@ -17,6 +17,19 @@ const GRID = 40;
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const iso = (d: unknown): string | null => (d ? new Date(d as string).toISOString() : null);
 
+/** Convex hull (Andrew's monotone chain) of [lon, lat] points in the plane, as PostGIS/GEOS computes it. */
+export function convexHull(pts: [number, number][]): [number, number][] {
+  if (pts.length < 3) return pts.slice();
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
+  const upper: [number, number][] = [];
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
+  upper.pop(); lower.pop();
+  return lower.concat(upper);
+}
+
 function stats(r: any): FieldStats {
   return { n: Number(r?.n ?? 0), min: num(r?.min), max: num(r?.max), mean: num(r?.mean), median: num(r?.median), stddev: num(r?.sd), p05: num(r?.p05), p95: num(r?.p95), q1: num(r?.q1), q3: num(r?.q3) };
 }
@@ -195,12 +208,18 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
       fields[f.name] = { overall, histogram, trend };
 
       if (semanticOf[f.name] === 'battery') {
+        // First and last values by index lookup per device (S27 follow-up): array_agg of every reading took
+        // 8.6 s and ~50 MiB on a full free-tier event.
         const b = await tx`
-          WITH v AS (SELECT r.device_id, r.measured_at, (r.payload ->> ${f.name})::float8 AS v FROM telemetry_raw r
-                     WHERE (${T}::boolean OR NOT r.is_test) AND jsonb_typeof(r.payload -> ${f.name}) = 'number')
-          SELECT d.device_key, (array_agg(v ORDER BY measured_at))[1] AS first, (array_agg(v ORDER BY measured_at DESC))[1] AS last,
-                 min(v) AS min, regr_slope(v, extract(epoch FROM measured_at) / 3600.0) AS rate, count(*) AS n
-          FROM v JOIN devices d ON d.id = v.device_id GROUP BY d.device_key`;
+          WITH s AS (SELECT r.device_id, min((r.payload ->> ${f.name})::float8) AS min,
+                            regr_slope((r.payload ->> ${f.name})::float8, extract(epoch FROM r.measured_at) / 3600.0) AS rate, count(*) AS n
+                     FROM telemetry_raw r WHERE (${T}::boolean OR NOT r.is_test) AND jsonb_typeof(r.payload -> ${f.name}) = 'number' GROUP BY r.device_id)
+          SELECT d.device_key, fv.v AS first, lv.v AS last, s.min, s.rate, s.n
+          FROM s JOIN devices d ON d.id = s.device_id
+          CROSS JOIN LATERAL (SELECT (r.payload ->> ${f.name})::float8 AS v FROM telemetry_raw r WHERE r.device_id = s.device_id
+            AND (${T}::boolean OR NOT r.is_test) AND jsonb_typeof(r.payload -> ${f.name}) = 'number' ORDER BY r.measured_at LIMIT 1) fv
+          CROSS JOIN LATERAL (SELECT (r.payload ->> ${f.name})::float8 AS v FROM telemetry_raw r WHERE r.device_id = s.device_id
+            AND (${T}::boolean OR NOT r.is_test) AND jsonb_typeof(r.payload -> ${f.name}) = 'number' ORDER BY r.measured_at DESC LIMIT 1) lv`;
         for (const r of b) {
           const d = byKey.get(r.device_key);
           if (d) d.battery = { first: num(r.first), last: num(r.last), min: num(r.min), ratePerHour: Number(r.n) >= 3 ? num(r.rate) : null };
@@ -269,17 +288,27 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
     // ---- Spatial coverage ----
     let spatial: AnalyticsResult['spatial'] = null;
     if (hasPositions) {
-      // Convex hull of the per-device hulls (identical to the hull of every point). Collecting all points into
-      // one geometry cost about 70 MiB per 100k positions inside the event database and, with exports running,
-      // got a backend OOM-killed (S27). Sorted grouping frees each device's points before the next device.
-      await tx`SET LOCAL enable_hashagg = off`;
-      const [bb] = await tx`
-        SELECT min(s) AS s, min(w) AS w, max(n) AS n, max(e) AS e, coalesce(sum(c), 0)::int AS c,
-               ST_Area(ST_ConvexHull(ST_Collect(h))::geography) / 1e6 AS km2
-        FROM (SELECT min(lat) AS s, min(lon) AS w, max(lat) AS n, max(lon) AS e, count(*) AS c,
-                     ST_ConvexHull(ST_Collect(ST_SetSRID(ST_MakePoint(lon, lat), 4326))) AS h
-              FROM telemetry_raw WHERE lat IS NOT NULL AND (${T}::boolean OR NOT is_test) GROUP BY device_id) per_device`;
-      await tx`SET LOCAL enable_hashagg = on`;
+      // Bounding box, count and convex hull streamed through the worker (S27 follow-up). Building geometries of
+      // every position inside the database (one collection, or one per device) got the database OOM-killed on a
+      // full free-tier event (2.6 M positions). Here each batch is merged into the running hull, so memory is
+      // bounded by the batch and the hull's vertices; PostGIS then measures the hull's geodesic area as before.
+      let hullPts: [number, number][] = [];
+      const bb = { s: Infinity, w: Infinity, n: -Infinity, e: -Infinity, c: 0, km2: null as number | null };
+      for await (const rows of tx`SELECT lon, lat FROM telemetry_raw WHERE lat IS NOT NULL AND (${T}::boolean OR NOT is_test)`.cursor(10_000)) {
+        const pts: [number, number][] = new Array(rows.length);
+        for (let i = 0; i < rows.length; i++) {
+          const lon = rows[i].lon, lat = rows[i].lat;
+          if (lat < bb.s) bb.s = lat; if (lat > bb.n) bb.n = lat; if (lon < bb.w) bb.w = lon; if (lon > bb.e) bb.e = lon;
+          pts[i] = [lon, lat];
+        }
+        bb.c += rows.length;
+        hullPts = convexHull(hullPts.concat(pts));
+      }
+      if (bb.c >= 3) {
+        const wkt = `MULTIPOINT(${hullPts.map(([x, y]) => `${x} ${y}`).join(',')})`;
+        const [{ km2 }] = await tx`SELECT ST_Area(ST_ConvexHull(ST_GeomFromText(${wkt}, 4326))::geography) / 1e6 AS km2`;
+        bb.km2 = km2;
+      }
       if (bb && bb.c > 0) {
         const cs = Math.max(Math.max(bb.n - bb.s, bb.e - bb.w) / GRID, 1e-5);
         const cells = await tx`
@@ -319,7 +348,7 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
 
     // ---- Overview ----
     const [ov] = await tx`
-      SELECT count(*)::int AS n, count(lat)::int AS pos, min(measured_at) AS first, max(measured_at) AS last, count(DISTINCT device_id)::int AS devs
+      SELECT count(*)::int AS n, count(lat)::int AS pos, min(measured_at) AS first, max(measured_at) AS last
       FROM telemetry_raw WHERE (${T}::boolean OR NOT is_test)`;
     const [{ rej }] = await tx`SELECT count(*)::int AS rej FROM telemetry_rejected`;
     const [{ ann }] = await tx`SELECT count(*)::int AS ann FROM annotations`;
@@ -337,7 +366,7 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
       params: { ...params, outlierThreshold: k },
       window: { start: ws.toISOString(), end: we.toISOString(), seconds: W, basis: T ? 'preflight start to end (or now)' : 'event start to end (or now)' },
       overview: {
-        messages: ov.n, devices: devices.length, devicesWithData: ov.devs, positions: ov.pos, first: iso(ov.first), last: iso(ov.last),
+        messages: ov.n, devices: devices.length, devicesWithData: devices.filter((d) => d.messages > 0).length, positions: ov.pos, first: iso(ov.first), last: iso(ov.last),
         rejectedRetained: rej, lateArrivals: devices.reduce((s, d) => s + d.lateArrivals, 0), alerts: alertRows.length, annotations: ann,
       },
       schema: {
@@ -350,18 +379,20 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
 }
 
 /** Claims and runs one pending analytics job. Returns true if a job ran. */
-export async function runPendingAnalytics(sql: Sql): Promise<boolean> {
-  const [job] = await sql`
+export type JobConnection = <T>(fn: (db: Sql) => Promise<T>) => Promise<T>;
+
+export async function runPendingAnalytics(sql: Sql, job: JobConnection = (fn) => fn(sql)): Promise<boolean> {
+  const [job_] = await sql`
     UPDATE analytics_runs SET status = 'running', started_at = now()
     WHERE id = (SELECT id FROM analytics_runs WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id, params`;
-  if (!job) return false;
+  if (!job_) return false;
   try {
-    const result = await computeAnalytics(sql, job.params as RunParams);
-    await sql`UPDATE analytics_runs SET status = 'done', finished_at = now(), result = ${sql.json(result as any)} WHERE id = ${job.id}`;
+    const result = await job((db) => computeAnalytics(db, job_.params as RunParams));
+    await sql`UPDATE analytics_runs SET status = 'done', finished_at = now(), result = ${sql.json(result as any)} WHERE id = ${job_.id}`;
   } catch (err) {
     const msg = (err as any)?.code === '57014' ? 'analytics query exceeded its time limit; narrow the data or contact the operator' : `analytics failed: ${(err as Error).message}`.slice(0, 500);
-    await sql`UPDATE analytics_runs SET status = 'failed', finished_at = now(), error = ${msg} WHERE id = ${job.id}`;
+    await sql`UPDATE analytics_runs SET status = 'failed', finished_at = now(), error = ${msg} WHERE id = ${job_.id}`;
   }
   // Keep the newest 20 runs.
   await sql`DELETE FROM analytics_runs WHERE id <= (SELECT max(id) - 20 FROM analytics_runs) AND status IN ('done', 'failed')`;

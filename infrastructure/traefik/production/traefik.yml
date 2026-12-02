@@ -33,6 +33,14 @@ entryPoints:
 ping:
   entryPoint: ping
 
+# Prometheus metrics on the internal ping entrypoint (never published), ADR 0025.
+metrics:
+  prometheus:
+    entryPoint: ping
+    addEntryPointsLabels: true
+    addServicesLabels: true
+    addRoutersLabels: false
+
 certificatesResolvers:
   letsencrypt:
     acme:

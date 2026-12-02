@@ -9,6 +9,8 @@ import { WAKE_CHANNEL } from '#shared/names.ts';
 import { statsToken } from '#shared/platform.ts';
 import { safeEqualHex } from '#shared/crypto.ts';
 import { collectStats } from './stats.ts';
+import { registerDockerMetrics, registry } from './metrics.ts';
+import { CONTENT_TYPE } from '#shared/metrics.ts';
 
 
 const cfg = loadConfig();
@@ -26,7 +28,18 @@ sub.on('message', () => lifecycle.kick());
 const timer = setInterval(() => lifecycle.kick(), cfg.orchestratorIntervalMs);
 lifecycle.kick();
 
+registerDockerMetrics(docker);
+
 const server = createServer(async (req, res) => {
+  // Prometheus metrics (ADR 0025): control network only, not published or proxied.
+  if (req.url === '/metrics' && req.method === 'GET') {
+    try {
+      res.writeHead(200, { 'content-type': CONTENT_TYPE, 'cache-control': 'no-store' }).end(await registry.render());
+    } catch {
+      res.writeHead(500).end();
+    }
+    return;
+  }
   if (req.url === '/healthz') {
     try {
       await docker.ping();
@@ -52,7 +65,7 @@ const server = createServer(async (req, res) => {
 });
 const STATS_TOKEN = statsToken(cfg.masterKey);
 // Health stays local; /stats is reachable on the control network for the API only (bearer token).
-server.listen(3001, '0.0.0.0', () => log('listening on :3001 (healthz, token-protected stats)'));
+server.listen(3001, '0.0.0.0', () => log('listening on :3001 (healthz, metrics, token-protected stats)'));
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {

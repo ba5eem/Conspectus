@@ -1,0 +1,50 @@
+# Alert rules (ADR 0025). No Alertmanager is configured: firing alerts are visible in Prometheus
+# (/alerts) and on the Grafana dashboard. Thresholds fit the 2 vCPU / 4 GB target server.
+groups:
+  - name: conspectus
+    rules:
+      - alert: ConspectusTargetDown
+        expr: up{job=~"api|orchestrator|traefik"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} is not answering metrics scrapes" }
+
+      - alert: ConspectusTelemetryBacklog
+        expr: conspectus_telemetry_backlog > 5000
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Event workers are behind: {{ $value }} unprocessed messages" }
+
+      - alert: ConspectusEventDbUnreachable
+        expr: conspectus_event_dbs_unreachable > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} live event database(s) not answering" }
+
+      - alert: ConspectusProvisioningFailures
+        expr: increase(conspectus_lifecycle_operations_total{operation="provision",outcome="failure"}[30m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Event provisioning failed in the last 30 minutes" }
+
+      - alert: ConspectusTeardownFailures
+        expr: increase(conspectus_lifecycle_operations_total{operation="destroy",outcome="failure"}[30m]) > 2
+        labels: { severity: critical }
+        annotations: { summary: "Event teardown is failing repeatedly (deletion promise at risk)" }
+
+      - alert: ConspectusDiskLow
+        expr: conspectus_host_disk_free_bytes / conspectus_host_disk_total_bytes < 0.10
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Less than 10% disk free on the Docker host" }
+
+      - alert: ConspectusApiErrors
+        expr: sum(rate(conspectus_http_requests_total{status="5xx"}[5m])) > 0.1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "API is returning server errors" }
+
+      - alert: ConspectusEventLoopLag
+        expr: conspectus_api_event_loop_delay_p99_seconds > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "API event loop p99 delay above 500 ms" }

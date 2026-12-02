@@ -28,6 +28,15 @@ entryPoints:
 ping:
   entryPoint: ping
 
+# Prometheus metrics on the internal ping entrypoint (:8082, not published), ADR 0025.
+# Entrypoint and service labels only: router labels would add nothing and host labels are off.
+metrics:
+  prometheus:
+    entryPoint: ping
+    addEntryPointsLabels: true
+    addServicesLabels: true
+    addRoutersLabels: false
+
 providers:
   file:
     directory: /etc/traefik/dynamic

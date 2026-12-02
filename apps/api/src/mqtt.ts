@@ -133,7 +133,7 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
           await storeRejected(db, s.device.id, [{ errors: [envelopeError], payload: parsed ? body : { raw: payload.toString('utf8').slice(0, 1024) } }]);
           return { accepted: 0, duplicates: 0, rejected: 1, results: [{ message_id: null, status: 'rejected', errors: [envelopeError] }] };
         }
-        return ingestMessages(ev, db, s.device, messages);
+        return ingestMessages(ev, db, s.device, messages, 'mqtt');
       })().then(
         (summary) => {
           cb(null); // PUBACK/PUBREC goes out now: data is already committed

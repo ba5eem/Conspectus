@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import { randomToken, encrypt, decrypt } from '#shared/crypto.ts';
 import { eventResourceNames } from '#shared/names.ts';
 import type { Config } from '#shared/config.ts';
+import { lifecycleOps, provisionSeconds, teardownSeconds, ticks } from './metrics.ts';
 import type { EventInfra } from './infra.ts';
 
 const MAX_PROVISION_ATTEMPTS = 3;
@@ -26,7 +27,7 @@ export class Lifecycle {
   kick(): void {
     if (this.running) { this.again = true; return; }
     this.running = true;
-    this.tick().catch((e) => this.log(`tick failed: ${(e as Error).message}`)).finally(() => {
+    this.tick().catch((e) => { ticks.inc(); this.log(`tick failed: ${(e as Error).message}`); }).finally(() => {
       this.running = false;
       if (this.again) { this.again = false; this.kick(); }
     });
@@ -94,11 +95,14 @@ export class Lifecycle {
           lease_until = NULL, last_error = NULL, resources = ${this.sql.json(resources)}
         WHERE id = ${ev.id} AND state = 'provisioning' RETURNING state`;
       if (done.length) {
+        provisionSeconds.observe({}, ms / 1000);
+        lifecycleOps.inc({ operation: 'provision', outcome: 'success' });
         this.log(`provisioned ${ev.slug} (${ev.short_id}) in ${ms} ms`);
         await this.audit('event.provisioned', ev.id, { ms, resources });
       }
     } catch (e) {
       const msg = (e as Error).message;
+      lifecycleOps.inc({ operation: 'provision', outcome: 'failure' });
       this.log(`provisioning ${ev.slug} failed (attempt ${ev.attempts}): ${msg}`);
       if (ev.attempts >= MAX_PROVISION_ATTEMPTS) {
         await this.sql`UPDATE events SET state = 'failed', state_changed_at = now(), lease_until = NULL, last_error = ${msg}
@@ -156,10 +160,13 @@ export class Lifecycle {
         await tx`UPDATE events SET state = 'destroyed', state_changed_at = now(), destroyed_at = now(), teardown_ms = ${ms},
           lease_until = NULL, db_password_enc = NULL, last_error = NULL WHERE id = ${ev.id} AND state = 'destroying'`;
       });
+      teardownSeconds.observe({}, ms / 1000);
+      lifecycleOps.inc({ operation: 'destroy', outcome: 'success' });
       this.log(`destroyed ${ev.slug} (${ev.short_id}) in ${ms} ms`);
       await this.audit('event.destroyed', ev.id, { ms, trigger: receipt.trigger });
     } catch (e) {
       const msg = (e as Error).message;
+      lifecycleOps.inc({ operation: 'destroy', outcome: 'failure' });
       this.log(`destroy ${ev.slug} failed (attempt ${ev.attempts}): ${msg}`);
       await this.sql`UPDATE events SET lease_until = now() + interval '5 seconds', last_error = ${msg} WHERE id = ${ev.id}`;
     }
@@ -175,6 +182,7 @@ export class Lifecycle {
       for (const [id, res] of found) {
         const ev = byId.get(id);
         if (ev && !['destroyed', 'failed', 'scheduled', 'draft'].includes(ev.state)) continue;
+        lifecycleOps.inc({ operation: 'reconcile_orphan_removal', outcome: 'success' });
         this.log(`reconcile: removing orphaned resources of event ${id} (${ev?.state ?? 'unknown'})`);
         if (ev) await this.infra.destroy(ev.short_id);
         else {
@@ -191,6 +199,7 @@ export class Lifecycle {
       const names = eventResourceNames(ev.short_id);
       const ok = (await this.infra.containerRunning(names.db)) && (await this.infra.containerRunning(names.worker));
       if (!ok) {
+        lifecycleOps.inc({ operation: 'reconcile_reprovision', outcome: 'success' });
         this.log(`reconcile: event ${ev.slug} is missing containers; re-provisioning`);
         await this.sql`UPDATE events SET state = 'provisioning', state_changed_at = now(), lease_until = NULL, attempts = 0
           WHERE id = ${ev.id} AND state IN ('preflight','active','post_event')`;

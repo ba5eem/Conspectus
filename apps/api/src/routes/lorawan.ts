@@ -108,7 +108,7 @@ export function registerLorawan(app: FastifyInstance, ctx: Ctx): void {
       reply.code(202);
       return { status: 'rejected', reason: why };
     }
-    const summary = await ingestMessages(ev, db, device, [n.message]);
+    const summary = await ingestMessages(ev, db, device, [n.message], 'lorawan');
     const r = summary.results[0];
     await count(r.status === 'rejected' ? 'rejected' : 'accepted', r.status === 'rejected' ? (r.errors ?? []).join('; ') : null);
     reply.code(200);

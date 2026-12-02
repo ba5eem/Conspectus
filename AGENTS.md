@@ -28,6 +28,7 @@ docker compose run --rm tools npm install <pkg>      # change dependencies (upda
 sh scripts/dev-certs.sh                    # dev CA + wildcard cert for https :8443 and mqtts :8883 via traefik (once; git-ignored)
 docker compose --profile e2e run --rm e2e              # browser tests (Playwright; large image, on demand)
 docker compose --profile sim run --rm simulator --help   # device simulator
+docker compose --profile monitoring up -d              # Prometheus :9090 and Grafana :3030 (loopback; on demand)
 docker compose run --rm test node scripts/demo-lifecycle.ts up|down <id>   # lifecycle demo
 docker compose down                        # stop (keeps volumes)
 scripts/cleanup.sh                         # remove ALL Conspectus containers, networks, volumes (labelled only)
@@ -37,6 +38,7 @@ scripts/cleanup.sh                         # remove ALL Conspectus containers, n
 
 - `apps/api`: Fastify control-plane API, REST/WebSocket ingestion, embedded MQTT broker (`mqtt.ts`), live push (`live.ts`), host routing (`hosts.ts`), shared `ingest-core.ts`, serves the built web app
 - `infrastructure/traefik`: reverse proxy config (dev, plus an unvalidated production example)
+- `infrastructure/monitoring`: Prometheus config and alert rules, Grafana provisioning and dashboard (profile `monitoring`)
 - `apps/web`: Vite + React SPA (landing page, dashboard, map)
 - `services/orchestrator`: lifecycle loop, Docker provisioning and teardown, reconciliation
 - `services/event-worker`: per-event processor (normalization, geofence and threshold alerts)

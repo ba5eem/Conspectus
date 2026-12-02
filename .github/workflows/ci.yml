@@ -35,6 +35,10 @@ jobs:
         run: docker compose run --rm test
       - name: Browser tests (Playwright, e2e profile)
         run: docker compose --profile e2e run --rm e2e
+      - name: Monitoring profile smoke test (Prometheus, Grafana)
+        run: |
+          docker compose --profile monitoring up -d --wait prometheus grafana
+          docker compose run --rm -e PROMETHEUS_URL=http://prometheus:9090 -e GRAFANA_URL=http://grafana:3000 test npx vitest run tests/monitoring
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=300 api orchestrator migrate

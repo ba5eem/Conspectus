@@ -7,17 +7,20 @@ docker compose run --rm test                          # everything (starts the s
 docker compose run --rm --no-deps test npm run test:unit   # unit only
 docker compose run --rm --no-deps test npm run typecheck   # tsc
 docker compose --profile e2e run --rm e2e             # browser tests (Playwright, ~2.8 GB image, on demand)
+docker compose --profile monitoring up -d prometheus grafana   # then the monitoring smoke test:
+docker compose run --rm -e PROMETHEUS_URL=http://prometheus:9090 -e GRAFANA_URL=http://grafana:3000 test npx vitest run tests/monitoring
 ```
 
 | Layer | Location | Notes |
 |---|---|---|
 | Unit | `tests/unit` | Pure logic: slug rules, schema validation, crypto, admission math |
 | Integration | `tests/integration` | Real API, Postgres, Redis, Mailpit; login codes are read from the Mailpit API |
+| Monitoring | `tests/monitoring` | Only when `PROMETHEUS_URL` and `GRAFANA_URL` are set (skipped in the default run): targets up, rules loaded, Grafana datasource and dashboard, every panel query is valid PromQL, no anonymous access |
 | Lifecycle | `tests/integration/*lifecycle*` | Real orchestrator: provision, ingest, destroy; verifies Docker resources through the socket |
 
 The `test` container mounts the Docker socket **only** to verify that event containers, networks and volumes exist and are later removed.
 
-CI (`.github/workflows/ci.yml`) runs gitleaks, typecheck and the full suite on every PR.
+CI (`.github/workflows/ci.yml`) runs gitleaks, typecheck, the full suite, the browser tests and the monitoring smoke test on every PR.
 
 ## Measurements
 
@@ -73,6 +76,10 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 `scripts/measure-archive.ts`: 50,000 messages, archive in 20 s, 3.4 MiB, worker 44 → 86 MiB peak; 120,000 messages, 24 s, 8.0 MiB, 45 → 94 MiB peak (limit 128 MiB). Memory is roughly flat in dataset size (streamed).
 
+### S18: Monitoring (2026-12-02)
+
+Idle, after the metrics and monitoring tests: Prometheus about 67 MiB (limit 192 MiB, 13 PIDs). Grafana 13 about 230–245 MiB (limit 320 MiB, about 144 PIDs) with `GOMEMLIMIT=200MiB`; without the soft limit it grew to its 256 MiB cgroup limit and hit the 128 PID limit, which broke its healthcheck. API and orchestrator RSS stayed about 55 and 49 MiB with metrics on. The Grafana image takes about 1.3 GB on disk.
+
 ### M1 test inventory
 
 `docker compose run --rm test`: **171 tests in 32 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
@@ -116,5 +123,7 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 ### Not covered by automated tests (honest gaps)
 
 - Browser tests run in headless Chromium with SwiftShader WebGL. Map tiles load from OpenFreeMap over the internet, and the tests don't depend on tile content.
+- The Grafana dashboard's rendering was reviewed manually from a Playwright screenshot (`docs/monitoring/grafana-overview.png`). The automated test checks provisioning and that every panel query is valid, not how panels look.
+- No alert is driven into a firing state by a test. Rules are checked for load health and valid expressions only.
 - Code expiry (10 min) isn't exercised in real time; it's enforced by the `expires_at > now()` query.
 - Recovery after an orchestrator crash mid-provision depends on lease expiry (3 min). The code path exists, but no automated test kills the orchestrator mid-run.

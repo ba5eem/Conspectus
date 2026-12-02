@@ -28,6 +28,15 @@ Routing and TLS work in development (S4, ADR 0011). The production pieces below 
 - **Proxy trust:** keep `TRUSTED_PROXY_HOSTS=traefik` on the API, so rate limits see client IPs and only Traefik can set `X-Forwarded-For`.
 - The owner provides the Azure DNS zone delegation and the DNS-01 identity when deployment work starts.
 
+## Monitoring (optional)
+
+`docker compose --profile monitoring up -d` adds Prometheus and Grafana (ADR 0025). Both bind to `127.0.0.1` only. Reach them over an SSH tunnel (`ssh -L 3030:127.0.0.1:3030 …`) rather than opening ports in the network security group.
+
+- Set `GRAFANA_ADMIN_PASSWORD` in the server's `.env`. The Compose default is for local development only.
+- Retention: 7 days and at most 512 MB (`PROMETHEUS_RETENTION` changes the time limit). Data lives in the `prometheus-data` and `grafana-data` volumes and holds no research data: only counts, sizes, durations and states.
+- Footprint: about 300 MiB of memory together, measured on the dev Mac. On the 2 vCPU / 4 GB target with 2 events, either run the profile on demand or accept that cost.
+- Alerts appear in Prometheus (`/alerts`) and on the dashboard. No Alertmanager or notification channel is configured yet; that needs a receiver decision and credentials.
+
 ## Infrastructure as code (planned)
 
 Terraform (Azure network security group and DNS records in the delegated zone) and Ansible (Docker, firewall, SSH hardening) come with **plan-only** instructions. They are never applied by automation.

@@ -269,10 +269,17 @@ export async function computeAnalytics(sql: Sql, params: RunParams): Promise<Ana
     // ---- Spatial coverage ----
     let spatial: AnalyticsResult['spatial'] = null;
     if (hasPositions) {
+      // Convex hull of the per-device hulls (identical to the hull of every point). Collecting all points into
+      // one geometry cost about 70 MiB per 100k positions inside the event database and, with exports running,
+      // got a backend OOM-killed (S27). Sorted grouping frees each device's points before the next device.
+      await tx`SET LOCAL enable_hashagg = off`;
       const [bb] = await tx`
-        SELECT min(lat) AS s, min(lon) AS w, max(lat) AS n, max(lon) AS e, count(*)::int AS c,
-               ST_Area(ST_ConvexHull(ST_Collect(ST_SetSRID(ST_MakePoint(lon, lat), 4326)))::geography) / 1e6 AS km2
-        FROM telemetry_raw WHERE lat IS NOT NULL AND (${T}::boolean OR NOT is_test)`;
+        SELECT min(s) AS s, min(w) AS w, max(n) AS n, max(e) AS e, coalesce(sum(c), 0)::int AS c,
+               ST_Area(ST_ConvexHull(ST_Collect(h))::geography) / 1e6 AS km2
+        FROM (SELECT min(lat) AS s, min(lon) AS w, max(lat) AS n, max(lon) AS e, count(*) AS c,
+                     ST_ConvexHull(ST_Collect(ST_SetSRID(ST_MakePoint(lon, lat), 4326))) AS h
+              FROM telemetry_raw WHERE lat IS NOT NULL AND (${T}::boolean OR NOT is_test) GROUP BY device_id) per_device`;
+      await tx`SET LOCAL enable_hashagg = on`;
       if (bb && bb.c > 0) {
         const cs = Math.max(Math.max(bb.n - bb.s, bb.e - bb.w) / GRID, 1e-5);
         const cells = await tx`

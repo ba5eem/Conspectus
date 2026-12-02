@@ -29,6 +29,7 @@ sh scripts/dev-certs.sh                    # dev CA + wildcard cert for https :8
 docker compose --profile e2e run --rm e2e              # browser tests (Playwright; large image, on demand)
 docker compose --profile sim run --rm simulator --help   # device simulator
 docker compose --profile monitoring up -d              # Prometheus :9090 and Grafana :3030 (loopback; on demand)
+sh scripts/bench.sh [workload ...]                     # k6 benchmark suite (profile bench, ~45 min; results in artifacts/bench/)
 docker compose run --rm test node scripts/demo-lifecycle.ts up|down <id>   # lifecycle demo
 docker compose down                        # stop (keeps volumes)
 scripts/cleanup.sh                         # remove ALL Conspectus containers, networks, volumes (labelled only)

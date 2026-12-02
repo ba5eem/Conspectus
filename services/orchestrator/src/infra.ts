@@ -40,7 +40,7 @@ export class EventInfra {
       const info = await this.docker.getContainer(name).inspect();
       if (info.State.Health?.Status === 'healthy') return;
       if (info.State.Status === 'exited' || info.State.Status === 'dead') throw new Error(`${name} exited (code ${info.State.ExitCode})`);
-      await sleep(500);
+      await sleep(200);
     }
     throw new Error(`${name} not healthy after ${timeoutMs} ms`);
   }
@@ -62,17 +62,47 @@ export class EventInfra {
     }
   }
 
-  /** Idempotent provisioning; every step first checks for the existing resource by name. */
-  async provision(input: SpecInput): Promise<Record<string, string>> {
+  /**
+   * Idempotent provisioning; every step first checks for the existing resource by name.
+   * `phases` (optional) receives milliseconds per step, plus how long after Docker's first passing
+   * health check we noticed it (`*_detect_lag`), for the provisioning-time analysis (S27).
+   */
+  async provision(input: SpecInput, phases: Record<string, number> = {}): Promise<Record<string, string>> {
     const { names } = input;
+    let t = Date.now();
+    const lap = (k: string) => { const n = Date.now(); phases[k] = n - t; t = n; };
     if (!(await this.exists('network', names.network))) await this.docker.createNetwork(networkSpec(input));
+    lap('network');
     if (!(await this.exists('volume', names.volume))) await this.docker.createVolume(volumeSpec(input));
+    lap('volume');
     await this.ensureContainer(dbContainerSpec(input));
-    await this.waitHealthy(names.db, 120_000);
+    lap('db_start');
+    // The worker starts alongside the database (S27): its Node start-up overlaps PostgreSQL's initdb,
+    // and it retries the connection until the database accepts it.
     await this.ensureContainer(workerContainerSpec(input));
-    await this.waitHealthy(names.worker, 90_000);
+    lap('worker_start');
+    await this.waitHealthy(names.db, 120_000);
+    lap('db_healthy');
+    await this.healthLag(names.db, 'db', phases);
+    await this.waitHealthy(names.worker, 120_000);
+    lap('worker_healthy');
+    await this.healthLag(names.worker, 'worker', phases);
     await this.attachApi(names);
+    lap('attach_api');
     return { network: names.network, volume: names.volume, db: names.db, worker: names.worker };
+  }
+
+  /** Time between the container start and its first passing health check, and our detection lag. */
+  private async healthLag(name: string, key: string, phases: Record<string, number>): Promise<void> {
+    try {
+      const info = await this.docker.getContainer(name).inspect();
+      const log = (info.State.Health?.Log ?? []).filter((l: any) => l.ExitCode === 0).at(-1) as any;
+      if (!log) return;
+      const started = Date.parse(info.State.StartedAt);
+      const passed = Date.parse(log.End);
+      phases[`${key}_ready_after_start`] = passed - started;
+      phases[`${key}_detect_lag`] = Math.max(0, Date.now() - passed);
+    } catch { /* diagnostics only */ }
   }
 
   /** Removes the event's resources and verifies each one is gone. */

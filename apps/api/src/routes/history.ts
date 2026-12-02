@@ -13,6 +13,14 @@ import { requireUser } from './auth.ts';
 const DEVICE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const MAX_POINTS_PER_DEVICE = 10_000;
 const MAX_POINTS_TOTAL = 60_000;
+
+/**
+ * Per-device sample size for /history/tracks: what was asked for, but never more than the total budget
+ * allows across `deviceCount` devices. Sampling keeps the first and last point as well (+2 per device).
+ */
+export function trackPointBudget(requested: number, deviceCount: number): number {
+  return Math.max(10, Math.min(requested, Math.floor(MAX_POINTS_TOTAL / Math.max(1, deviceCount)) - 2));
+}
 const QUERY_TIMEOUT = '5s';
 
 function parseTime(v: unknown, name: string): Date | undefined {
@@ -96,8 +104,14 @@ export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
     if (from > to) throw new HttpError(400, 'invalid_range', 'from must be before to');
     const devices = parseDevices(q.devices);
     const includeTest = q.includeTest === 'true';
-    const maxPoints = Math.min(Math.max(Number(q.maxPoints ?? 2000) || 2000, 10), MAX_POINTS_PER_DEVICE);
+    const requested = Math.min(Math.max(Number(q.maxPoints ?? 2000) || 2000, 10), MAX_POINTS_PER_DEVICE);
     return bounded(db, async (tx) => {
+      // Sample per device so the total always fits MAX_POINTS_TOTAL. Before S27 a 100-device event asked
+      // for 3000 points each, ran the whole query and then answered 413 (found by the benchmark suite).
+      const [{ n: deviceCount }] = devices === null
+        ? await tx`SELECT count(*)::int AS n FROM devices`
+        : [{ n: devices.length }];
+      const maxPoints = trackPointBudget(requested, deviceCount);
       const rows = await tx`
         WITH pts AS (
           SELECT d.device_key, r.measured_at, r.lat, r.lon,

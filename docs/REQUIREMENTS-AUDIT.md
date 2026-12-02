@@ -36,7 +36,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | D5 | ✅ fixed in S21. Alert-rule enable/disable exists in the schema (`active`) but no API or UI toggles it | §14 | `alert_rules.active`; no PATCH route in `routes/research.ts` | S21 |
 | D6 | ✅ fixed in S21. Delayed (late) telemetry can raise geofence and threshold alerts as if current | §14 | `processor.ts` evaluates rules for in-order messages regardless of `received_at − measured_at` | S21 |
 | D7 | ✅ fixed in S21. `online` is a fixed 5-minute rule; the spec asks for configurable expected reporting intervals | §10 | `loadState` in `routes/research.ts` | S21 |
-| D8 | Orchestrator lifecycle tests are slow/flaky under host load (provisioning 5–83 s); never root-caused | §26 | PROGRESS S10–S13 notes | S27 |
+| D8 | Orchestrator lifecycle tests are slow/flaky under host load (provisioning 5–83 s); never root-caused | §26 | Root-caused in S27: disk I/O contention (two fsync writers: 24–53 s, initdb 17.7 s); health-poll latency and serial worker start fixed, 4.9 s → 1.5–3.7 s (ADR 0033) | ✅ S27 |
 
 ## §0 Owner decisions
 
@@ -71,7 +71,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §7 | Dedicated DB, storage, worker, credentials, network, quotas per event | ✅ | `specs.ts`; `integration/isolation.test.ts` | — |
 | §7 | Resource quotas per event container (CPU, memory, PIDs) | ✅ | `specs.ts` limits; `unit/specs.test.ts` | — |
 | §7 | Storage quota per event (application-level) | 🟡 | Archive quota (512 MiB) and rejected-payload cap only; no per-event telemetry storage quota | S25 |
-| §7 | Benchmark isolated-environment overhead | 🟢 | Per-event memory measured (TESTING.md, about 112 MiB DB + 30 MiB worker); no systematic k6 benchmark | S27 |
+| §7 | Benchmark isolated-environment overhead | ✅ | k6 suite (S27): per-event DB and worker CPU/memory under every workload (TESTING.md, ADR 0033) | — |
 | §7 | Future multi-server/Kubernetes migration without rewrite | 🟢 | Orchestrator abstraction (`infra.ts`) is Docker-specific but isolated; documented in ARCHITECTURE.md | S30 (doc) |
 | §7 | Shared stateless services not duplicated per event | ✅ | API, web, broker, proxy are shared | — |
 | §7 | No Kubernetes | ⊘ | §7, §29 | — |
@@ -242,7 +242,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §13 | Device panel: history graphs, trail, recent alerts, configuration | ✅ | History charts, trail on the map, recent alerts, configuration (S23, ADR 0029) | — |
 | §13 | Coalesced updates, no full history in browser | ✅ | ADR 0010 debounce; bounded history API | — |
 | §13 | Desktop, tablet, mobile | 🟡 | Responsive CSS; no systematic viewport review | S26 |
-| §13 | Map performance at 100 devices / 1 Hz | ⛔→S27 | Not measured | S27 |
+| §13 | Map performance at 100 devices / 1 Hz | 🟡 | Server side measured (S27): 20 live dashboards at 100 msg/s, update latency p95 213 ms. Browser render frame rate not measured | — |
 
 ## §14 Geofences and alert engine
 
@@ -286,7 +286,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §16 | Configurable outliers; heatmap and coverage | ✅ | analytics.test IQR/z | — |
 | §16 | Methods, limitations, no fabrication, measured vs derived | ✅ | analytics.test notes/nulls | — |
 | §16 | No AI | ✅ | none | — |
-| §16 | Bounded background workloads not affecting ingestion | 🟢 | Event worker with timeouts; not benchmarked under ingestion load | S27 |
+| §16 | Bounded background workloads not affecting ingestion | ✅ | S27: report + archive + analytics + 12 export downloads on 100k messages with ingestion at 20 msg/s: ingest p95 9.9 ms; two OOM defects found and fixed (ADR 0033) | — |
 | §17 | Individual exports: JSONL, CSV, GeoJSON | ✅ | lifecycle.test, archive.test | — |
 | §17 | Excel, Parquet individually | 🟡 | Only inside the archive | S23 |
 | §17 | PDF | ✅ | reports.test | — |
@@ -349,7 +349,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §20 | Reserved vs opportunistic vs emergency throttling distinguished | ✅ | Tiers reported in API, 429 bodies and the Overview (S25, ADR 0031) | — |
 | §20 | Existing reservations never reduced by new events | ✅ | Reserved rate derived from the reservation itself; admission never touches existing events (S25, ADR 0031) | — |
 | §20 | Limits, throttling, backpressure communicated | ✅ | Allowance panel, 429/503/507 bodies with tier, reason and Retry-After (S25, ADR 0031) | — |
-| §20 | Limits from benchmarks | 🟡 | Defaults provisional until measured | S27 |
+| §20 | Limits from benchmarks | ✅ | Defaults justified by S27 measurements; DB and worker memory raised to 256 MiB; storage quota coverage stated (ADR 0033) | — |
 | §20 | Application-level storage quotas; no reliance on volume quotas | ✅ | `EVENT_STORAGE_QUOTA_MB` on pg_database_size (507) (S25, ADR 0031) | — |
 | §20 | Reservation in advance | ✅ | Scheduling reserves the full window; calendar; confirmation email (S25, ADR 0031) | — |
 | §20 | Availability calendar | ✅ | `/api/capacity/calendar`, dashboard and operator views (S25, ADR 0031) | — |
@@ -431,7 +431,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | Security tests (dedicated) | 🟡 | Spread across isolation/collab/public tests; no adversarial suite for malicious payloads, oversized requests, invalid imports | S28 |
 | §26 | Accessibility tests | ✅ | `tests/e2e/visual.spec.ts` axe scan (S26, ADR 0032) | — |
 | §26 | Responsive design tests | ✅ | Screenshot harness at 3 sizes × 2 themes (S26, ADR 0032) | — |
-| §26 | Performance tests | ⬜ | — | S27 |
+| §26 | Performance tests | ✅ | `scripts/bench.sh`, k6 profile `bench` (S27) | — |
 | §26 | Container lifecycle and recovery tests | 🟡 | Reconcile on API recreate; no kill-mid-provisioning test | S20 |
 | §26 | Required scenarios: registration … public demo limits (36 items) | 🟡 | Covered except: capacity reservation flow, schema evolution test (partial), recovery after interrupted provisioning/destruction, container restarts, host restart, resource exhaustion, mobile usability | S20, S25, S27 |
 | §26 | Adversarial: abusive enrollment, invalid map imports, unauthorized admin ops | ✅ | Enrollment abuse (S22); invalid/oversized/self-intersecting imports (mapfeatures.test, unit/geo.test) (S24, ADR 0030) | — |
@@ -440,8 +440,8 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | Production configuration validation | ⬜ | No production compose to validate | S29 |
 | §26 | Image build reproducibility; resource limit enforcement; network exposure | 🟡 | Locked deps; limits asserted in specs.test; no exposure test beyond routing | S28 |
 | §26 | Tests that need a clean host/real server documented | 🟡 | TESTING.md partial | S31 |
-| §26 | k6 workloads (100 dev @1 s and @5 s, concurrent events, viewers, large history, reports/exports, bursts, reconnect storms) | ⬜ | — | S27 |
-| §26 | Record CPU, memory, per-container, per-event DB, storage growth, throughput, latency, dashboard latency, queue depth, errors, provisioning, destruction, export time | 🟡 | Provisioning, teardown, per-event memory, archive time recorded (TESTING.md); rest missing | S27 |
+| §26 | k6 workloads (100 dev @1 s and @5 s, concurrent events, viewers, large history, reports/exports, bursts, reconnect storms) | ✅ | All recorded, labelled local (TESTING.md S27), plus demo traffic alongside | — |
+| §26 | Record CPU, memory, per-container, per-event DB, storage growth, throughput, latency, dashboard latency, queue depth, errors, provisioning, destruction, export time | ✅ | All recorded per workload (TESTING.md S27, `artifacts/bench/<run>/results.json`) | — |
 | §26 | Benchmarks on production-like Ubuntu server | ⛔ | Requires an Azure VM (owner authorization) | — |
 | §26 | Visual validation at three sizes, both themes | ✅ | 36 screenshots per run, reviewed, 1 full + 2 corrective passes (S26, ADR 0032) | — |
 | §26 | Validation integrity | ✅ | Failures reported in PROGRESS | — |

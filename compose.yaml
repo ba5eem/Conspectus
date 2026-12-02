@@ -325,6 +325,25 @@ services:
       api: { condition: service_healthy }
       orchestrator: { condition: service_healthy }
 
+  k6:
+    # Benchmark load generator (S27, ADR 0033), on demand only:  sh scripts/bench.sh [workload ...]
+    # Capped at one CPU so the load generator can't starve the stack it measures.
+    image: grafana/k6:2.4.0
+    profiles: [bench]
+    volumes: ["./tests/performance:/scripts:ro", "./artifacts/bench:/bench"]
+    networks: [control]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    labels: { io.conspectus.managed: "true", io.conspectus.role: bench }
+    depends_on:
+      traefik: { condition: service_healthy }
+
   tools:
     # Dependency management: docker compose run --rm tools npm install <pkg>
     image: node:24-alpine

@@ -38,7 +38,7 @@ describe('platform administration', () => {
     const e = o.events.find((x: any) => x.id === ev.id);
     expect(e).toMatchObject({ slug: ev.slug, owner: 'admin-test-owner@example.test', live: { devices: 1, messages: 5 } });
     expect(e.live.db_bytes).toBeGreaterThan(1_000_000);
-    expect(o.byState.active + (o.byState.preflight ?? 0)).toBeGreaterThanOrEqual(1);
+    expect((o.byState.active ?? 0) + (o.byState.preflight ?? 0)).toBeGreaterThanOrEqual(1);
     expect(o.capacity.max).toBe(2);
     expect(o.ingestion.perMinute).toHaveLength(60);
     expect(o.ingestion.perMinute.reduce((a: number, m: any) => a + m.accepted, 0)).toBeGreaterThanOrEqual(5);

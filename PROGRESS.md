@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S26 Design and usability complete (S20–S26 committed locally on `main`; not pushed per SPEC §0.12). **Paused at the owner's request** before S27.
-**Next task (after the owner's go-ahead):** S27 benchmarks: containerized k6 profile with the listed workloads, record CPU/memory/latency/throughput/disk growth (labelled local Mac), investigate provisioning time under load, set capacity defaults (including the provisional storage quota) from measurements.
+**Current milestone:** S27 Benchmarks complete (merged into local `main`; not pushed per SPEC §0.12).
+**Next task:** S28 security hardening (dependency audit incl. the 12 npm advisories from S22, image scan and SBOM in Docker, threat model, adversarial tests, socket-proxy decision).
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -168,3 +168,11 @@ None.
 - Passes: 1 full + 2 corrective (owner limit). Fixed from screenshots: phone COP not stacking, header overflow, tablet form over-stacking, wizard errors before input, greyed calendar, dashboard balance, alert severity/time zone in the map panel, severity sorting, allowance layout, dark gauge; basemap not following the selected style when provider config arrived late (functional bug). Axe: 8 → 0 serious/critical.
 - Tests: Playwright 14/14 functional (tab locators updated to role "tab" for the new tablist; admin section buttons unchanged), visual 7/7 with 0 serious/critical axe violations; integration web/capacity/live re-run green after S26 server changes.
 - Test hygiene: the visual harness now destroys its event; interrupted runs can leave live events that fill the two-environment capacity.
+
+### 2026-12-02: S27 benchmarks (local commits, branch s27-benchmarks merged into main)
+- k6 2.4.0 profile `bench`, `tests/performance/{load.js,driver.ts}`, `scripts/bench.sh`: 9 workloads (100 devices at 5 s and 1 s, 20 dashboards, two events, demo alongside, bursts, WebSocket reconnect storm, 100k-message history with playback readers, report + archive + analytics + downloads) and provisioning trials under CPU, ingestion, I/O and memory load. Results in TESTING.md, labelled local. ADR 0033.
+- Provisioning root cause: disk I/O contention (fsync-bound initdb: 24–53 s with two writers). Fixed polling latency and serial worker start: 4.9 s → 1.5–3.7 s.
+- Defects found and fixed: Playback 413 for ~100-device events; event DB backend OOM-killed under concurrent jobs and exports (whole-table hull → per-device hulls, parallel workers off, DB 256 MiB); worker OOM-killed by a report or archive for 100 devices (report waits for archive, worker 256 MiB).
+- Capacity defaults justified (ADR 0033); 4 GiB storage quota ≈ 4M messages (100 devices: ~11 h at 1 s, ~2.3 days at 5 s).
+- Tests: full suite 250 passed, 1 failed (admin overview test assumed `active`; now accepts preflight, rerun green with history/analytics/reports/archive/lifecycle 41/41), 4 skipped (monitoring); Playwright 14 passed, 7 skipped (visual, opt-in); unit 67/67 incl. the new track budget test.
+- Open: one unreproduced 11-minute stall of an event's DB connections in the API (1 of 3 history smoke runs); history reads saturate the event DB's single CPU under 10 continuous readers.

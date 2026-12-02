@@ -99,9 +99,10 @@ export class Lifecycle {
         await this.sql`UPDATE events SET db_password_enc = ${encrypt(this.cfg.masterKey, password)} WHERE id = ${ev.id} AND state = 'provisioning'`;
       }
       const names = eventResourceNames(ev.short_id);
+      const phases: Record<string, number> = { credentials: Date.now() - started };
       const resources = await this.infra.provision({
         eventId: ev.id, names, dbPassword: password, dbImage: this.cfg.eventDbImage, workerImage: this.cfg.eventWorkerImage,
-      });
+      }, phases);
       const ms = Date.now() - started;
       const done = await this.sql`
         UPDATE events SET
@@ -112,8 +113,8 @@ export class Lifecycle {
       if (done.length) {
         provisionSeconds.observe({}, ms / 1000);
         lifecycleOps.inc({ operation: 'provision', outcome: 'success' });
-        this.log(`provisioned ${ev.slug} (${ev.short_id}) in ${ms} ms`);
-        await this.audit('event.provisioned', ev.id, { ms, resources });
+        this.log(`provisioned ${ev.slug} (${ev.short_id}) in ${ms} ms ${JSON.stringify(phases)}`);
+        await this.audit('event.provisioned', ev.id, { ms, phases, resources });
       }
     } catch (e) {
       const msg = (e as Error).message;

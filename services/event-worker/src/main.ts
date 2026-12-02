@@ -22,15 +22,17 @@ let stopping = false;
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { stopping = true; });
 
+// The worker container starts while the database is still initialising (S27), so retry for up to 2 minutes.
+const dbWaitUntil = Date.now() + 120_000;
 for (let attempt = 1; ; attempt++) {
   try {
     const ran = await runMigrations(sql, fileURLToPath(new URL('../migrations', import.meta.url)));
     console.log(`event schema ready (${ran.length} migrations applied)`);
     break;
   } catch (err) {
-    if (attempt >= 30) throw err;
-    console.log(`waiting for event database (${(err as Error).message})`);
-    await sleep(1000);
+    if (Date.now() > dbWaitUntil) throw err;
+    if (attempt % 20 === 1) console.log(`waiting for event database (${(err as Error).message})`);
+    await sleep(250);
   }
 }
 await failInterruptedRuns(sql);
@@ -50,8 +52,10 @@ while (!stopping) {
     // Offline rules are time-driven (no message arrives to trigger them), ADR 0027.
     if (now - lastOfflineCheck > 5_000) { lastOfflineCheck = now; await evaluateOfflineRules(sql); }
     const n = await processBatch(sql);
-    // Analytics only run when there is no telemetry backlog (ADR 0013).
-    if (n === 0 && !(await runPendingAnalytics(sql)) && !(await runPendingReport(sql))) await sleep(300);
+    // Analytics only run when there is no telemetry backlog (ADR 0013). A report waits while an archive is being
+    // built: together they exceeded the worker's 128 MiB on 100k messages and it was OOM-killed (S27, ADR 0033).
+    // Reports run inline, so an archive can't start during a report either.
+    if (n === 0 && !(await runPendingAnalytics(sql)) && (archiveRunning || !(await runPendingReport(sql)))) await sleep(300);
   } catch (err) {
     console.error('processing error:', (err as Error).message);
     await sleep(1000);

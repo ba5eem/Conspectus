@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S22 Device onboarding and SDKs (S20 and S21 complete, committed locally on `main`; not pushed per SPEC §0.12).
-**Next task:** S22: enrollment tokens (event DB table, API, abuse limits), then connectivity view, per-event connection page, OpenAPI, SDKs, examples, QR.
+**Current milestone:** S23 Simulator and setup screens (S20–S22 complete, committed locally on `main`; not pushed per SPEC §0.12).
+**Next task:** S23: researcher-run simulator (server-side runner using the demo engine through ingest-core, UI panel), then live inspector, creation wizard, schema form editor, device panel charts, Overview tab, GPS-tracking and weather-station templates. Rerun the Playwright suite after the UI changes.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`).
 
 ## Log
@@ -142,3 +142,9 @@ None.
 ### 2026-12-02: S21 alert engine (local commit)
 - Rule kinds threshold, condition, offline, dwell, proximity; severity; persistence; cooldown; acknowledge/resolve; enable/disable; historical alerts from delayed data; per-device expected intervals and online windows. Backward compatible with kind-less threshold rules. ADR 0027.
 - Tests: alerts.test 11/11 on first run; rules unit 6/6; reruns of beta-limits, mqtt, websocket, lorawan, admin, groups, lifecycle, history, analytics, archive, live, public, demo, templates and unit suites all green (161 tests). Browser (Playwright) suite not yet rerun: scheduled with S23/S26 UI work.
+
+### 2026-12-02: S22 device onboarding and SDKs (local commit)
+- Enrollment tokens and QR provisioning codes, `/api/v1/ping`, per-device diagnostics (incl. rotated tokens), refused-connection log, per-event OpenAPI with a contract test, Connect panel (snippets, tokens, QR, failures), Diagnose button. Python SDK (stdlib, SQLite, optional MQTT) and JavaScript SDK (HTTP/WS/MQTT, file/localStorage). Examples: cURL, mosquitto (both executed by tests), ESP32, Arduino, Raspberry Pi (not hardware-validated), payloads. Device guide `docs/integrations/devices.md`. ADR 0028.
+- Found and fixed: SDK batches larger than the per-device allowance could never succeed (now shrink to `limitPer10s`); diagnostics couldn't tell a rotated token from an unknown one (previous hash kept for diagnostics only).
+- Tests: onboarding 6/6, sdk-js 5/5, examples 3/3, Python SDK 7/7.
+- Note: `npm audit` reports 12 advisories in the dependency tree (5 moderate, 5 high, 2 critical): triage in S28.

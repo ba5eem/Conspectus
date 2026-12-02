@@ -300,6 +300,18 @@ services:
     depends_on:
       prometheus: { condition: service_healthy }
 
+  sdk-python:
+    # Python SDK integration tests against the running stack (S22): docker compose --profile sdk run --rm sdk-python
+    build: { context: ./sdk/python }
+    image: conspectus/sdk-python-test:dev
+    profiles: [sdk]
+    environment: { API_URL: "http://api:3000", MAILPIT_URL: "http://mailpit:8025", MQTT_HOST: api }
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      api: { condition: service_healthy }
+      orchestrator: { condition: service_healthy }
+
   tools:
     # Dependency management: docker compose run --rm tools npm install <pkg>
     image: node:24-alpine

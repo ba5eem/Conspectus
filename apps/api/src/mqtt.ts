@@ -1,4 +1,5 @@
 import { Aedes, type Client } from 'aedes';
+import { diagnoseToken, noteConnection } from './routes/onboarding.ts';
 import { createServer, type Server, type Socket } from 'node:net';
 import { normalizeIp } from './ipallow.ts';
 import { createServer as createTlsServer } from 'node:tls';
@@ -92,7 +93,12 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
           throw e;
         }
         const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
-        if (!device) return done(authError(4, 'bad credentials'), null);
+        if (!device) {
+          const why = await diagnoseToken(ctx.eventDbs.get(ev), token);
+          void noteConnection(ctx, ev.id, why.deviceKey, 'mqtt', why.reason);
+          return done(authError(4, 'bad credentials'), null);
+        }
+        void noteConnection(ctx, ev.id, device.device_key, 'mqtt');
         const t = mqttTopics(slug, device.device_key);
         sessions.set(client, { eventId: ev.id, slug, ip, device, telemetry: t.telemetry, ack: t.ack });
         done(null, true);

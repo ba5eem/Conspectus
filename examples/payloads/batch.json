@@ -1,0 +1,5 @@
+{ "messages": [
+  { "message_id": "buoy-07-1001", "timestamp": "2026-12-07T10:30:00Z", "temperature": 21.4, "lat": 10.31, "lon": 123.97 },
+  { "message_id": "buoy-07-1002", "timestamp": "2026-12-07T10:30:10Z", "temperature": 21.5, "lat": 10.31, "lon": 123.97 },
+  { "message_id": "buoy-07-1003", "timestamp": "2026-12-07T10:30:20Z", "temperature": 21.5, "lat": 10.31, "lon": 123.98 }
+] }

@@ -14,6 +14,7 @@ import { registerAuth } from './routes/auth.ts';
 import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
+import { registerOnboarding } from './routes/onboarding.ts';
 import { registerHistory } from './routes/history.ts';
 import { registerAnalytics } from './routes/analytics.ts';
 import { registerReports } from './routes/reports.ts';
@@ -163,6 +164,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused };
   });
   registerIngest(app, ctx);
+  registerOnboarding(app, ctx);
   const wsIngest = registerWsIngest(app, ctx);
   const live = registerLive(app, ctx);
 

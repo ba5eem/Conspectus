@@ -1,0 +1,2 @@
+{ "error": "rate_limited", "message": "this device may send at most 300 messages per 10 seconds; nothing in this request was stored, retry after 4 s",
+  "scope": "device", "limitPer10s": 300, "retryAfterSeconds": 4 }

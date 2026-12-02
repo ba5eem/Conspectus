@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { diagnoseToken, noteConnection } from './routes/onboarding.ts';
 import type { WebSocket } from 'ws';
 import { HttpError, type Ctx } from './context.ts';
 import {
@@ -53,7 +54,12 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
   async function authenticate(conn: Conn, token: string): Promise<void> {
     const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
     const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
-    if (!device) throw new HttpError(401, 'unauthorized');
+    if (!device) {
+      const why = await diagnoseToken(ctx.eventDbs.get(ev), token);
+      void noteConnection(ctx, ev.id, why.deviceKey, 'ws', why.reason);
+      throw new HttpError(401, 'unauthorized');
+    }
+    void noteConnection(ctx, ev.id, device.device_key, 'ws');
     conn.eventId = ev.id;
     conn.device = device;
     send(conn.ws, { type: 'ready', event: conn.slug, device_id: device.device_key, max_batch: MAX_BATCH, max_frame_bytes: MAX_WS_FRAME });
@@ -120,7 +126,12 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
       const ev = await resolveLiveEvent(ctx, slug, req.ip);
       if (token) {
         const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
-        if (!device) throw new HttpError(401, 'unauthorized', 'invalid or revoked device token');
+        if (!device) {
+          const why = await diagnoseToken(ctx.eventDbs.get(ev), token);
+          void noteConnection(ctx, ev.id, why.deviceKey, 'ws', why.reason);
+          throw new HttpError(401, 'unauthorized', 'invalid or revoked device token');
+        }
+        void noteConnection(ctx, ev.id, device.device_key, 'ws');
         (req as any).cxAuth = { eventId: ev.id, device };
       }
     },

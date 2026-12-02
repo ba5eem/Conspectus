@@ -135,7 +135,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §9 | Input validation (zod everywhere) | ✅ | `parseBody` | — |
 | §9 | Resource quotas | 🟡 | Container limits, archive quota; no ingestion rate or storage quota (D4) | S20, S25 |
 | §9 | Request and payload size limits | ✅ | bodyLimit on ingestion (2 MiB), WS 1 MiB frames; websocket.test | — |
-| §9 | Abuse prevention | 🟡 | Auth and demo rate limits; enrollment, ingestion and reservation abuse not covered | S20, S22, S25 |
+| §9 | Abuse prevention | 🟡 | Auth, demo, ingestion (S20) and enrollment (S22) limits; reservation abuse in S25 | S25 |
 | §9 | Secure WebSocket authentication | ✅ | websocket.test, live.test | — |
 | §9 | MQTT topic-level authorization | ✅ | mqtt.test "topic ACLs" | — |
 | §9 | Administrative audit logging | ✅ | `audit_log`; admin.test | — |
@@ -159,30 +159,30 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §10 | No CoAP | ⊘ | §10, §29 | — |
 | §10 | Manual registration | ✅ | lifecycle.test | — |
 | §10 | Bulk CSV registration | ✅ | lifecycle.test, groups.test | — |
-| §10 | Automatic registration with restricted enrollment tokens (expiry, permissions, device limit) | ⬜ | Not implemented | S22 |
+| §10 | Automatic registration with restricted enrollment tokens (expiry, permissions, device limit) | ✅ | Enrollment tokens (limit, expiry, group, revocation, abuse limits); `integration/onboarding.test.ts` (S22, ADR 0028) | — |
 | §10 | Aliases and descriptions | ✅ | `name`, `description` | — |
 | §10 | Device groups | ✅ | ADR 0022; groups.test | — |
-| §10 | Connectivity testing | 🟡 | LoRaWAN status counters only; no per-device "test connection" | S22 |
+| §10 | Connectivity testing | ✅ | `GET /api/v1/ping`, per-device diagnostics, refused-connection log; onboarding.test (S22, ADR 0028) | — |
 | §10 | Device status monitoring | ✅ | Online window from expected interval (D7); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §10 | Configurable expected reporting intervals | ✅ | Event-level (`expectedIntervalSeconds`, S20) and per-device intervals (S21); `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
 | §10 | Offline detection | ✅ | Online/offline status plus `offline` rules; `tests/integration/alerts.test.ts`, `tests/unit/rules.test.ts` (S21, ADR 0027) | — |
-| §10 | Event-specific API documentation and connection instructions | 🟡 | Data tab shows URLs/topics per protocol; no generated per-event docs page or OpenAPI | S22 |
-| §10 | Examples: cURL, Python, JavaScript, ESP32, Arduino, Raspberry Pi, MQTT clients | ⬜ | Only LoRaWAN guide and the simulator | S22 |
-| §10 | QR provisioning without exposing long-lived credentials | ⬜ | — | S22 |
-| §10 | Tested vs hardware-requiring examples distinguished | ⬜ | — (no examples yet) | S22 |
+| §10 | Event-specific API documentation and connection instructions | ✅ | Connect panel snippets per event; per-event OpenAPI 3.1 (authenticated with fields, public endpoint-only); contract test in onboarding.test (S22, ADR 0028) | — |
+| §10 | Examples: cURL, Python, JavaScript, ESP32, Arduino, Raspberry Pi, MQTT clients | ✅ | `examples/` (cURL and mosquitto executed by `integration/examples.test.ts`; ESP32, Arduino, Raspberry Pi), Python and JS SDKs (integration-tested) (S22, ADR 0028) | — |
+| §10 | QR provisioning without exposing long-lived credentials | ✅ | Single-device `cxp_` codes (≤ 1 h) rendered as QR client-side; no device token in the QR; onboarding.test (S22, ADR 0028) | — |
+| §10 | Tested vs hardware-requiring examples distinguished | ✅ | Validation status table in `examples/README.md`; firmware marked not hardware-validated (S22, ADR 0028) | — |
 | §12 | Message IDs, measurement + receipt timestamps | ✅ | `telemetry_raw` | — |
 | §12 | Durable storage; ack after commit | ✅ | ADR 0003, 0008, 0009; tests "ack only after commit" | — |
 | §12 | Duplicate detection; idempotency; out-of-order; batch | ✅ | lifecycle.test | — |
 | §12 | Backpressure, bounded queues | 🟡 | WS pending-frame bound; MQTT inflight; no per-event processing-backlog backpressure (ingestion accepts while worker backlog grows) | S25 |
-| §12 | Explicit errors and retry guidance | 🟢 | Per-message results and error codes; no `Retry-After` on 409/503 | S22 |
+| §12 | Explicit errors and retry guidance | ✅ | Retry-After on 429; rate-limit body with `limitPer10s`; documented in OpenAPI and docs/integrations/devices.md (S22, ADR 0028) | — |
 | §12 | Ack semantics documented per protocol | ✅ | ADRs 0003, 0008, 0009, 0016 | — |
 | §12 | Queued data survives restarts | ✅ | Commit to event DB before ack; no in-memory queue | — |
-| §12 | SDKs/firmware with local buffering, retry, backoff, timestamp preservation | ⬜ | Simulator demonstrates buffering and backoff, but no SDK | S22 |
+| §12 | SDKs/firmware with local buffering, retry, backoff, timestamp preservation | ✅ | Python (SQLite) and JS (file/localStorage) SDKs: buffering, backoff, dedupe, timestamp preservation, ack handling; Python 7 + JS 5 integration tests (S22, ADR 0028) | — |
 | §12 | Delayed/duplicate uploads don't corrupt analysis | ✅ | late handling in `processor.ts`; history and analytics tests | — |
-| §12 | Limitation (unrecorded data unrecoverable) documented | ⬜ | Not in user docs | S22 |
+| §12 | Limitation (unrecorded data unrecoverable) documented | ✅ | Stated in the Connect panel, SDK docs and docs/integrations/devices.md (S22, ADR 0028) | — |
 | §12 | Live telemetry inspector: accepted, rejected, errors, connection status, last received, frequency | 🟡 | Data tab lists recent telemetry and rejected payloads with errors; no live inspector view, no per-device frequency or connection status | S23 |
 | §12 | Bounded rejected-payload retention | ✅ | `REJECTED_KEEP = 1000` | — |
-| §12 | Enough diagnostics to self-serve firmware/auth/connectivity problems | 🟡 | Rejections with errors; auth failures are not visible to researchers | S22, S23 |
+| §12 | Enough diagnostics to self-serve firmware/auth/connectivity problems | ✅ | Diagnostics show refusal reasons (incl. rotated tokens), validation errors and hints (S22, ADR 0028) | — |
 
 ## §11 Custom telemetry schemas
 
@@ -411,9 +411,9 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 |---|---|---|---|---|
 | §25 | Private `conspectus-platform` repo | ⊘ | §0.4: one public monorepo replaces the split. | — |
 | §25 | `conspectus` portfolio README with screenshots, diagrams, lifecycle, challenges, ADRs, security, benchmarks, stack, methodology, links | 🟡 | README is short (41 lines), 3 screenshots, ADRs exist; no diagrams, benchmarks or case study | S30 |
-| §25 | `conspectus-sdk` | ⬜ | — | S22 |
+| §25 | `conspectus-sdk` | 🟡 | `sdk/python`, `sdk/javascript` self-contained with README, LICENSE, tests; packaging/publication docs in S30 | S30 |
 | §25 | `conspectus-simulator` package with Docker and scenarios | 🟡 | Self-contained `services/simulator`; no standalone README/Dockerfile | S23, S30 |
-| §25 | `conspectus-examples` | ⬜ | — | S22 |
+| §25 | `conspectus-examples` | 🟡 | `examples/` self-contained with LICENSE and validation table; publication docs in S30 | S30 |
 | §25 | No secrets or private infrastructure in public components | ✅ | gitleaks in CI | — |
 | §25 | Licensing and third-party obligations | ✅ | THIRD_PARTY_LICENSES.md (update as deps change) | — |
 | §25 | AI-assisted development documented | 🟡 | Commits carry co-author trailers; no statement in README | S30 |
@@ -426,7 +426,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §26 | Unit, integration, e2e, protocol, isolation, lifecycle, regression, health | ✅ | 180 Vitest + 11 Playwright (S18) | — |
-| §26 | API contract tests (OpenAPI) | ⬜ | No OpenAPI document | S22 |
+| §26 | API contract tests (OpenAPI) | ✅ | OpenAPI contract test in `integration/onboarding.test.ts` (S22, ADR 0028) | — |
 | §26 | Database tests (migrations) | ✅ | migrations run in every test start | — |
 | §26 | Security tests (dedicated) | 🟡 | Spread across isolation/collab/public tests; no adversarial suite for malicious payloads, oversized requests, invalid imports | S28 |
 | §26 | Accessibility tests | ⬜ | — | S26 |

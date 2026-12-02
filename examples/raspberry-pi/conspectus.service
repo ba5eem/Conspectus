@@ -1,0 +1,20 @@
+# systemd unit: sudo cp conspectus.service /etc/systemd/system/ && sudo systemctl enable --now conspectus
+[Unit]
+Description=Conspectus telemetry uploader
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Environment=CONSPECTUS_URL=https://your-event.conspectus.example
+Environment=DEVICE_ID=pi-001
+# Keep the token out of the unit file: EnvironmentFile=/etc/conspectus/token.env (CONSPECTUS_TOKEN=cxd_...)
+EnvironmentFile=/etc/conspectus/token.env
+ExecStart=/usr/bin/python3 /opt/conspectus/conspectus_pi.py
+Restart=always
+RestartSec=5
+DynamicUser=yes
+StateDirectory=conspectus
+Environment=BUFFER_PATH=/var/lib/conspectus/buffer.db
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,3 @@
+{ "message_id": "drone-001-000042", "device_id": "drone-001", "timestamp": "2026-12-07T10:30:00Z",
+  "latitude": 10.3105, "longitude": 123.9784, "altitude": 45.2, "battery": 78, "speed": 12.5,
+  "temperature": 32, "flight_mode": "AUTO", "armed": true }

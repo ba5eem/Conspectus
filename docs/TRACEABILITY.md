@@ -238,3 +238,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | Delayed data never raises current alerts | `isDelayed`, historical flag | alerts.test, `unit/rules.test.ts` | ✅ |
 | Expected reporting interval → online status | `onlineWindowMs` | alerts.test, unit | ✅ |
 | Rule UI for all kinds | `AlertsTab` | browser check in S26 | 🟢 |
+
+## S22: Device onboarding and SDKs
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Enrollment tokens (limit, expiry, group, revoke, abuse limits) | `routes/onboarding.ts`, event migration 0010 | `integration/onboarding.test.ts` | ✅ |
+| QR provisioning without long-lived tokens | `provisioning-codes`, `Connect.tsx` (qrcode) | onboarding.test | ✅ (QR rendering checked in S26) |
+| Connectivity ping and diagnostics | `/api/v1/ping`, `noteConnection`, `/connectivity` | onboarding.test | ✅ |
+| Per-event connection instructions and OpenAPI + contract test | `Connect.tsx`, `packages/shared/src/openapi.ts` | onboarding.test | ✅ |
+| Python SDK (REST, MQTT, SQLite buffer) | `sdk/python` | `docker compose --profile sdk run --rm sdk-python` (7) | ✅ |
+| JavaScript SDK (REST, WS, MQTT, file/localStorage buffer) | `sdk/javascript` | `integration/sdk-js.test.ts` (5) | ✅ |
+| Examples (cURL, MQTT, ESP32, Arduino, Raspberry Pi, payloads) | `examples/` | `integration/examples.test.ts` (3); firmware not hardware-validated | ✅ / ⚠️ hardware |

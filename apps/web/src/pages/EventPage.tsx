@@ -6,6 +6,7 @@ import { PlaybackTab } from './Playback';
 import { AnalyticsTab } from './Analytics';
 import { ReportsTab } from './Reports';
 import { StateBadge } from './Dashboard';
+import { ConnectPanel, DeviceDiagnostics } from './Connect';
 
 const LIVE = ['preflight', 'active', 'post_event'];
 const TABS = ['Map', 'Playback', 'Analytics', 'Reports', 'Schema', 'Devices', 'Alerts & rules', 'Data', 'Team', 'Settings'] as const;
@@ -278,6 +279,7 @@ function DevicesTab({ ev }: { ev: any }) {
   const [form, setForm] = useState({ deviceId: '', name: '', lat: '', lon: '', devEui: '' });
   const [csv, setCsv] = useState('device_id,name,description,latitude,longitude,dev_eui,group\n');
   const [msg, setMsg] = useState('');
+  const [diag, setDiag] = useState<string | null>(null);
   const load = () => api.get(`/api/events/${ev.id}/devices`).then((r) => setDevices(r.devices));
   useEffect(() => { load(); }, [ev.id]);
 
@@ -309,8 +311,11 @@ function DevicesTab({ ev }: { ev: any }) {
   };
 
   return (
+    <>
+    {canEdit(ev) && <ConnectPanel ev={ev} />}
     <div className="grid-2">
       <div>
+        {diag && <DeviceDiagnostics ev={ev} deviceId={diag} onClose={() => setDiag(null)} />}
         {issued.length > 0 && (
           <div className="card notice">
             <strong>New device tokens — copy them now, they are shown only once.</strong>
@@ -330,6 +335,7 @@ function DevicesTab({ ev }: { ev: any }) {
               <td className="nowrap">
                 {canEdit(ev) && !d.revokedAt && <button className="ghost small-btn" onClick={() => act(d.deviceId, 'revoke')}>Revoke</button>}
                 {canEdit(ev) && <button className="ghost small-btn" onClick={() => act(d.deviceId, 'rotate')}>{d.revokedAt ? 'Reissue' : 'Rotate'}</button>}
+                {canEdit(ev) && <button className="ghost small-btn" onClick={() => setDiag(d.deviceId)} data-testid={`diagnose-${d.deviceId}`}>Diagnose</button>}
               </td>
             </tr>
           ))}</tbody>
@@ -358,6 +364,7 @@ function DevicesTab({ ev }: { ev: any }) {
         </div>
       </div>
     </div>
+    </>
   );
 }
 

@@ -11,7 +11,7 @@ import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
 
 const DEVICE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
-const deviceSchema = z.object({
+export const deviceSchema = z.object({
   deviceId: z.string().regex(DEVICE_KEY_RE, 'device id: letters, digits, . _ : -; max 64 chars'),
   name: z.string().max(120).default(''),
   description: z.string().max(500).default(''),
@@ -94,6 +94,33 @@ export async function loadAlerts(db: any, status?: string, id?: number) {
 
 const newDeviceToken = () => `cxd_${randomToken(24)}`;
 
+/**
+ * Creates a device with a fresh credential, enforcing the free-beta device cap under a lock (S20).
+ * Shared by manual and CSV registration and by self-enrollment (S22). Returns the token once.
+ */
+export async function createDevice(ctx: Ctx, db: any, d: z.output<typeof deviceSchema>, opts: { enrolledVia?: string; groupId?: string | null; beforeInsert?: (tx: any) => Promise<void> } = {}) {
+  if ((d.latitude === undefined) !== (d.longitude === undefined)) throw new HttpError(400, 'invalid_location', 'give both latitude and longitude');
+  const token = newDeviceToken();
+  const max = ctx.cfg.beta.maxDevicesPerEvent;
+  const row = await db.begin(async (tx: any) => {
+    // Free beta (SPEC §4): at most N active (non-revoked) devices per event, checked under a lock.
+    await tx`SELECT pg_advisory_xact_lock(7101)`;
+    const [{ n }] = await tx`SELECT count(*)::int AS n FROM devices WHERE revoked_at IS NULL`;
+    if (n >= max) throw new HttpError(409, 'beta_limit', `the free beta allows at most ${max} active devices per event (revoke unused devices to free a slot)`, { limit: 'devices', max });
+    if (opts.beforeInsert) await opts.beforeInsert(tx);
+    const [r] = await tx`
+      INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon, dev_eui, expected_interval_seconds, enrolled_via)
+      VALUES (${d.deviceId}, ${d.name}, ${d.description}, ${sha256(token)}, ${token.slice(0, 10)}, ${d.latitude ?? null}, ${d.longitude ?? null}, ${d.devEui ?? null}, ${d.expectedIntervalSeconds ?? null}, ${opts.enrolledVia ?? null})
+      ON CONFLICT DO NOTHING RETURNING id, device_key`;
+    if (!r) throw new HttpError(409, 'device_exists', `device "${d.deviceId}"${d.devEui ? ` or DevEUI ${d.devEui}` : ''} already exists`); // rolls back beforeInsert
+    if (opts.groupId) await tx`INSERT INTO device_group_members (group_id, device_id) VALUES (${opts.groupId}, ${r.id}) ON CONFLICT DO NOTHING`;
+    return r;
+  });
+  if (!row) throw new HttpError(409, 'device_exists', `device "${d.deviceId}"${d.devEui ? ` or DevEUI ${d.devEui}` : ''} already exists`);
+  return { deviceId: d.deviceId, token };
+}
+
+
 export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   /** Owner check + live event DB handle for every research route. */
   /** Caller's role check (ADR 0017): reads need view, writes need edit unless stated. */
@@ -116,24 +143,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   });
 
   // ---- Devices ----
-  async function insertDevice(db: any, d: z.output<typeof deviceSchema>) {
-    if ((d.latitude === undefined) !== (d.longitude === undefined)) throw new HttpError(400, 'invalid_location', 'give both latitude and longitude');
-    const token = newDeviceToken();
-    const max = ctx.cfg.beta.maxDevicesPerEvent;
-    const row = await db.begin(async (tx: any) => {
-      // Free beta (SPEC §4): at most N active (non-revoked) devices per event, checked under a lock.
-      await tx`SELECT pg_advisory_xact_lock(7101)`;
-      const [{ n }] = await tx`SELECT count(*)::int AS n FROM devices WHERE revoked_at IS NULL`;
-      if (n >= max) throw new HttpError(409, 'beta_limit', `the free beta allows at most ${max} active devices per event (revoke unused devices to free a slot)`, { limit: 'devices', max });
-      const [r] = await tx`
-        INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon, dev_eui, expected_interval_seconds)
-        VALUES (${d.deviceId}, ${d.name}, ${d.description}, ${sha256(token)}, ${token.slice(0, 10)}, ${d.latitude ?? null}, ${d.longitude ?? null}, ${d.devEui ?? null}, ${d.expectedIntervalSeconds ?? null})
-        ON CONFLICT DO NOTHING RETURNING device_key`;
-      return r;
-    });
-    if (!row) throw new HttpError(409, 'device_exists', `device "${d.deviceId}"${d.devEui ? ` or DevEUI ${d.devEui}` : ''} already exists`);
-    return { deviceId: d.deviceId, token };
-  }
+  const insertDevice = (db: any, d: z.output<typeof deviceSchema>) => createDevice(ctx, db, d);
 
   app.get('/api/events/:id/devices', async (req) => {
     const { db, role } = await scope(req);
@@ -212,7 +222,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const { db } = await scope(req);
     const { deviceId } = req.params as { deviceId: string };
     const token = newDeviceToken();
-    const rows = await db`UPDATE devices SET token_hash = ${sha256(token)}, token_prefix = ${token.slice(0, 10)}, revoked_at = NULL
+    const rows = await db`UPDATE devices SET previous_token_hash = token_hash, token_hash = ${sha256(token)}, token_prefix = ${token.slice(0, 10)}, revoked_at = NULL
       WHERE device_key = ${deviceId} RETURNING device_key`;
     if (!rows.length) throw new HttpError(404, 'not_found');
     return { device: { deviceId, token } };

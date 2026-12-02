@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "conspectus-sdk"
+version = "0.1.0"
+description = "Device SDK for Conspectus: buffered, retrying, idempotent telemetry upload over HTTPS or MQTT"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+mqtt = ["paho-mqtt>=2,<3"]
+
+[tool.setuptools]
+packages = ["conspectus"]

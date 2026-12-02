@@ -204,3 +204,11 @@ ul.methods { padding-left: 1.1rem; margin: 0; } ul.methods li { margin-bottom: .
 .seg-btn.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
 .row.between { justify-content: space-between; align-items: center; }
 .rules li { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; padding: .25rem 0; border-bottom: 1px solid var(--border); }
+/* S22 connect panel */
+.connect .snippet { max-height: 18rem; margin-top: .5rem; }
+.grid-2.tight { gap: 1rem; margin-top: .75rem; }
+.form.compact .row label { min-width: 0; }
+.qr { margin: .5rem 0; } .qr img { background: #fff; padding: 6px; border-radius: 6px; display: block; }
+.select-all { user-select: all; word-break: break-all; }
+.diag .hints { color: var(--warn); }
+.kv th { text-align: left; color: var(--muted); font-weight: 500; padding-right: .75rem; white-space: nowrap; vertical-align: top; }

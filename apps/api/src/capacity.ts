@@ -32,9 +32,14 @@ export const CAP = {
   waitlistPerUser: 3,
 };
 
+/**
+ * Reserved rate: live rate × 3 (at least 100 per 10 s). Since S27 follow-up (ADR 0034) the free tier reports at
+ * most every 10 s, so the live rate is small and 3× leaves room for devices catching up on buffered readings
+ * while the platform is full (100 devices: 300 per 10 s, the same budget as before at 5 s × 1.5).
+ */
 export function reservedPer10s(expectedDevices: number, intervalSeconds: number | null | undefined): number {
-  const perDevice = 10 / Math.max(1, intervalSeconds ?? 5);
-  return Math.min(CAP.hardCapPer10s(), Math.max(50, Math.ceil(expectedDevices * perDevice * 1.5)));
+  const perDevice = 10 / Math.max(1, intervalSeconds ?? 10);
+  return Math.min(CAP.hardCapPer10s(), Math.max(100, Math.ceil(expectedDevices * perDevice * 3)));
 }
 
 // ---- Load signals (cached: the limiter runs on every ingestion request) ----

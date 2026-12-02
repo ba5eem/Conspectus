@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /**
  * Alert engine (S21, ADR 0027). Expectations are derived by hand from the message timelines below.
@@ -40,6 +40,7 @@ describe('alert engine', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'Alerts', slug: uniq('alr'), startsAt: new Date(Date.now() + 3000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 900 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     expect((await c.put(`/api/events/${ev.id}/schema`, SCHEMA)).status).toBe(200);
     for (const d of ['a', 'b', 'c', 'd', 'e']) tokens[d] = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: d })).body.device.token;
     base = Date.now() - 90_000; // offsets 0..85 s are all "current" (< 120 s old when received)

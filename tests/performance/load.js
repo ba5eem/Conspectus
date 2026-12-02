@@ -100,6 +100,13 @@ const W = {
   history: { devices: steady(5, ev0), viewers: viewers(10), readers: readers(10) },
   exports: { devices: steady(5, ev0), downloads: { executor: 'per-vu-iterations', exec: 'downloader', vus: 6, iterations: 2, maxDuration: `${DURATION_S}s`, tags: { flow: 'export' } } },
   demo: { devices: steady(1, ev0), viewers: viewers(5) },
+  // Free tier (S27 follow-up, ADR 0034): one reading per device every 10 s.
+  free10s: { devices: steady(10, ev0), viewers: viewers(20) },
+  freehistory: {
+    devices: steady(10, ev0), viewers: viewers(Number(__ENV.VIEWERS || 5)),
+    playback: { executor: 'constant-vus', exec: 'playbackUser', vus: Number(__ENV.PLAYBACK_USERS || 5), duration: `${DURATION_S}s`, tags: { flow: 'playback' } },
+    ...(Number(__ENV.STRESS_READERS || 0) ? { readers: readers(Number(__ENV.STRESS_READERS)) } : {}),
+  },
 };
 if (!W[WORKLOAD]) throw new Error(`unknown WORKLOAD ${WORKLOAD}; one of ${Object.keys(W).join(', ')}`);
 
@@ -171,6 +178,27 @@ export function reader() {
     if (r.status !== 200) readErrors.add(1, { endpoint: name, status: String(r.status) });
   }
   sleep(1);
+}
+
+// A researcher in the Playback tab, as the UI behaves: open (summary + full-range tracks), then scrub (state at t)
+// every 2 s and refresh the live state every 5 s; re-open after a minute.
+export function playbackUser() {
+  const ev = live();
+  const h = (name) => ({ headers: { Host: HOST, Cookie: S.cookie }, timeout: '60s', tags: { name } });
+  const get = (name, path) => {
+    const r = http.get(`${BASE}${path}`, h(name));
+    readMs.add(r.timings.duration, { endpoint: name });
+    if (r.status !== 200) readErrors.add(1, { endpoint: name, status: String(r.status) });
+    return r;
+  };
+  const now = Date.now();
+  get('history_summary', `/api/events/${ev.id}/history/summary`);
+  get('history_tracks', `/api/events/${ev.id}/history/tracks?from=${new Date(now - 73 * 3600_000).toISOString()}&to=${new Date(now).toISOString()}&maxPoints=3000`);
+  for (let i = 0; i < 30; i++) {
+    get('history_at', `/api/events/${ev.id}/history/at?t=${new Date(now - Math.random() * 72 * 3600_000).toISOString()}`);
+    if (i % 3 === 0) get('state', `/api/events/${ev.id}/state`);
+    sleep(2);
+  }
 }
 
 export function downloader() {

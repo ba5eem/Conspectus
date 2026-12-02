@@ -25,6 +25,8 @@ export function createApiMetrics(ctx: Ctx, rt: MetricsRuntime) {
 
   reg.gauge('conspectus_mqtt_clients', 'Connected MQTT device clients.', [], (g) => g.set({}, rt.mqttClients()));
   reg.gauge('conspectus_ws_ingest_connections', 'Open WebSocket ingestion connections.', [], (g) => g.set({}, rt.wsConnections()));
+  reg.gauge('conspectus_event_db_pool_recycles', 'Event database pools recycled by the watchdog since start (ADR 0034).', [], (g) => g.set({}, ctx.eventDbs.stats.recycled));
+  reg.gauge('conspectus_event_db_slow_probes', 'Watchdog probes that waited more than 5 s for an event database connection since start.', [], (g) => g.set({}, ctx.eventDbs.stats.slowProbes));
   reg.gauge('conspectus_live_subscribers', 'Open live dashboard sockets.', [], (g) => g.set({}, rt.liveSubscribers()));
 
   reg.gauge('conspectus_events', 'Events by lifecycle state (researcher and demo).', ['state', 'kind'], async (g) => {

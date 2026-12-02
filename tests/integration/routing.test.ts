@@ -5,7 +5,7 @@ import https from 'node:https';
 import tls from 'node:tls';
 import WebSocket from 'ws';
 import { connectAsync } from 'mqtt';
-import { client, destroyAll, login, readCode, requestCode, uniq, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, login, readCode, requestCode, uniq, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Traefik routing and TLS (ADR 0011): app host, event subdomains, TLS for HTTPS/WSS/MQTTS, headers, cookies. */
 const HTTP = new URL(process.env.PROXY_HTTP_URL ?? 'http://traefik:8080');
@@ -60,6 +60,7 @@ describe('Traefik routing and TLS', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'routing', slug: uniq('route'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon' } });
     token = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'r1' })).body.device.token;
   });

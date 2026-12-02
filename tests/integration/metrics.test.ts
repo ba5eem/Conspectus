@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API, client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /**
  * Prometheus metrics (ADR 0025): internal endpoints on the control network, counts only, no event
@@ -39,6 +39,7 @@ describe('prometheus metrics', () => {
     await destroyAll(owner);
     const r = await owner.post('/api/events', { name: 'Metrics', slug: uniq('met'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await owner.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'reading', type: 'number', min: 0, max: 100 }], mapping: { latitude: 'lat', longitude: 'lon' } });
     const d = (await owner.post(`/api/events/${ev.id}/devices`, { deviceId: 'met-1' })).body.device;
     before = await scrape(API_METRICS);

@@ -20,7 +20,7 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
   const [f, setF] = useState({
     templateId: '', name: '', slug: '', slugTouched: false, description: '',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startsAt: toLocalInput(tomorrow), endsAt: toLocalInput(new Date(tomorrow.getTime() + 2 * 86400_000)), preflightDays: 2,
-    expectedDevices: 10, expectedIntervalSeconds: 5, schemaPreset: '', lat: 10.3105, lon: 123.9784, zoom: 13,
+    expectedDevices: 10, expectedIntervalSeconds: 10, schemaPreset: '', lat: 10.3105, lon: 123.9784, zoom: 13,
     visibility: 'private', invites: [] as { email: string; role: 'admin' | 'observer' }[], inviteEmail: '', inviteRole: 'observer' as 'admin' | 'observer',
   });
   const [cap, setCap] = useState<any>(null);
@@ -49,12 +49,16 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
       ...(c.expectedDevices ? { expectedDevices: Math.min(c.expectedDevices, limits?.maxDevicesPerEvent ?? 100) } : {}) }));
   }
 
+  const minInterval = limits?.minReportIntervalSeconds ?? 10;
   const liveHours = (new Date(f.endsAt).getTime() - new Date(f.startsAt).getTime()) / 3600_000;
   const stepErrors: string[] = useMemo(() => {
     switch (STEPS[step]) {
       case 'Basics': return [!f.name.trim() && 'Give the event a name.', !/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(f.slug) && 'The address needs 3–40 lowercase letters, digits or hyphens.'].filter(Boolean) as string[];
       case 'Schedule': return cap && !cap.available ? cap.problems : liveHours <= 0 ? ['The end must be after the start.'] : [];
-      case 'Devices & data': return f.expectedDevices > (limits?.maxDevicesPerEvent ?? 100) ? [`The free beta allows ${limits?.maxDevicesPerEvent ?? 100} devices.`] : [];
+      case 'Devices & data': return [
+        f.expectedDevices > (limits?.maxDevicesPerEvent ?? 100) && `The free beta allows ${limits?.maxDevicesPerEvent ?? 100} devices.`,
+        Number(f.expectedIntervalSeconds) < minInterval && `The free beta allows one reading per device every ${minInterval} s. Faster reporting is planned for paid tiers (see Pricing).`,
+      ].filter(Boolean) as string[];
       case 'Access': return f.inviteEmail ? ['Add or clear the collaborator email first.'] : [];
       default: return [];
     }
@@ -131,9 +135,9 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
       {STEPS[step] === 'Devices & data' && <div className="form">
         <div className="row">
           <label>Expected devices<input type="number" min={1} max={limits?.maxDevicesPerEvent ?? 100} value={f.expectedDevices} onChange={(e) => set('expectedDevices', e.target.value)} /></label>
-          <label>Each reports every (s)<input type="number" min={1} max={86400} value={f.expectedIntervalSeconds} onChange={(e) => set('expectedIntervalSeconds', e.target.value)} /></label>
+          <label>Each reports every (s)<input type="number" min={minInterval} max={86400} value={f.expectedIntervalSeconds} onChange={(e) => set('expectedIntervalSeconds', e.target.value)} /></label>
         </div>
-        <p className="muted small">About {Math.round((Number(f.expectedDevices) * 3600) / Math.max(1, Number(f.expectedIntervalSeconds))).toLocaleString()} messages per hour. The interval also decides when a device counts as offline (3 missed reports).</p>
+        <p className="muted small">About {Math.round((Number(f.expectedDevices) * 3600) / Math.max(1, Number(f.expectedIntervalSeconds))).toLocaleString()} messages per hour. The interval also decides when a device counts as offline (3 missed reports). The free beta accepts one reading per device every {minInterval} s at most (devices may buffer and upload later); faster reporting: <a href="/pricing">Pricing</a>.</p>
         <label>Telemetry fields<select value={f.schemaPreset} onChange={(e) => set('schemaPreset', e.target.value)} data-testid="schema-preset">
           <option value="">{template ? 'From the template' : 'Define later on the Schema tab'}</option>
           {SCHEMA_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.schema.fields.length} fields)</option>)}

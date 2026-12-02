@@ -17,7 +17,8 @@ import { loadAlerts, loadState } from './routes/research.ts';
  * processes it like any other data. Visitors get a read-only, rate-limited view.
  */
 export const DEMO_OWNER = 'demo@conspectus.invalid';
-const TICK_MS = Number(process.env.DEMO_TICK_MS ?? 5000);
+// One reading per device every 10 s: the demo follows the same minimum interval as the free beta (ADR 0034).
+const TICK_MS = Number(process.env.DEMO_TICK_MS ?? 10_000);
 const EVENT_HOURS = 24;
 const ANALYTICS_EVERY_MS = 10 * 60_000;
 const LOCK_KEY = 'demo:driver-lock';
@@ -49,10 +50,10 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
     const fields = sc.schema.fields.filter((f) => f.type === 'number' && !['latitude', 'longitude'].includes(f.name)).map((f) => f.name);
     await ctx.sql`
       INSERT INTO events (short_id, owner_id, name, description, slug, timezone, starts_at, ends_at, preflight_seconds, post_event_seconds,
-        provision_at, expires_at, expected_devices, map_center_lat, map_center_lon, map_zoom, state, visibility, public_settings, is_demo, demo_scenario)
+        provision_at, expires_at, expected_devices, map_center_lat, map_center_lon, map_zoom, state, visibility, public_settings, is_demo, demo_scenario, tier, expected_interval_seconds)
       VALUES (${shortId()}, ${await ownerId()}, ${`Demo: ${sc.title}`}, ${sc.description}, ${`demo-${sc.id}-${shortId().slice(0, 6)}`}, 'UTC',
         ${startsAt}, ${endsAt}, 30, 60, ${provisionAt}, ${expiresAt}, ${sc.devices.length}, ${sc.center.lat}, ${sc.center.lon}, ${sc.center.zoom},
-        'scheduled', 'public', ${ctx.sql.json({ fields, alerts: true } as any)}, true, ${sc.id})`;
+        'scheduled', 'public', ${ctx.sql.json({ fields, alerts: true } as any)}, true, ${sc.id}, 'demo', ${Math.max(10, TICK_MS / 1000)})`;
     await ctx.sql`INSERT INTO audit_log (actor, action, detail) VALUES ('demo', 'demo.event_created', ${ctx.sql.json({ scenario: sc.id } as any)})`;
     await ctx.redis.publish(WAKE_CHANNEL, '1').catch(() => 0);
     log.info(`demo: created event for ${sc.id}`);
@@ -95,7 +96,7 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
         if (!newer && (!ev || ev.state !== 'scheduled')) await create(sc);
       }
       if (!ev || !LIVE_STATES.includes(ev.state) || ev.state === 'post_event') continue;
-      const db = ctx.eventDbs.get(ev);
+      const db = ctx.eventDbs.get(ev, 'ingest');
       await setup(db, sc);
       const devices = await db`SELECT id, device_key, token_hash FROM devices WHERE revoked_at IS NULL`;
       const now = Date.now();

@@ -32,7 +32,7 @@ import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { setIngestLimiter, setIngestObserver } from './ingest-core.ts';
+import { setIngestLimiter, setPricingUrl, setIngestObserver } from './ingest-core.ts';
 import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
@@ -143,6 +143,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAdmin(app, ctx, runtime);
   // S25: tiered event allowance (reserved / opportunistic / protection) + storage quota; S20 per-device limit.
   setIngestLimiter(tieredIngestLimiter(ctx, ctx.cfg.ingestLimits.perDevicePer10s));
+  setPricingUrl(`${ctx.cfg.publicBaseUrl}/pricing`);
+  ctx.eventDbs.log = (level, obj, msg) => app.log[level](obj, msg);
   registerCapacity(app, ctx);
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);
@@ -172,11 +174,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Search engines (SPEC §22): public pages only; generated so URLs are absolute for this deployment.
   app.get('/robots.txt', async (_req, reply) => {
     reply.type('text/plain').header('cache-control', 'public, max-age=3600');
-    return `User-agent: *\nAllow: /$\nAllow: /status\nAllow: /demo$\nDisallow: /app\nDisallow: /admin\nDisallow: /api/\nDisallow: /p/\nDisallow: /login\nSitemap: ${ctx.cfg.publicBaseUrl}/sitemap.xml\n`;
+    return `User-agent: *\nAllow: /$\nAllow: /status\nAllow: /pricing\nAllow: /demo$\nDisallow: /app\nDisallow: /admin\nDisallow: /api/\nDisallow: /p/\nDisallow: /login\nSitemap: ${ctx.cfg.publicBaseUrl}/sitemap.xml\n`;
   });
   app.get('/sitemap.xml', async (_req, reply) => {
     reply.type('application/xml').header('cache-control', 'public, max-age=3600');
-    const urls = ['/', '/demo', '/status'].map((p) => `  <url><loc>${ctx.cfg.publicBaseUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n');
+    const urls = ['/', '/pricing', '/demo', '/status'].map((p) => `  <url><loc>${ctx.cfg.publicBaseUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n');
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
   });
   const mapProviders = mapProvidersFromEnv();

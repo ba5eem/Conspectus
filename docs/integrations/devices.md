@@ -28,7 +28,9 @@ Rules that make data reliable:
 3. Back off exponentially on network errors, 429 (honour `Retry-After`; keep batches under `limitPer10s`), 409 (event not live yet) and 5xx.
 4. Don't retry `rejected` messages unchanged: fix the payload (see the validation errors).
 
-Limits (free beta): 100 active devices per event; 300 messages per device and 3000 per event per 10 seconds; timestamps from preflight start to event end, at most 5 minutes in the future. Conspectus can't recover data a device never recorded.
+Limits (free beta): 100 active devices per event; **one reading per device every 10 seconds**, judged by measurement time (a reading less than 9 s from another reading of the same device is refused with `"code": "reporting_interval"`; it isn't retried); 300 messages per device and 3000 per event per 10 seconds of upload traffic; timestamps from preflight start to event end, at most 5 minutes in the future. Conspectus can't recover data a device never recorded.
+
+Offline buffering and batch uploads are fine: what counts is the spacing of the readings' timestamps, not how fast they arrive. A device that was offline for an hour can upload its 360 readings in a few batches (staying under 300 per 10 s per device). Faster reporting is planned for paid tiers: see `/pricing` (coming soon, no committed limits).
 
 ## SDKs and examples
 

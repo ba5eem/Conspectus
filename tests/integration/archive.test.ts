@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parquetReadObjects } from 'hyparquet';
-import { client, destroyAll, dockerExec, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, dockerExec, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Complete event archive (ADR 0015, spec §17). */
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -27,6 +27,7 @@ describe('event archive', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'Archive test', slug: uniq('arc'), timezone: 'Europe/Berlin', startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, {
       fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number', unit: '°C', max: 60 }, { name: 'note', type: 'string' }],
       mapping: { latitude: 'lat', longitude: 'lon' },

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
-import { client, destroyAll, docker, login, uniq, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, docker, login, uniq, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /**
  * Runs the published shell examples (S22) in throwaway curl and mosquitto containers on the control
@@ -38,6 +38,7 @@ describe('published shell examples', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'Examples', slug: uniq('exm'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
   }, 300_000);
   afterAll(async () => { await destroyAll(c); });
 

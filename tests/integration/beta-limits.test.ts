@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { verifyReceipt } from '#shared/receipt.ts';
-import { API, client, destroyAll, docker, dockerExists, grantEventQuota, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, docker, dockerExists, grantEventQuota, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** S20: free-beta limits (SPEC §4), ingestion rate limits, preflight clearing, signed receipts, crash recovery. */
 const day = 86_400_000;
@@ -16,16 +16,16 @@ describe('free-beta limits are enforced by the server', () => {
 
   it('publishes the limits and rejects live windows over 3 days and more than 100 devices', async () => {
     const list = await c.get('/api/events');
-    expect(list.body.limits).toEqual({ maxDevicesPerEvent: 100, maxPreflightDays: 7, maxLiveHours: 72, maxPostEventHours: 48, eventsPerAccount: 1 });
+    expect(list.body.limits).toEqual({ maxDevicesPerEvent: 100, minReportIntervalSeconds: 10, pricingUrl: expect.stringMatching(/\/pricing$/), maxPreflightDays: 7, maxLiveHours: 72, maxPostEventHours: 48, eventsPerAccount: 1 });
     const t = Date.now() + 60 * day;
     const long = await c.post('/api/events', { name: 'x', slug: uniq('long'), startsAt: iso(t), endsAt: iso(t + 3 * day + 60_000) });
     expect(long.status).toBe(400);
     expect(long.body).toMatchObject({ error: 'beta_limit', limit: 'live_duration' });
     const many = await c.post('/api/events', { name: 'x', slug: uniq('many'), startsAt: iso(t), endsAt: iso(t + day), expectedDevices: 101 });
     expect(many.body).toMatchObject({ error: 'beta_limit', limit: 'devices', max: 100 });
-    const ok = await c.post('/api/events', { name: 'x', slug: uniq('ok3d'), startsAt: iso(t), endsAt: iso(t + 3 * day), expectedDevices: 100, expectedIntervalSeconds: 5 });
+    const ok = await c.post('/api/events', { name: 'x', slug: uniq('ok3d'), startsAt: iso(t), endsAt: iso(t + 3 * day), expectedDevices: 100, expectedIntervalSeconds: 10 });
     expect(ok.status).toBe(201);
-    expect(ok.body.event.expectedIntervalSeconds).toBe(5);
+    expect(ok.body.event.expectedIntervalSeconds).toBe(10);
   });
 
   it('allows one provisioned event per account at a time, but later non-overlapping reservations', async () => {
@@ -60,6 +60,7 @@ describe('live event: device cap, rate limits, preflight clearing, signed receip
     const r = await c.post('/api/events', { name: 'Beta live', slug: uniq('bl'), startsAt: new Date(Date.now() + 60_000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     expect(r.status).toBe(201);
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     expect((await c.put(`/api/events/${ev.id}/schema`, SCHEMA)).status).toBe(200);
     const d = await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'probe-1' });
     token = d.body.device.token;
@@ -156,6 +157,7 @@ describe('crash recovery and stale work after destruction', () => {
     await docker.getContainer(ORCH).restart({ t: 0 });
     await orchestratorHealthy();
     const ev = await waitForState(c, r.body.event.id, ['preflight', 'active'], 120_000);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     const names = await resourceNamesFor(ev.id);
     expect(await dockerExists('container', names.db)).toBe(true);
     expect(await dockerExists('container', names.worker)).toBe(true);
@@ -186,4 +188,73 @@ describe('crash recovery and stale work after destruction', () => {
     expect((await docker.listContainers({ all: true, filters: { label: [`io.conspectus.event=${ev.id}`] } })).length).toBe(0);
     expect((await c.get(`/api/events/${ev.id}`)).body.event.state).toBe('destroyed');
   }, 200_000);
+});
+
+describe('free tier: one reading per device every 10 s, by measurement time (S27 follow-up, ADR 0034)', () => {
+  let c: Client;
+  let ev: any;
+  let token: string;
+  const msg = (id: string, ms: number) => ({ message_id: id, timestamp: iso(ms), lat: 10.3, lon: 123.9, temp: 20 });
+  beforeAll(async () => {
+    c = client(await login('beta-interval@example.test'));
+    await destroyAll(c);
+    const r = await c.post('/api/events', { name: 'Interval', slug: uniq('bi'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 7200 });
+    ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    expect(ev).toMatchObject({ tier: 'free', minReportIntervalSeconds: 10 });
+    expect((await c.put(`/api/events/${ev.id}/schema`, SCHEMA)).status).toBe(200);
+    token = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'slow-1' })).body.device.token;
+  }, 200_000);
+  afterAll(async () => { await destroyAll(c); });
+
+  it('refuses readings closer than 9 s to another reading of the same device, in a batch and across requests', async () => {
+    const t0 = Date.now() - 600_000;
+    // 1 s apart: readings at least 9 s apart survive (10 s minimum with 10% jitter tolerance): t0, +9 s, +18 s.
+    const dense = Array.from({ length: 20 }, (_, i) => msg(`d${i}`, t0 + i * 1000));
+    const r = await ingest(ev.slug, token, { messages: dense });
+    expect(r.status).toBe(200);
+    expect(r.body.accepted).toBe(3);
+    expect(r.body.results.filter((x: any) => x.status === 'accepted').map((x: any) => x.message_id)).toEqual(['d0', 'd9', 'd18']);
+    const refused = r.body.results.filter((x: any) => x.status === 'rejected');
+    expect(refused).toHaveLength(17);
+    expect(refused[0]).toMatchObject({ code: 'reporting_interval' });
+    expect(refused[0].errors[0]).toMatch(/every 10 s.*\/pricing/);
+    // Across requests: 5 s after the last stored reading (t0 + 18 s) is refused, 9.5 s later is accepted.
+    expect((await ingest(ev.slug, token, { messages: [msg('x1', t0 + 23_000)] })).body.accepted).toBe(0);
+    expect((await ingest(ev.slug, token, { messages: [msg('x2', t0 + 27_500)] })).body.accepted).toBe(1);
+    // A retry of a stored reading is still a duplicate, not a refusal.
+    const again = await ingest(ev.slug, token, { messages: [msg('d0', t0)] });
+    expect(again.body).toMatchObject({ accepted: 0, duplicates: 1, rejected: 0 });
+  });
+
+  it('accepts buffered and batch uploads of properly spaced readings at any upload speed', async () => {
+    // 45 minutes offline at one reading per 10 s, uploaded at once in batches (as the SDKs do). The per-device
+    // arrival cap (300 per 10 s) still applies to uploads; larger backlogs drain over several windows.
+    const t0 = Date.now() - 3600_000 - 120_000;
+    const buffered = Array.from({ length: 270 }, (_, i) => msg(`b${i}`, t0 + i * 10_000));
+    let accepted = 0;
+    for (let k = 0; k < buffered.length; k += 135) {
+      const r = await ingest(ev.slug, token, { messages: buffered.slice(k, k + 135) });
+      expect(r.status).toBe(200);
+      accepted += r.body.accepted;
+    }
+    expect(accepted).toBe(270);
+  });
+
+  it('refuses configured intervals below 10 s with a pricing link; an operator can move an event to the internal tier', async () => {
+    const t = Date.now() + 40 * day;
+    const fast = await c.post('/api/events', { name: 'fast', slug: uniq('fast'), startsAt: iso(t), endsAt: iso(t + day), expectedIntervalSeconds: 5 });
+    expect(fast.status).toBe(400);
+    expect(fast.body).toMatchObject({ error: 'tier_limit', minIntervalSeconds: 10, pricingUrl: expect.stringMatching(/\/pricing$/) });
+    expect((await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'fast-1', expectedIntervalSeconds: 2 })).body.error).toBe('tier_limit');
+    expect((await c.post(`/api/events/${ev.id}/simulations`, { scenario: 'stationary', deviceCount: 2, intervalSeconds: 1 })).body.error).toBe('tier_limit');
+    const csv = await c.post(`/api/events/${ev.id}/devices/csv`, 'device_id,expected_interval_seconds\nok-1,30\nfast-2,1');
+    expect(csv.body.created.map((d: any) => d.deviceId)).toEqual(['ok-1']);
+    expect(csv.body.errors[0].error).toMatch(/every 10 s/);
+    // Owners can't change their own tier; operators can (paid tiers are not assignable: coming soon).
+    expect((await c.put(`/api/admin/events/${ev.id}/tier`, { tier: 'internal' })).status).toBe(404);
+    await useInternalTier(ev.id);
+    expect((await c.get(`/api/events/${ev.id}`)).body.event).toMatchObject({ tier: 'internal', minReportIntervalSeconds: 0 });
+    const t1 = Date.now() - 30_000;
+    expect((await ingest(ev.slug, token, { messages: [msg('i1', t1), msg('i2', t1 + 1000)] })).body.accepted).toBe(2);
+  });
 });

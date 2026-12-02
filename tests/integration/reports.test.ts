@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 import { writeFileSync } from 'node:fs';
 import { inspectPdf } from '../pdf.ts';
 
@@ -14,6 +14,7 @@ describe('PDF research reports', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'Coastal drone survey', slug: uniq('rep'), description: 'Report test: two drones along the shore.', timezone: 'Asia/Manila', startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, {
       fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number', unit: '°C', label: 'Air temperature' }, { name: 'bat', type: 'number', unit: '%' }],
       mapping: { latitude: 'lat', longitude: 'lon', battery: 'bat' },

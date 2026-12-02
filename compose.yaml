@@ -27,6 +27,9 @@ x-app-env: &app-env
   BETA_EVENTS_PER_ACCOUNT: ${BETA_EVENTS_PER_ACCOUNT:-1}
   INGEST_DEVICE_MSGS_PER_10S: ${INGEST_DEVICE_MSGS_PER_10S:-300}
   INGEST_EVENT_MSGS_PER_10S: ${INGEST_EVENT_MSGS_PER_10S:-3000}
+  # Product tiers (ADR 0034): minimum seconds between readings of one device, by measurement time.
+  FREE_MIN_REPORT_INTERVAL_S: ${FREE_MIN_REPORT_INTERVAL_S:-10}
+  DEMO_MIN_REPORT_INTERVAL_S: ${DEMO_MIN_REPORT_INTERVAL_S:-10}
   # Capacity management (S25, ADR 0031)
   EVENT_STORAGE_QUOTA_MB: ${EVENT_STORAGE_QUOTA_MB:-4096}
   RESERVATION_MAX_DAYS_AHEAD: ${RESERVATION_MAX_DAYS_AHEAD:-90}
@@ -131,6 +134,12 @@ services:
       timeout: 3s
       retries: 30
     mem_limit: 256m
+    # Detect silently dead database connections in about a minute, not ~11 (TCP defaults: 75 s × 9 keepalive
+    # probes, 15 retransmissions). Namespaced to this container (S27 follow-up, ADR 0034).
+    sysctls:
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 3
+      net.ipv4.tcp_retries2: 8
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

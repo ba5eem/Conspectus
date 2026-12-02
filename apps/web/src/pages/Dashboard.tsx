@@ -39,7 +39,7 @@ export function Dashboard() {
       </section>
       <section>
         <CreateWizard templates={templates} limits={limits} onCreated={load} />
-        {limits && <p className="small beta-limits" data-testid="beta-limits">Free beta: up to {limits.maxDevicesPerEvent} devices, {limits.maxPreflightDays} days of preflight, {limits.maxLiveHours / 24} days live and {limits.maxPostEventHours} h post-event per event; {limits.eventsPerAccount} provisioned event per account at a time; up to {max} overlapping events platform-wide. Longer studies and more devices: coming soon.</p>}
+        {limits && <p className="small beta-limits" data-testid="beta-limits">Free beta: up to {limits.maxDevicesPerEvent} devices reporting at most every {limits.minReportIntervalSeconds} s, {limits.maxPreflightDays} days of preflight, {limits.maxLiveHours / 24} days live and {limits.maxPostEventHours} h post-event per event; {limits.eventsPerAccount} provisioned event per account at a time; up to {max} overlapping events platform-wide. Faster reporting, longer studies and more devices: <a href="/pricing">coming soon</a>.</p>}
         {templates.some((t) => !t.builtIn) && (
           <div className="card" data-testid="my-templates">
             <h3>Your templates</h3>

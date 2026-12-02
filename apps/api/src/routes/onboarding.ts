@@ -131,7 +131,7 @@ export function registerOnboarding(app: FastifyInstance, ctx: Ctx): void {
     const token = bearer(req);
     if (!token) { await noteConnection(ctx, ev.id, null, 'enroll', 'missing_token'); throw new HttpError(401, 'unauthorized', 'missing enrollment bearer token'); }
     if (!(await rateLimit(ctx.redis, `rl:enroll:tok:${sha256(token).slice(0, 16)}`, 60, 60))) throw new HttpError(429, 'rate_limited', 'too many enrollment attempts for this token', { retryAfterSeconds: 60 });
-    const db = ctx.eventDbs.get(ev);
+    const db = ctx.eventDbs.get(ev, 'ingest');
     const b = parseBody(enrollSchema, req.body);
     const hash = sha256(token);
     const [t] = await db`SELECT * FROM enrollment_tokens WHERE token_hash = ${hash}`;
@@ -157,7 +157,7 @@ export function registerOnboarding(app: FastifyInstance, ctx: Ctx): void {
     const { slug } = req.params as { slug: string };
     const ev = await resolveLiveEvent(ctx, slug, req.ip);
     const token = bearer(req);
-    const db = ctx.eventDbs.get(ev);
+    const db = ctx.eventDbs.get(ev, 'ingest');
     const device = await authenticateDevice(db, token);
     if (!device) {
       const why = await diagnoseToken(db, token);
@@ -176,7 +176,7 @@ export function registerOnboarding(app: FastifyInstance, ctx: Ctx): void {
       FROM devices d LEFT JOIN device_state s ON s.device_id = d.id WHERE d.device_key = ${deviceId}`;
     if (!d) throw new HttpError(404, 'not_found');
     const rejected = await db`SELECT received_at, errors FROM telemetry_rejected WHERE device_id = ${d.id} ORDER BY id DESC LIMIT 5`;
-    const [lastAccepted] = await db`SELECT message_id, measured_at, received_at FROM telemetry_raw WHERE device_id = ${d.id} ORDER BY id DESC LIMIT 1`;
+    const [lastAccepted] = await db`SELECT message_id, measured_at, received_at FROM telemetry_raw WHERE device_id = ${d.id} ORDER BY received_at DESC, id DESC LIMIT 1`;
     const [rate] = await db`SELECT count(*)::int AS n FROM telemetry_raw WHERE device_id = ${d.id} AND received_at > now() - interval '10 minutes'`;
     const conn = await ctx.redis.hgetall(`ev:${ev.id}:conn:${d.device_key}`);
     const protocols = Object.fromEntries(['rest', 'ws', 'mqtt', 'lorawan', 'ping', 'enroll'].map((p) => [p, conn[`${p}_last_ok`] ?? null]));

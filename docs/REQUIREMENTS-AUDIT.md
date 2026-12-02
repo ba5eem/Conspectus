@@ -242,7 +242,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §13 | Device panel: history graphs, trail, recent alerts, configuration | ✅ | History charts, trail on the map, recent alerts, configuration (S23, ADR 0029) | — |
 | §13 | Coalesced updates, no full history in browser | ✅ | ADR 0010 debounce; bounded history API | — |
 | §13 | Desktop, tablet, mobile | 🟡 | Responsive CSS; no systematic viewport review | S26 |
-| §13 | Map performance at 100 devices / 1 Hz | 🟡 | Server side measured (S27): 20 live dashboards at 100 msg/s, update latency p95 213 ms. Browser render frame rate not measured | — |
+| §13 | Map performance at 100 devices / 1 Hz | 🟡 | Measured in headless Chromium (S27 follow-up): 100 devices, 36 fps during live updates (software WebGL), stable heap; 1 Hz isn't offered on the free tier (one reading per 10 s, ADR 0034); not measured on real GPUs | — |
 
 ## §14 Geofences and alert engine
 

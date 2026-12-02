@@ -6,6 +6,7 @@ import { isPlatformAdmin, platformSettingsSchema, statsToken } from '#shared/pla
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { effectiveMaxConcurrent, getPlatformSettings, setPlatformSettings } from '../platform.ts';
 import { requireUser, type User } from './auth.ts';
+import { minIntervalFor } from '#shared/tiers.ts';
 
 /**
  * Platform administration (ADR 0019). Operators are listed in PLATFORM_ADMIN_EMAILS (configuration,
@@ -204,6 +205,16 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     await audit(admin.email, 'admin.retry_provisioning', e.id, { slug: e.slug });
     await wake();
     return { ok: true };
+  });
+  /** Product tier of one event (ADR 0034). Only offered tiers; paid tiers are "coming soon" and can't be assigned. */
+  app.put('/api/admin/events/:id/tier', async (req) => {
+    const admin = await requireAdmin(req);
+    const { tier } = parseBody(z.object({ tier: z.enum(['free', 'internal']) }), req.body);
+    const [e] = await ctx.sql`UPDATE events e SET tier = ${tier} FROM events old WHERE e.id = old.id AND e.id = ${eventId(req)} AND NOT e.is_demo
+      AND e.state <> 'destroyed' RETURNING e.id, e.slug, old.tier AS before`;
+    if (!e) throw new HttpError(404, 'not_found', 'no such event (demo events always use the demo tier)');
+    await audit(admin.email, 'admin.event_tier_changed', e.id, { slug: e.slug, from: e.before, to: tier });
+    return { ok: true, tier, minReportIntervalSeconds: minIntervalFor(tier) };
   });
   app.post('/api/admin/events/:id/retry-destruction', async (req) => {
     const admin = await requireAdmin(req);

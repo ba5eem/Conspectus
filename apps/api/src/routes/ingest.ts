@@ -22,7 +22,7 @@ export function registerIngest(app: FastifyInstance, ctx: Ctx): void {
     if (messages.length === 0) throw new HttpError(400, 'empty_batch', 'send a message object, an array, or {"messages": [...]}');
     if (messages.length > MAX_BATCH) throw new HttpError(413, 'batch_too_large', `at most ${MAX_BATCH} messages per request`);
 
-    const db = ctx.eventDbs.get(ev);
+    const db = ctx.eventDbs.get(ev, 'ingest');
     const device = await authenticateDevice(db, token);
     if (!device) {
       const why = await diagnoseToken(db, token);

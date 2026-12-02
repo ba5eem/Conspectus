@@ -12,7 +12,7 @@ const { values } = parseArgs({
     lon: { type: 'string', default: '123.9784' },
     steps: { type: 'string', default: '60' },
     interval: { type: 'string', default: '1000' },
-    'step-seconds': { type: 'string', default: '1' },
+    'step-seconds': { type: 'string', default: '10' },
     'live': { type: 'boolean', default: false },
     protocol: { type: 'string', default: 'http' },
     mqtt: { type: 'string', default: process.env.MQTT_URL ?? 'mqtt://api:1883' },
@@ -34,7 +34,7 @@ Usage: docker compose --profile sim run --rm simulator --event <slug> --device <
   --lat, --lon         centre of simulated movement
   --steps N            number of steps (default 60)
   --interval MS        wall-clock delay between steps (default 1000)
-  --step-seconds S     measurement spacing between steps (default 1)
+  --step-seconds S     measurement spacing between steps (default 10: the free tier allows one reading per device every 10 s)
   --live               timestamp messages with the current time (default: back-filled history)
   --protocol P         http (default), mqtt, ws, ttn or chirpstack
                        (ttn/chirpstack: --device <DevEUI>:<integration token>; sends network-server webhooks)

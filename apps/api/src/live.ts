@@ -20,6 +20,13 @@ import { loadAlerts, loadState } from './routes/research.ts';
  * tick re-sends only if something changed (device online flags age, missed notifications).
  */
 const DEBOUNCE_MS = 200;
+/**
+ * At most one snapshot per second per event under continuous traffic (S27 follow-up, ADR 0034). Measured in the
+ * browser with 100 devices at the free-tier rate: the 200 ms debounce alone gave ~3.5 full snapshots per second
+ * and each re-rendered the whole dashboard and map (frame rate 55 → 20 fps). An isolated change still goes out
+ * after DEBOUNCE_MS.
+ */
+const MIN_SNAPSHOT_INTERVAL_MS = 1000;
 const REFRESH_MS = 5_000;
 const MAX_PER_EVENT = 20;
 const MAX_TOTAL = 200;
@@ -35,6 +42,7 @@ interface Channel {
   computing: boolean;
   dirty: boolean;
   last: string;
+  sentAt: number;
 }
 
 const closeWith = (ws: WebSocket, code: number, reason: string) => {
@@ -66,7 +74,8 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
 
   function schedule(ch: Channel) {
     if (ch.timer) return;
-    ch.timer = setTimeout(() => { ch.timer = null; void flush(ch); }, DEBOUNCE_MS);
+    const wait = Math.max(DEBOUNCE_MS, MIN_SNAPSHOT_INTERVAL_MS - (Date.now() - ch.sentAt));
+    ch.timer = setTimeout(() => { ch.timer = null; void flush(ch); }, wait);
   }
 
   async function flush(ch: Channel): Promise<void> {
@@ -85,6 +94,7 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
       if (body === ch.last) return;
       ch.last = body;
       const frame = `{"type":"snapshot",${body.slice(1, -1)},"at":"${new Date().toISOString()}"}`;
+      ch.sentAt = Date.now();
       for (const s of ch.subs) if (s.ws.readyState === s.ws.OPEN) s.ws.send(frame);
     } catch (err) {
       // Transient (event DB restarting): keep subscribers, the next notification or tick retries.
@@ -98,7 +108,7 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
   async function channelFor(ev: any): Promise<Channel> {
     let ch = channels.get(ev.id);
     if (ch) return ch;
-    ch = { eventId: ev.id, subs: new Set(), unlisten: null, timer: null, computing: false, dirty: false, last: '' };
+    ch = { eventId: ev.id, subs: new Set(), unlisten: null, timer: null, computing: false, dirty: false, last: '', sentAt: 0 };
     channels.set(ev.id, ch);
     const c = ch;
     try {

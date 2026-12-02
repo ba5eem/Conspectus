@@ -70,7 +70,7 @@ test('live map shows devices, updates, and opens the device detail panel', async
     await page.screenshot({ path: 'test-results/event-map.png' });
 
     // Historical playback (S5): a separate, clearly labelled mode with a scrubber, values and annotations.
-    await ingest(ev.slug, dev.token, { message_id: 'e2e-2', timestamp: new Date(Date.now() + 1000).toISOString(), lat: center.lat + 0.002, lon: center.lon + 0.002, temperature: 30 });
+    await ingest(ev.slug, dev.token, { message_id: 'e2e-2', timestamp: new Date(Date.now() + 10_000).toISOString(), lat: center.lat + 0.002, lon: center.lon + 0.002, temperature: 30 });
     await page.getByRole('tab', { name: 'Playback', exact: true }).click();
     await expect(page.getByTestId('playback-banner')).toContainText('These are not current positions');
     const scrubber = page.getByTestId('scrubber');
@@ -299,7 +299,7 @@ test('creation wizard: guided steps, live capacity check, schema preset, collabo
   await page.waitForURL(/\/app\/events\//);
   const id = page.url().split('/app/events/')[1].split('?')[0];
   const ev = (await c.get(`/api/events/${id}`)).body.event;
-  expect(ev.expectedIntervalSeconds).toBe(5);
+  expect(ev.expectedIntervalSeconds).toBe(10); // wizard default = free-tier minimum (ADR 0034)
   expect((await c.get(`/api/events/${id}/members`)).body.members.map((m: any) => m.email)).toEqual(['e2e-wizard-observer@example.test']);
   await destroyAll(c);
 });
@@ -317,7 +317,7 @@ test('researcher simulator from the dashboard: start, watch it in the inspector 
   await page.getByRole('tab', { name: 'Simulate', exact: true }).click();
   const form = page.getByTestId('simulation-form');
   await form.getByLabel('Devices').fill('3');
-  await form.getByLabel('Every (s)').fill('1');
+  await form.getByLabel('Every (s)').fill('10'); // free tier minimum (ADR 0034)
   await page.getByTestId('sim-scenario').selectOption('formation');
   await form.getByRole('button', { name: 'Start simulation' }).click();
   await expect(page.getByTestId('simulation-list')).toContainText('running');

@@ -15,7 +15,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import postgres from 'postgres';
-import { API, client, destroyAll, docker, grantEventQuota, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, docker, grantEventQuota, ingest, login, resourceNamesFor, uniq, useInternalTier, waitFor, waitForState, type Client } from '../helpers.ts';
 
 const BENCH_EMAIL = 'bench@example.test';
 const ADMIN_EMAIL = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
@@ -51,10 +51,12 @@ const dbBytes = async (eventId: string) => Number(await eventDbExec(eventId, 'SE
 async function createBenchEvent(c: Client, name: string, intervalS: number, hours = 3): Promise<any> {
   const r = await c.post('/api/events', {
     name, slug: uniq('bench'), startsAt: new Date(Date.now() + 4000), endsAt: new Date(Date.now() + hours * 3600_000),
-    preflightSeconds: 0, expectedDevices: DEVICES, expectedIntervalSeconds: intervalS,
+    preflightSeconds: 0, expectedDevices: DEVICES, expectedIntervalSeconds: Math.max(10, intervalS),
   });
   if (r.status !== 201) throw new Error(`create event: ${r.status} ${JSON.stringify(r.body)}`);
   const ev = await waitForState(c, r.body.event.id, ['active'], 300_000);
+  // Faster than the free tier's 10 s: capacity measurements run on the operator-only internal tier (ADR 0034).
+  if (intervalS < 10) await useInternalTier(ev.id);
   const s = await c.put(`/api/events/${ev.id}/schema`, {
     fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number' }, { name: 'bat', type: 'number' }],
     mapping: { latitude: 'lat', longitude: 'lon', battery: 'bat' },
@@ -135,7 +137,7 @@ async function prepare(workload: string, dir: string) {
   const live = await withControl((sql) => sql`SELECT count(*)::int AS n FROM events WHERE state IN ('provisioning','preflight','active','post_event') AND NOT is_demo`);
   if (live[0].n > 0) throw new Error(`${live[0].n} other live event(s) hold capacity; destroy them first (scripts/cleanup.sh or the UI)`);
   if (workload === 'demo') { await setDemo(true); }
-  const interval = ['steady5s', 'history', 'burst'].includes(workload) ? 5 : 1;
+  const interval = ['free10s', 'freehistory'].includes(workload) ? 10 : ['steady5s', 'history', 'burst'].includes(workload) ? 5 : 1;
   const n = workload === 'twoevents' ? 2 : 1;
   const events = [];
   for (let i = 0; i < n; i++) events.push(await createBenchEvent(c, `Benchmark ${workload} ${i + 1}`, interval));
@@ -237,6 +239,92 @@ async function teardown() {
   if (demo[0].n) await setDemo(false);
   await grantEventQuota(BENCH_EMAIL, null).catch(() => {});
   log('teardown done');
+}
+
+// ---------------------------------------------------------------- free-tier scale (S27 follow-up)
+/**
+ * Fills a bench event with a complete free-tier dataset written directly into its database: 100 devices, one
+ * reading every 10 s for 72 h (2.59 M rows), shaped exactly like ingested and processed rows (payload, original
+ * text, positions). Pushing that through the API would take hours at the event cap; storage and query cost are
+ * what this measures. Then probes every read endpoint once per round (no other load).
+ */
+async function fill(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  const hours = Number(process.env.FILL_HOURS ?? 72);
+  const interval = Number(process.env.FILL_INTERVAL_S ?? 10);
+  const { c, cookie } = await benchClient();
+  await destroyAll(c);
+  const ev = await createBenchEvent(c, 'Free-tier scale', interval, 3);
+  const perDevice = Math.floor((hours * 3600) / interval);
+  // The dataset is research data measured over the last `hours`: move the event start before it, so the rows
+  // are consistent with ingestion's rule (readings measured before the start are preflight test data).
+  await withControl((sql) => sql`UPDATE events SET starts_at = now() - make_interval(secs => ${hours * 3600 + 60}) WHERE id = ${ev.id}`);
+  const before = await dbBytes(ev.id);
+  const t0 = Date.now();
+  // Chronological across devices (like real ingestion), in 12 time chunks.
+  const chunk = Math.ceil(perDevice / 12);
+  for (let a = 0; a < perDevice; a += chunk) {
+    const b = Math.min(perDevice, a + chunk) - 1;
+    await eventDbExec(ev.id, `
+      INSERT INTO telemetry_raw (device_id, message_id, measured_at, received_at, schema_version, is_test, payload, payload_text, processed_at, lat, lon)
+      SELECT d.id, 'r' || g, t.ts, t.ts + interval '200 ms', 1, false, p.p, p.p::text, t.ts + interval '1 s', l.lat, l.lon
+      FROM generate_series(${a}, ${b}) g
+      CROSS JOIN (SELECT id, row_number() OVER (ORDER BY device_key) - 1 AS n FROM devices) d
+      CROSS JOIN LATERAL (SELECT now() - make_interval(secs => ${hours * 3600}) + make_interval(secs => g * ${interval}) AS ts) t
+      CROSS JOIN LATERAL (SELECT 10.3 + 0.002 * sin(g / 60.0 + d.n) AS lat, 123.9 + 0.002 * cos(g / 60.0 + d.n) + d.n * 0.0004 AS lon) l
+      CROSS JOIN LATERAL (SELECT jsonb_build_object('message_id', 'r' || g, 'timestamp', to_char(t.ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                 'lat', round(l.lat::numeric, 6), 'lon', round(l.lon::numeric, 6), 'temp', round((24 + 3 * sin(g / 300.0 + d.n))::numeric, 2),
+                 'bat', round(greatest(5, 100 - g * 95.0 / ${perDevice})::numeric, 1)) AS p) p
+      ORDER BY g, d.n`);
+    log(`fill: steps ${a}-${b} done (${round((Date.now() - t0) / 1000)} s)`);
+  }
+  await eventDbExec(ev.id, `
+    INSERT INTO device_state (device_id, measured_at, received_at, geom, values, message_count)
+    SELECT DISTINCT ON (r.device_id) r.device_id, r.measured_at, r.received_at, ST_SetSRID(ST_MakePoint(r.lon, r.lat), 4326), r.payload, ${perDevice}
+    FROM telemetry_raw r ORDER BY r.device_id, r.measured_at DESC
+    ON CONFLICT (device_id) DO UPDATE SET measured_at = EXCLUDED.measured_at, received_at = EXCLUDED.received_at, geom = EXCLUDED.geom, values = EXCLUDED.values, message_count = EXCLUDED.message_count`);
+  await eventDbExec(ev.id, 'VACUUM ANALYZE telemetry_raw');
+  const after = await dbBytes(ev.id);
+  const rows = Number(await eventDbExec(ev.id, 'SELECT count(*) FROM telemetry_raw'));
+  const table = Number(await eventDbExec(ev.id, "SELECT pg_total_relation_size('telemetry_raw')"));
+  const payloadAvg = Number(await eventDbExec(ev.id, 'SELECT avg(length(payload_text)) FROM (SELECT payload_text FROM telemetry_raw LIMIT 10000) s'));
+  const res = { hours, interval, devices: DEVICES, rows, fillSeconds: round((Date.now() - t0) / 1000), dbBytesBefore: before, dbBytesAfter: after, telemetryRawBytes: table, bytesPerRow: round(table / rows), payloadTextAvgBytes: round(payloadAvg) };
+  write(`${dir}/fill.json`, res);
+  write(`${dir}/setup.json`, { base: 'http://traefik:8080', host: new URL(PUBLIC).host, origin: new URL(PUBLIC).origin, cookie, api: API, workload: 'fill', events: [ev], dbBytesBefore: after });
+  log('fill', res);
+  await probe(dir);
+}
+
+/** Single-request latency of every read endpoint the dashboard and Playback use (3 rounds, no other load). */
+async function probe(dir: string) {
+  const setup = json(`${dir}/setup.json`);
+  const ev = setup.events[0];
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const eps: [string, string][] = [
+    ['state', `/api/events/${ev.id}/state`],
+    ['history_summary', `/api/events/${ev.id}/history/summary`],
+    ['history_tracks_full', `/api/events/${ev.id}/history/tracks?from=${iso(now - 73 * 3600_000)}&to=${iso(now)}&maxPoints=3000`],
+    ['history_tracks_1h', `/api/events/${ev.id}/history/tracks?from=${iso(now - 3600_000)}&to=${iso(now)}&maxPoints=3000`],
+    ['history_at', `/api/events/${ev.id}/history/at?t=${iso(now - 36 * 3600_000)}`],
+    ['history_alerts', `/api/events/${ev.id}/history/alerts`],
+    ['telemetry_page', `/api/events/${ev.id}/telemetry?limit=200`],
+    ['device_series_60m', `/api/events/${ev.id}/devices/d000/series`],
+    ['inspector', `/api/events/${ev.id}/inspector`],
+    ['capacity', `/api/events/${ev.id}/capacity`],
+  ];
+  const out: Record<string, { status: number; ms: number[] }> = {};
+  for (let round = 0; round < 3; round++) {
+    for (const [name, path] of eps) {
+      const t = performance.now();
+      const status = await fetch(`${API}${path}`, { headers: { cookie: setup.cookie }, signal: AbortSignal.timeout(120_000) })
+        .then(async (r) => { await r.arrayBuffer(); return r.status; }, () => 0); // 0 = timed out after 120 s
+      (out[name] ??= { status, ms: [] }).ms.push(Math.round(performance.now() - t));
+      if (status !== 200) out[name].status = status;
+    }
+  }
+  write(`${dir}/probe.json`, out);
+  for (const [k, v] of Object.entries(out)) log(`probe ${k}: ${v.status} ${v.ms.join(' / ')} ms`);
 }
 
 // ---------------------------------------------------------------- provisioning trials
@@ -451,7 +539,7 @@ function report(benchDir: string) {
 
 const commands: Record<string, () => Promise<void> | void> = {
   prepare: () => prepare(a1, a2), sample: () => sample(a1), jobs: () => jobs(a1), finish: () => finish(a1, a2),
-  provision: () => provision(a1), teardown, report: () => report(a1),
+  provision: () => provision(a1), teardown, report: () => report(a1), fill: () => fill(a1), probe: () => probe(a1),
 };
 if (!commands[cmd]) { console.error(`usage: driver.ts ${Object.keys(commands).join('|')} ...`); process.exit(2); }
 try { await commands[cmd](); process.exit(0); } catch (e) { console.error(e); process.exit(1); }

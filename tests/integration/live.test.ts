@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { API, client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Live dashboard push (ADR 0010): owner-only WebSocket, snapshots on change, coalescing, session and lifecycle closes. */
 const WS_BASE = API.replace(/^http/, 'ws');
@@ -49,6 +49,7 @@ describe('live dashboard push', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'live', slug: uniq('live'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     a = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(a.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${a.id}/schema`, {
       fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number', max: 100 }],
       mapping: { latitude: 'lat', longitude: 'lon' },

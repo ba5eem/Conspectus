@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MAILPIT, client, destroyAll, dockerExec, grantEventQuota, ingest, login, requestCode, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { MAILPIT, client, destroyAll, dockerExec, grantEventQuota, ingest, login, requestCode, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Platform administration (ADR 0019): operator-only, payload-free, predefined and audited operations. */
 const ADMIN = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
@@ -16,6 +16,7 @@ describe('platform administration', () => {
     await admin.put('/api/admin/settings', { registrationsPaused: false, eventCreationPaused: false, maintenance: { enabled: false, message: '' }, maxConcurrentEvents: null, eventsPerOwner: 0 });
     const r = await owner.post('/api/events', { name: 'Admin visible', slug: uniq('adm'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await owner.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'secret_reading', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon' } });
     const d = (await owner.post(`/api/events/${ev.id}/devices`, { deviceId: 'adm-1' })).body.device;
     expect((await ingest(ev.slug, d.token, { messages: Array.from({ length: 5 }, (_, i) => ({ message_id: `a${i}`, timestamp: new Date().toISOString(), lat: 10.3, lon: 123.9, secret_reading: 4242.4242 })) })).body.accepted).toBe(5);

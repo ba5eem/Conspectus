@@ -81,7 +81,7 @@ export function registerLorawan(app: FastifyInstance, ctx: Ctx): void {
     const auth = req.headers.authorization ?? '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!token) throw new HttpError(401, 'unauthorized', 'missing integration bearer token');
-    const db = ctx.eventDbs.get(ev);
+    const db = ctx.eventDbs.get(ev, 'ingest');
     const [integ] = await db`SELECT id, decoder FROM integrations WHERE token_hash = ${sha256(token)} AND kind = ${kind} AND revoked_at IS NULL`;
     if (!integ) throw new HttpError(401, 'unauthorized', 'invalid, revoked or wrong-kind integration token');
 

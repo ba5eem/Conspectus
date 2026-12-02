@@ -53,9 +53,9 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
 
   async function authenticate(conn: Conn, token: string): Promise<void> {
     const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
-    const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
+    const device = await authenticateDevice(ctx.eventDbs.get(ev, 'ingest'), token);
     if (!device) {
-      const why = await diagnoseToken(ctx.eventDbs.get(ev), token);
+      const why = await diagnoseToken(ctx.eventDbs.get(ev, 'ingest'), token);
       void noteConnection(ctx, ev.id, why.deviceKey, 'ws', why.reason);
       throw new HttpError(401, 'unauthorized');
     }
@@ -69,7 +69,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
     const ref = typeof frame.ref === 'string' || typeof frame.ref === 'number' ? frame.ref : null;
     const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
     if (ev.id !== conn.eventId) throw new HttpError(409, 'event_changed', 'event changed');
-    const db = ctx.eventDbs.get(ev);
+    const db = ctx.eventDbs.get(ev, 'ingest');
     if (!(await deviceStillValid(db, conn.device!))) throw new HttpError(401, 'device_revoked');
     const messages = Array.isArray(frame.messages) ? frame.messages : frame.message !== undefined ? unpackMessages(frame.message) : [];
     const envelopeError = messages.length === 0 ? 'empty batch: send "messages": [...] or "message": {...}'
@@ -99,7 +99,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
       if (conn.device) {
         // Kept for the Data tab's rejected list, like REST and MQTT envelope errors.
         const ev = await resolveLiveEvent(ctx, conn.slug, conn.ip);
-        await storeRejected(ctx.eventDbs.get(ev), conn.device.id, [{ errors: ['frame is not a JSON object'], payload: { raw: raw.slice(0, 1024) } }]);
+        await storeRejected(ctx.eventDbs.get(ev, 'ingest'), conn.device.id, [{ errors: ['frame is not a JSON object'], payload: { raw: raw.slice(0, 1024) } }]);
       }
       return send(conn.ws, { type: 'error', ref: null, code: 'bad_frame', message: 'each frame must be a JSON object with a "type"' });
     }
@@ -125,9 +125,9 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
       const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
       const ev = await resolveLiveEvent(ctx, slug, req.ip);
       if (token) {
-        const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
+        const device = await authenticateDevice(ctx.eventDbs.get(ev, 'ingest'), token);
         if (!device) {
-          const why = await diagnoseToken(ctx.eventDbs.get(ev), token);
+          const why = await diagnoseToken(ctx.eventDbs.get(ev, 'ingest'), token);
           void noteConnection(ctx, ev.id, why.deviceKey, 'ws', why.reason);
           throw new HttpError(401, 'unauthorized', 'invalid or revoked device token');
         }
@@ -183,7 +183,7 @@ export function registerWsIngest(app: FastifyInstance, ctx: Ctx): { connectionCo
       try {
         const ev = await resolveLiveEvent(ctx, c.slug, c.ip);
         if (ev.id !== c.eventId) closeWith(c.ws, WS_CLOSE.notLive, 'event changed');
-        else if (!(await deviceStillValid(ctx.eventDbs.get(ev), c.device))) closeWith(c.ws, WS_CLOSE.unauthorized, 'device token revoked or rotated');
+        else if (!(await deviceStillValid(ctx.eventDbs.get(ev, 'ingest'), c.device))) closeWith(c.ws, WS_CLOSE.unauthorized, 'device token revoked or rotated');
       } catch (e) {
         if (e instanceof HttpError) closeForError(c.ws, e);
       }

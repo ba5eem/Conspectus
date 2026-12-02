@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S27 Benchmarks complete (merged into local `main`; not pushed per SPEC §0.12).
-**Next task:** S28 security hardening (dependency audit incl. the 12 npm advisories from S22, image scan and SBOM in Docker, threat model, adversarial tests, socket-proxy decision).
+**Current milestone:** S27 follow-up complete (branch `s27-followup` merged into local `main`; not pushed per SPEC §0.12). **S28 not started: waiting for the owner's authorization.**
+**Next task:** owner decisions: (1) scope check for background jobs (analytics, report, archive) at full free-tier size (ADR 0034, ~1–2 days); (2) authorization for S28 security hardening.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -176,3 +176,11 @@ None.
 - Capacity defaults justified (ADR 0033); 4 GiB storage quota ≈ 4M messages (100 devices: ~11 h at 1 s, ~2.3 days at 5 s).
 - Tests: full suite 250 passed, 1 failed (admin overview test assumed `active`; now accepts preflight, rerun green with history/analytics/reports/archive/lifecycle 41/41), 4 skipped (monitoring); Playwright 14 passed, 7 skipped (visual, opt-in); unit 67/67 incl. the new track budget test.
 - Open: one unreproduced 11-minute stall of an event's DB connections in the API (1 of 3 history smoke runs); history reads saturate the event DB's single CPU under 10 continuous readers.
+
+### 2026-12-02: S27 follow-up (local commits, branch s27-followup merged into main)
+- Product tiers (control migration 0011, `packages/shared/src/tiers.ts`): free and demo limited to one reading per device every 10 s by measurement time (9 s tolerance), configurable; professional/enterprise "coming soon" without limits; operator-only internal tier and admin endpoint. Interval validation with pricing links (events, devices, CSV, simulations); defaults 10 s (wizard, simulator, ESP32, demo feed). Public `/pricing` page. Reserved rate = live × 3 (min 100). ADR 0034.
+- Full free-tier event measured (2.59 M readings, 1.72 GB, fits 4 GiB quota). Fixed: Playback summary timed out (500); inspector/diagnostics >5 min (event migration 0013); Playback starving ingestion (separate ingest/read pools, one heavy history query per event, cached accepted count); my own first interval check (EXISTS, 5 s/request) caught by the benchmark; live snapshots throttled to 1/s (browser 20 → 36 fps).
+- Stall: not reproduced (sequence, load, network churn). Safeguards: keepalive 15 s + API sysctls, pool watchdog with logging, metrics and recycling.
+- Browser map benchmark (`tests/e2e/map-perf.spec.ts`, PERF=1): 100 devices, stable heap, numbers in TESTING.md.
+- Tests: full suite 254 passed, 4 skipped (monitoring); Playwright 14 passed, 8 skipped (visual + map-perf opt-in). Test updates for deliberate changes: dense-data tests run on the internal tier; 5 s intervals → 10 s; reserved-rate expectations.
+- Open: analytics, report and archive fail at full free-tier size (DB memory; scope check offered); worker crashes on a postgres.js 3.4.10 teardown bug when its DB connection is reset (4.x upgrade belongs to S28).

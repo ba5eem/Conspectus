@@ -22,7 +22,7 @@ const char* DEVICE_ID     = "esp32-001";
 // Root CA of the server certificate (PEM). For Let's Encrypt: ISRG Root X1.
 const char* ROOT_CA = "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n";
 
-const uint32_t SAMPLE_EVERY_MS = 5000;   // measurement interval
+const uint32_t SAMPLE_EVERY_MS = 10000;  // measurement interval (the free beta allows one reading per device every 10 s)
 const size_t   BUFFER_SIZE     = 120;    // messages kept while offline (RAM: lost on reset; use SPIFFS/LittleFS for more)
 const size_t   MAX_BATCH       = 20;
 

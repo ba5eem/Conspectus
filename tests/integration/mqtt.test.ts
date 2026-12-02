@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { connectAsync, type MqttClient } from 'mqtt';
 import { runSimulation } from '../../services/simulator/src/sim.ts';
-import { client, destroyAll, login, uniq, waitFor, waitForState, type Client, grantEventQuota } from '../helpers.ts';
+import { client, destroyAll, login, uniq, waitFor, waitForState, type Client, grantEventQuota, useInternalTier } from '../helpers.ts';
 
 /** MQTT ingestion (ADR 0008): auth, topic ACL, commit-before-PUBACK, results, revocation, isolation, TLS. */
 const MQTT = process.env.MQTT_URL ?? 'mqtt://api:1883';
@@ -58,7 +58,9 @@ describe('MQTT ingestion', () => {
     a = await mk(uniq('mq-a'));
     b = await mk(uniq('mq-b'));
     a = await waitForState(c, a.id, ['preflight', 'active']);
+    await useInternalTier(a.id); // dense test data (ADR 0034)
     b = await waitForState(c, b.id, ['preflight', 'active']);
+    await useInternalTier(b.id); // dense test data (ADR 0034)
     for (const ev of [a, b]) {
       await c.put(`/api/events/${ev.id}/schema`, {
         fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number', max: 100 }],

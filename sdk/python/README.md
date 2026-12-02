@@ -10,7 +10,7 @@ ping(BASE, TOKEN)                                      # tests the token, stores
 
 client = Client(BASE, token=TOKEN, device_id="buoy-07", buffer_path="/var/lib/buoy/conspectus.db")
 client.record({"temperature": 21.4, "lat": 10.31, "lon": 123.97})   # timestamp + message_id set now
-result = client.flush()            # or client.start(interval_s=5) for background sending
+result = client.flush()            # or client.start(interval_s=10) for background sending
 print(result.accepted, result.remaining, client.dead_letters())
 ```
 

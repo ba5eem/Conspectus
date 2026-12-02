@@ -2,8 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runSimulation } from '../../services/simulator/src/sim.ts';
 import {
-  API, client, containerMemMiB, destroyAll, docker, dockerExists, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client,
-} from '../helpers.ts';
+  API, client, containerMemMiB, destroyAll, docker, dockerExists, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /**
  * Full event lifecycle against the real stack: provision (real containers) → schema → devices →
@@ -43,6 +42,7 @@ describe('full event lifecycle (provision → ingest → teardown)', { timeout: 
     expect(res.status).toBe(201);
     const t0 = Date.now();
     ev = await waitForState(c, res.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     measurements.provisionWallMs = Date.now() - t0;
     measurements.provisionMs = ev.provisionMs;
     expect(ev.provisionMs).toBeGreaterThan(0);

@@ -16,6 +16,7 @@ import { EventPage } from './pages/EventPage';
 import { PublicEvent } from './pages/PublicEvent';
 import { AdminPage } from './pages/Admin';
 import { StatusPage } from './pages/Status';
+import { PricingPage } from './pages/Pricing';
 import { DemoList, DemoViewer } from './pages/Demo';
 import { FeedbackButton } from './Feedback';
 
@@ -113,6 +114,7 @@ function App() {
 
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
   if (path === '/status') return <StatusPage />;
+  if (path === '/pricing') return <PricingPage />;
   if (path === '/demo') return <DemoList />;
   const demo = path.match(/^\/demo\/([a-z-]{3,30})$/);
   if (demo) return <DemoViewer id={demo[1]} />;

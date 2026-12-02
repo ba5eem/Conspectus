@@ -14,9 +14,10 @@ describe('capacity management', () => {
   afterAll(async () => { for (const c of accounts) await destroyAll(c); });
 
   it('reserved allowance follows expected devices × reporting rate with headroom', () => {
-    expect(reservedPer10s(100, 1)).toBe(1500);  // 100 devices × 10 msgs / 10 s × 1.5
-    expect(reservedPer10s(100, 5)).toBe(300);
-    expect(reservedPer10s(2, 60)).toBe(50);     // floor
+    expect(reservedPer10s(100, 10)).toBe(300);  // 100 devices × 1 msg / 10 s × 3 (catch-up headroom, ADR 0034)
+    expect(reservedPer10s(100, 5)).toBe(600);
+    expect(reservedPer10s(100, null)).toBe(300); // default interval: the free tier's 10 s
+    expect(reservedPer10s(2, 60)).toBe(100);    // floor
     expect(reservedPer10s(10_000, 1)).toBe(3000); // hard cap
   });
 
@@ -90,7 +91,7 @@ describe('capacity management', () => {
 
   it('a live event reports its ingestion tier, reserved rate and storage', async () => {
     const y = await as('cap-live@example.test');
-    const r = await y.post('/api/events', { name: 'live', slug: uniq('cl'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, expectedDevices: 20, expectedIntervalSeconds: 2 });
+    const r = await y.post('/api/events', { name: 'live', slug: uniq('cl'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, expectedDevices: 50, expectedIntervalSeconds: 10 });
     const ev = await waitForState(y, r.body.event.id, ['preflight', 'active']);
     const a = (await y.get(`/api/events/${ev.id}/capacity`)).body;
     expect(a).toMatchObject({ live: true, reservedPer10s: 150, hardCapPer10s: 3000, backlog: 0 });

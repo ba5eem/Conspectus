@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConspectusAuthError, ConspectusClient, enroll, ping } from '../../sdk/javascript/src/index.js';
-import { API, client, destroyAll, login, uniq, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, login, uniq, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** JavaScript SDK (S22) against the running stack: HTTP, WebSocket and MQTT transports. */
 describe('JavaScript SDK', () => {
@@ -19,6 +19,7 @@ describe('JavaScript SDK', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'JS SDK', slug: uniq('sdkjs'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'temp', type: 'number', max: 60 }], mapping: {} });
     for (const d of ['js-http', 'js-ws', 'js-mqtt']) tokens[d] = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: d })).body.device.token;
     base = `${API}/api/v1/ingest/${ev.slug}`;

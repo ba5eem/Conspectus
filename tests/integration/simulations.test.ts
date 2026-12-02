@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 import { runSimulation } from '../../services/simulator/src/sim.ts';
 
 /** Researcher-run simulator (S23, ADR 0029): genuine pipeline, flagged devices, controls, quotas. */
@@ -14,6 +14,7 @@ describe('researcher simulator', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'Sim', slug: uniq('sim'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, mapCenter: { lat: 10.31, lon: 123.97, zoom: 14 } });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
   }, 200_000);
   afterAll(async () => { await destroyAll(c); });
 

@@ -21,7 +21,7 @@ export function SimulateTab({ ev }: { ev: any }) {
   const [sims, setSims] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  const [f, setF] = useState({ name: 'Simulation', scenario: 'waypoints', deviceCount: '5', intervalSeconds: '5', seed: '', radiusMeters: '300', speedMps: '', batteryDrainPerHour: '10', noise: '0.05', dropoutRate: '0', duplicateRate: '0', invalidRate: '0', geofenceViolations: false, durationMinutes: '' });
+  const [f, setF] = useState({ name: 'Simulation', scenario: 'waypoints', deviceCount: '5', intervalSeconds: '10', seed: '', radiusMeters: '300', speedMps: '', batteryDrainPerHour: '10', noise: '0.05', dropoutRate: '0', duplicateRate: '0', invalidRate: '0', geofenceViolations: false, durationMinutes: '' });
   const load = () => api.get(`/api/events/${ev.id}/simulations`).then((r) => setSims(r.simulations), (e) => setMsg(errorText(e)));
   useEffect(() => { load(); const t = setInterval(load, 2000); return () => clearInterval(t); }, [ev.id]);
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
@@ -70,7 +70,7 @@ export function SimulateTab({ ev }: { ev: any }) {
         <p className="muted small">{scen?.[2]}</p>
         <div className="row">
           <label>Devices<input type="number" min={1} max={100} value={f.deviceCount} onChange={(e) => set('deviceCount', e.target.value)} /></label>
-          <label>Every (s)<input type="number" min={1} max={3600} value={f.intervalSeconds} onChange={(e) => set('intervalSeconds', e.target.value)} /></label>
+          <label>Every (s)<input type="number" min={10} max={3600} value={f.intervalSeconds} onChange={(e) => set('intervalSeconds', e.target.value)} /></label>
           <label>Radius (m)<input type="number" min={10} value={f.radiusMeters} onChange={(e) => set('radiusMeters', e.target.value)} /></label>
           <label>Speed (m/s)<input type="number" min={0} step="0.5" placeholder="auto" value={f.speedMps} onChange={(e) => set('speedMps', e.target.value)} /></label>
         </div>

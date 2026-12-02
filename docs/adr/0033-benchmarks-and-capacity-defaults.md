@@ -63,6 +63,9 @@ All unchanged except the container memory limits above; each is now backed by a 
 
 ## Limitations and open issues
 
+Updated by [ADR 0034](0034-tiers-reporting-interval-and-full-scale-fixes.md) (S27 follow-up): the free tier is now limited to one reading per device every 10 s, Playback no longer slows ingestion, the stall has safeguards, and browser map performance is measured. The items below are kept as they were found.
+
+
 - **Not production numbers.** Docker Desktop on Apple Silicon (linuxkit VM, virtualised disk). The production server is about 2 vCPU / 4 GB on Azure; this VM had 8 vCPU, so CPU contention is reported in cores used, not as a 2-vCPU simulation.
 - **Heavy playback reads on a large event slow its ingestion.** With 100k stored messages and 10 users continuously reloading history, the event database's single CPU saturates: ingest p50 goes from about 2 ms to about a second, but nothing is lost. Real use (one researcher plus a few observers opening Playback occasionally) is far lighter. Options if it matters in practice: a summary cache, or 2 CPUs for the event database.
 - **One unexplained stall.** In one smoke run (1 of 3 history runs; none in 15+ other workload runs, the final full run or targeted reproduction), every request to one event's database hung for about 11 minutes while the database itself was idle, then recovered. The duration matches TCP keepalive detection of a silently dead connection. Not reproduced, so the cause is unconfirmed. If it recurs: a client-side query timeout in the API's event pools.

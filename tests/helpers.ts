@@ -164,3 +164,13 @@ export async function grantEventQuota(email: string, eventQuota: number | null =
   const r = await admin.put(`/api/admin/users/${u.id}/quota`, { eventQuota });
   if (r.status !== 200) throw new Error(`quota change failed: ${r.status}`);
 }
+
+/**
+ * Moves an event to the operator-only `internal` tier (no minimum reporting interval, ADR 0034), for tests whose
+ * data is denser than the free tier's one reading per device every 10 s.
+ */
+export async function useInternalTier(eventId: string): Promise<void> {
+  const admin = client(await login(ADMIN_EMAIL));
+  const r = await admin.put(`/api/admin/events/${eventId}/tier`, { tier: 'internal' });
+  if (r.status !== 200) throw new Error(`tier change failed: ${r.status} ${JSON.stringify(r.body)}`);
+}

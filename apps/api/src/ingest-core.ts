@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { sha256 } from '#shared/crypto.ts';
 import { validateMessage } from '#shared/telemetry.ts';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
+import { minIntervalFor, refuseDenseInBatch, spacingToleranceSeconds, tierOf } from '#shared/tiers.ts';
 import { HttpError, type Ctx } from './context.ts';
 import { ipAllowed } from './ipallow.ts';
 
@@ -13,7 +14,7 @@ export const MAX_BATCH = 500;
 const REJECTED_KEEP = 1000;
 
 export type MessageStatus = 'accepted' | 'duplicate' | 'rejected';
-export interface MessageResult { message_id: string | null; status: MessageStatus; errors?: string[] }
+export interface MessageResult { message_id: string | null; status: MessageStatus; errors?: string[]; code?: string }
 export interface IngestSummary { accepted: number; duplicates: number; rejected: number; results: MessageResult[] }
 export interface DeviceIdentity { id: string; device_key: string; token_hash: string }
 
@@ -92,6 +93,76 @@ export function redisIngestLimiter(redis: Ctx['redis'], limits: { perDevicePer10
   };
 }
 
+/**
+ * Accepted-reading count per event, kept in memory (S27 follow-up): /state and every live snapshot need it, and
+ * an exact count(*) over a full free-tier event (2.6 M rows) costs ~150 ms of the event database's single CPU.
+ * Every insert goes through this module, so the count is incremented after each commit and re-read from the
+ * database at most every 30 s (single API process; ADR 0034). Deletions call forgetAccepted().
+ */
+const acceptedCache = new Map<string, { n: number; at: number }>();
+const ACCEPTED_TTL_MS = 30_000;
+function noteAccepted(eventId: string, n: number): void {
+  const c = acceptedCache.get(eventId);
+  if (c && n) c.n += n;
+}
+export function forgetAccepted(eventId: string): void { acceptedCache.delete(eventId); }
+export async function acceptedCount(eventId: string, db: Sql): Promise<number> {
+  const c = acceptedCache.get(eventId);
+  if (c && Date.now() - c.at < ACCEPTED_TTL_MS) return c.n;
+  const [{ n }] = await db`SELECT count(*)::int AS n FROM telemetry_raw`;
+  acceptedCache.set(eventId, { n, at: Date.now() });
+  return n;
+}
+
+/** Public pricing page, linked from tier-limit refusals. */
+let pricingUrl = '/pricing';
+export function setPricingUrl(url: string): void { pricingUrl = url; }
+export const getPricingUrl = () => pricingUrl;
+
+/**
+ * Tier minimum reporting interval (S27 follow-up, ADR 0034), by MEASUREMENT time: a reading is refused when
+ * the same device already has a reading (stored, or earlier in this batch) less than 90% of the interval away.
+ * Arrival rate doesn't matter, so buffered and batch uploads of properly spaced readings always pass.
+ * Mutates the arrays: refused readings move from `toInsert` to rejected results.
+ */
+async function refuseTooFrequent(ev: any, db: Sql, device: DeviceIdentity, toInsert: { idx: number; row: Record<string, unknown> }[],
+  results: MessageResult[], rejectedRows: { errors: string[]; payload: unknown }[]): Promise<void> {
+  const min = minIntervalFor(ev.tier);
+  if (min <= 0 || !toInsert.length) return;
+  const tolMs = spacingToleranceSeconds(min) * 1000;
+  const items = toInsert.map((t) => ({ idx: t.idx, t: Date.parse(t.row.measured_at as string), id: t.row.message_id as string }));
+  const refused = refuseDenseInBatch(items, tolMs);
+  const rest = items.filter((x) => !refused.has(x.idx));
+  if (rest.length) {
+    // One range read on (device_id, measured_at) over the batch's time span, compared here. (A per-reading EXISTS
+    // let the planner fetch every reading of the device: 5 s per request on a full free-tier event.)
+    const lo = Math.min(...rest.map((x) => x.t)) - tolMs;
+    const hi = Math.max(...rest.map((x) => x.t)) + tolMs;
+    const stored = await db`
+      SELECT measured_at, message_id FROM telemetry_raw
+      WHERE device_id = ${device.id} AND measured_at > ${new Date(lo)} AND measured_at < ${new Date(hi)}`;
+    const times = stored.map((r: any) => ({ t: new Date(r.measured_at).getTime(), id: r.message_id as string })).sort((a, b) => a.t - b.t);
+    for (const x of rest) {
+      // binary search for the first stored reading later than x.t - tol
+      let a = 0, b = times.length;
+      while (a < b) { const m = (a + b) >> 1; if (times[m].t <= x.t - tolMs) a = m + 1; else b = m; }
+      for (let k = a; k < times.length && times[k].t < x.t + tolMs; k++) {
+        if (times[k].id !== x.id) { refused.add(x.idx); break; }
+      }
+    }
+  }
+  if (!refused.size) return;
+  const tier = tierOf(ev.tier);
+  const msg = `reading is less than ${min} s after another reading from this device; the ${tier.label.toLowerCase()} allows one reading per device every ${min} s (by measurement time). Faster reporting: ${pricingUrl}`;
+  for (let k = toInsert.length - 1; k >= 0; k--) {
+    const t = toInsert[k];
+    if (!refused.has(t.idx)) continue;
+    toInsert.splice(k, 1);
+    results[t.idx] = { message_id: t.row.message_id as string, status: 'rejected', errors: [msg], code: 'reporting_interval' };
+    rejectedRows.push({ errors: [msg], payload: t.row.payload });
+  }
+}
+
 export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest'): Promise<IngestSummary> {
   if (limiter && protocol !== 'demo' && messages.length > 0) await limiter(ev, db, device, messages.length);
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
@@ -125,6 +196,8 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
     });
   });
 
+  await refuseTooFrequent(ev, db, device, toInsert, results, rejectedRows);
+
   await db.begin(async (tx) => {
     if (toInsert.length) {
       const inserted = await tx`
@@ -145,6 +218,7 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   });
 
   const count = (s: MessageStatus) => results.filter((r) => r.status === s).length;
+  noteAccepted(ev.id, count('accepted'));
   onIngest?.({ accepted: count('accepted'), rejected: count('rejected'), duplicates: count('duplicate'), protocol });
   return { accepted: count('accepted'), duplicates: count('duplicate'), rejected: count('rejected'), results };
 }

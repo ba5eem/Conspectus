@@ -128,6 +128,56 @@ Disk contention explains the slow provisioning seen in earlier local test runs (
 
 **Defects found and fixed in S27** (details in ADR 0033): Playback returned 413 for events with about 100 devices; event-database backends were OOM-killed under concurrent report, archive and exports (all connections reset); the event worker was OOM-killed building a report or an archive for 100 devices. A one-off 11-minute stall of one event's database connections (1 of 3 history runs; not reproduced since) is recorded as an open issue.
 
+### S27 follow-up: free-tier scale, Playback vs ingestion, browser map (2026-12-02)
+
+**Labelled local** (same Docker Desktop VM as S27). Decisions: [ADR 0034](docs/adr/0034-tiers-reporting-interval-and-full-scale-fixes.md).
+
+```bash
+docker compose run --rm -v "$PWD/artifacts/bench:/bench" test node tests/performance/driver.ts fill /bench/free72   # full free-tier event + endpoint probe
+docker compose --profile e2e run --rm -e PERF=1 [-e PERF_OFFLINE=1] -e PERF_SETUP=/bench/free72/setup.json -e PERF_OUT=/bench/free72 \
+  -v "$PWD/artifacts/bench:/bench" e2e npx playwright test -c tests/e2e/playwright.config.ts map-perf                  # browser map
+sh scripts/bench.sh free10s           # new workloads: free10s, freehistory (PLAYBACK_USERS, STRESS_READERS)
+```
+
+**Full free-tier event.** The driver writes a complete free-tier dataset directly into a bench event's database: 100 devices × 72 h × one reading per 10 s = **2,592,000 readings**, shaped like ingested and processed rows (123-byte payloads, original text, positions), chronological across devices. Pushing that through the API would take hours at the event cap. Database size: **1.72 GB** (about 655 bytes per reading with indexes), within the 4 GiB quota with 2.4× headroom.
+
+| Endpoint on the full event (single request, warm) | Before | After |
+|---|---|---|
+| `GET /state` (every live snapshot) | 130–150 ms | 2–5 ms (accepted count kept in the API) |
+| `GET /history/summary` (opening Playback) | **500**, timed out at 5 s | 0.9–1.8 s |
+| `GET /history/tracks`, full range, maxPoints 3000 | 3.7–5.0 s, some 500s | 3.3–5.7 s, 15 s limit (no failures) |
+| `GET /inspector` (Setup tab) | **over 5 minutes** | 6–46 ms (event migration 0013) |
+| state at t, alerts, telemetry page, device series, capacity | 2–150 ms | unchanged |
+| Exports of the whole event | – | JSONL 821 MiB in 14 s, CSV 284 MiB in 17 s, GeoJSON 586 MiB in 9 s |
+
+**Ingestion while researchers use Playback** (full event; 100 devices at 10 s through Traefik; 5 live dashboards; 5 Playback users opening (summary + full-range tracks) and scrubbing every 2 s; 3 min):
+
+| Run | Stored / sent | Ingest p50 / p95 / p99 ms | Dashboard p50 / p95 ms | Playback reads p50 / p99 |
+|---|---|---|---|---|
+| Shared pool, before the fixes | 66 / 630 (564 failed after 60 s) | 60,000 (timeouts) | – | 5 s / 60 s |
+| After all fixes | **1,801 / 1,801** | **7.5 / 26 / 45** | 184 / 287 | 14 ms / 8.2 s (queued tracks) |
+| … plus 10 stress readers hitting every history endpoint every second | **1,201 / 1,201** | **11 / 48 / 114** | 208 / 296 | 7 ms / 6.6 s; 5 queue-full 503s |
+
+The S27 "large history" run (10 stress readers, 100k readings) had ingest p50 1,087 ms; this one has 25× the data and ingestion is unaffected. The event database sat at its 1-CPU limit during the stress run (p50 0.86 cores).
+
+**Browser map with 100 devices** (headless Chromium in the e2e container, software WebGL via SwiftShader: a pessimistic floor, not a user's GPU; Map tab of the full event; free-tier traffic):
+
+| Phase | OpenFreeMap basemap | Offline grid, before throttle | Offline grid, after throttle |
+|---|---|---|---|
+| Open to live map | 3.4–9.0 s | 13.4 s | 8.1 s |
+| Idle | 53–56 fps | 55 fps | 57 fps |
+| Pan/zoom, no updates | 12.6 fps | 31 fps | 21 fps |
+| Live updates at 10 readings/s | 12–30 fps | 19.7 fps, 2.5 s long tasks/min | **36.3 fps, 1.7 s long tasks/min** |
+| All 100 devices update at once | 46–49 fps | 57 fps | 55 fps |
+| Pan/zoom during updates | 4.3–4.7 fps | 13.1 fps | 13.9 fps |
+| JS heap start → end | 25 → 25 MiB | 17 → 17 MiB | 16 → 16 MiB |
+
+With the real basemap, software rendering of tiles dominates and varies from run to run (it depends on which tiles are fetched). The offline grid isolates Conspectus' own layers and UI. Live snapshots were about 3.5 per second before the throttle (at most one per second per event since this follow-up, ADR 0034). No memory growth across a 2.5-minute run.
+
+**Background jobs at full free-tier size: open defect.** Analytics, the PDF report and the complete archive **fail** on the full event. Analytics hits its 30 s per-query limit; with longer limits, each job alone pushed the event database past its 256 MiB limit (backend OOM-killed, all connections reset, worker crashed), so the limits were kept. Verified working at 100k readings (S27: analytics 7 s, archive 31 s, report 37 s). Recorded in ADR 0034 and offered as a scope check. The pricing page says what is verified.
+
+**Database stall (S27).** Not reproduced by the exact original sequence, by the same load, or by detaching and re-attaching the API from the event network (sockets fail immediately and the pool reconnects; requests 14–40 ms throughout). Safeguards are in place (ADR 0034).
+
 ### M1 test inventory
 
 `docker compose run --rm test`: **171 tests in 32 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.

@@ -8,6 +8,7 @@ import { loadEventFor, needFor, type Need } from './access.ts';
 import { ingestMessages } from './ingest-core.ts';
 import { requireUser } from './routes/auth.ts';
 import { latestSchema } from './routes/research.ts';
+import { assertReportingInterval } from './tierlimits.ts';
 
 /**
  * Researcher-run simulations (S23, ADR 0029). A researcher starts a scenario from the dashboard; the
@@ -24,7 +25,7 @@ const optionsSchema = z.object({
   name: z.string().trim().min(1).max(80).default('Simulation'),
   scenario: z.enum(SCENARIO_KINDS),
   deviceCount: z.number().int().min(1).max(100),
-  intervalSeconds: z.number().int().min(1).max(3600).default(5),
+  intervalSeconds: z.number().int().min(1).max(3600).default(10),
   seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
   radiusMeters: z.number().min(10).max(50_000).default(300),
   speedMps: z.number().min(0).max(100).optional(),
@@ -110,7 +111,7 @@ export function startSimulationRunner(ctx: Ctx, log: { warn: (o: object, m: stri
         const ev = hit.ev;
         if (!ev || !LIVE_STATES.includes(ev.state) || ev.destroy_requested_at) { await ctx.redis.srem(ACTIVE_SET, eventId); continue; }
         try {
-          const db = ctx.eventDbs.get(ev);
+          const db = ctx.eventDbs.get(ev, 'ingest');
           const sims = await db`SELECT * FROM simulations WHERE status = 'running'`;
           if (!sims.length) { await ctx.redis.srem(ACTIVE_SET, eventId); continue; }
           for (const s of sims) {
@@ -153,6 +154,7 @@ export function registerSimulations(app: FastifyInstance, ctx: Ctx): void {
     const { user, ev, db } = await scope(req, 'edit');
     if (!LIVE_STATES.includes(ev.state)) throw new HttpError(409, 'event_not_live', 'simulations run while the event is live (preflight, active or post-event)');
     const o = parseBody(optionsSchema, req.body);
+    assertReportingInterval(ev.tier, o.intervalSeconds, 'simulated reporting interval');
     const [{ running }] = await db`SELECT count(*)::int AS running FROM simulations WHERE status <> 'stopped'`;
     if (running >= 3) throw new HttpError(409, 'too_many_simulations', 'at most 3 simulations at a time per event; stop one first');
     const schema = (await latestSchema(db))?.definition ?? null;

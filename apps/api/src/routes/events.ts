@@ -16,10 +16,14 @@ import { telemetrySchemaDef } from '#shared/telemetry.ts';
 import { blueprintSchema } from '#shared/templates.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
 import { checkReservationAbuse, reservedPer10s, suggestAlternatives } from '../capacity.ts';
+import { assertReportingInterval } from '../tierlimits.ts';
+import { minIntervalFor, tierOf } from '#shared/tiers.ts';
 
 /** Free-beta limits shown to researchers (SPEC §4); the same values are enforced above. */
 export const betaLimits = (ctx: Ctx) => ({
   maxDevicesPerEvent: ctx.cfg.beta.maxDevicesPerEvent,
+  minReportIntervalSeconds: minIntervalFor('free'),
+  pricingUrl: `${ctx.cfg.publicBaseUrl}/pricing`,
   maxPreflightDays: MAX_PREFLIGHT_SECONDS / 86400,
   maxLiveHours: ctx.cfg.beta.maxLiveSeconds / 3600,
   maxPostEventHours: DEFAULT_POST_EVENT_SECONDS / 3600,
@@ -34,6 +38,7 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
     state: e.state, startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at,
     preflightSeconds: e.preflight_seconds, postEventSeconds: e.post_event_seconds, expectedDevices: e.expected_devices,
     expectedIntervalSeconds: e.expected_interval_seconds ?? null,
+    tier: tierOf(e.tier).id, tierLabel: tierOf(e.tier).label, minReportIntervalSeconds: minIntervalFor(e.tier),
     mapCenter: { lat: e.map_center_lat, lon: e.map_center_lon, zoom: e.map_zoom },
     provisionedAt: e.provisioned_at, destroyedAt: e.destroyed_at, destroyRequestedAt: e.destroy_requested_at,
     provisionMs: e.provision_ms, teardownMs: e.teardown_ms, lastError: e.last_error,
@@ -106,6 +111,8 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     if (b.expectedDevices > beta.maxDevicesPerEvent) {
       throw new HttpError(400, 'beta_limit', `the free beta allows at most ${beta.maxDevicesPerEvent} devices per event`, { limit: 'devices', max: beta.maxDevicesPerEvent });
     }
+    // New events are free-beta events; operators can move an event to another tier (ADR 0034).
+    assertReportingInterval('free', b.expectedIntervalSeconds);
     // Short windows in seconds are a development/test affordance only.
     if ((b.preflightSeconds !== undefined || b.postEventSeconds !== undefined) && !ctx.cfg.devFastLifecycle) {
       throw new HttpError(400, 'invalid_schedule', 'preflightSeconds/postEventSeconds are only allowed with DEV_FAST_LIFECYCLE');

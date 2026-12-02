@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { client, destroyAll, dockerExec, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, dockerExec, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Historical playback (ADR 0012): summary, tracks with sampling, state at t, alerts, annotations, backfill. */
 describe('historical playback API', () => {
@@ -17,6 +17,7 @@ describe('historical playback API', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'history', slug: uniq('hist'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, {
       fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number' }],
       mapping: { latitude: 'lat', longitude: 'lon' },

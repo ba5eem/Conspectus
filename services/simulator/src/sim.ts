@@ -76,7 +76,7 @@ export function makeMessage(o: Required<Pick<SimOptions, 'center' | 'steps' | 's
 
 export async function runSimulation(opts: SimOptions): Promise<SimStats> {
   const o = {
-    steps: 20, stepSeconds: 5, intervalMs: 0, batchSize: 10, radiusMeters: 300, duplicateRate: 0.05, outOfOrderRate: 0.05,
+    steps: 20, stepSeconds: 10, intervalMs: 0, batchSize: 10, radiusMeters: 300, duplicateRate: 0.05, outOfOrderRate: 0.05,
     seed: 42, fields: { latitude: 'latitude', longitude: 'longitude' }, log: () => {}, ...opts,
   };
   const rand = mulberry32(o.seed);

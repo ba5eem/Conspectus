@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
+import { assertReportingInterval } from '../tierlimits.ts';
 
 /**
  * Map features, geofence editing and imports (S24, ADR 0030). Geometry arrives as GeoJSON (the browser
@@ -138,13 +139,14 @@ export function registerMapFeatures(app: FastifyInstance, ctx: Ctx): void {
 
   /** Device display and configuration: name, description, icon, colour, manual location, expected interval. */
   app.patch('/api/events/:id/devices/:deviceId', async (req) => {
-    const { db } = await scope(req, 'edit');
+    const { ev, db } = await scope(req, 'edit');
     const { deviceId } = req.params as { deviceId: string };
     const b = parseBody(z.object({
       name: z.string().max(120).optional(), description: z.string().max(500).optional(),
       icon: z.enum(['circle', 'triangle', 'square', 'diamond', 'star']).nullable().optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
       latitude: lat.nullable().optional(), longitude: lon.nullable().optional(), expectedIntervalSeconds: z.number().int().min(1).max(86_400).nullable().optional(),
     }).strict().refine((x) => (x.latitude === undefined) === (x.longitude === undefined), 'give both latitude and longitude'), req.body);
+    assertReportingInterval(ev.tier, b.expectedIntervalSeconds, 'device reporting interval');
     const has = (k: string) => k in b;
     const [row] = await db`UPDATE devices SET
         name = ${has('name') ? b.name! : db`name`}, description = ${has('description') ? b.description! : db`description`},

@@ -41,7 +41,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
       <header className="lp-nav">
         <a className="brand" href="/" aria-label="Conspectus home"><Logo size={26} /> <span className="brand-word">Conspectus</span></a>
         <nav aria-label="Main">
-          <a href="#how">How it works</a><a href="#capabilities">Capabilities</a><a href="#beta">Free beta</a>
+          <a href="#how">How it works</a><a href="#capabilities">Capabilities</a><a href="#beta">Free beta</a><a href="/pricing">Pricing</a>
           <a href={`${REPO}/blob/main/docs/integrations/devices.md`} rel="noreferrer">Docs</a><a href="/status">Status</a>
           <ThemeToggle />
           <a className="button ghost small-btn" href="/login" onClick={go('/login')}>{signedIn ? 'Dashboard' : 'Sign in'}</a>
@@ -129,6 +129,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <p>Anyone can register. No payment details.</p>
             <table className="lp-table"><tbody>
               <tr><th>Devices per event</th><td>up to 100</td></tr>
+              <tr><th>Reporting rate</th><td>one reading per device every 10 s (buffered uploads welcome)</td></tr>
               <tr><th>Pre-event testing</th><td>up to 7 days</td></tr>
               <tr><th>Live operation</th><td>up to 3 days</td></tr>
               <tr><th>Post-event analysis</th><td>48 hours</td></tr>
@@ -138,8 +139,9 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <div>
             <h2>Coming later</h2>
             <ul className="lp-soon">
-              {['Longer studies and more devices', 'Extended data retention', 'Team and institutional workspaces', 'Custom integrations and dedicated capacity'].map((x) => <li key={x}>{x} <span className="badge">coming soon</span></li>)}
+              {['Faster reporting intervals', 'Longer studies and more devices', 'Extended data retention', 'Team and institutional workspaces', 'Custom integrations and dedicated capacity'].map((x) => <li key={x}>{x} <span className="badge">coming soon</span></li>)}
             </ul>
+            <p><a href="/pricing">See plans and pricing</a></p>
             <p className="small muted">The beta exists to learn what researchers need and what it costs to run. Feedback is built into the app.</p>
           </div>
         </section>

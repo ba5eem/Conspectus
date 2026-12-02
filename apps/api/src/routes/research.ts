@@ -9,6 +9,8 @@ import { telemetrySchemaDef, ENVELOPE_KEYS, type TelemetrySchema } from '#shared
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
+import { assertReportingInterval } from '../tierlimits.ts';
+import { acceptedCount, forgetAccepted } from '../ingest-core.ts';
 
 const DEVICE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 export const deviceSchema = z.object({
@@ -49,7 +51,7 @@ export async function loadState(ev: any, db: any) {
   const groups = await db`SELECT id, name, color FROM device_groups ORDER BY name`;
   const altField = (await latestSchema(db))?.definition.mapping.altitude;
   const [counts] = await db`SELECT
-    (SELECT count(*)::int FROM telemetry_raw) AS accepted,
+    ${await acceptedCount(ev.id, db)}::int AS accepted,
     (SELECT count(*)::int FROM telemetry_raw WHERE processed_at IS NULL) AS pending,
     (SELECT count(*)::int FROM telemetry_rejected) AS rejected,
     (SELECT count(*)::int FROM alerts) AS alerts`;
@@ -172,15 +174,17 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   });
 
   app.post('/api/events/:id/devices', async (req, reply) => {
-    const { db } = await scope(req);
-    const created = await insertDevice(db, parseBody(deviceSchema, req.body));
+    const { ev, db } = await scope(req);
+    const body = parseBody(deviceSchema, req.body);
+    assertReportingInterval(ev.tier, body.expectedIntervalSeconds, 'device reporting interval');
+    const created = await insertDevice(db, body);
     reply.code(201);
     return { device: created, note: 'Store this token now; it is shown only once.' };
   });
 
   /** CSV columns: device_id,name,description,latitude,longitude,dev_eui,group (header required; dev_eui and group optional; group: names separated by ';'). */
   app.post('/api/events/:id/devices/csv', async (req, reply) => {
-    const { db } = await scope(req);
+    const { ev, db } = await scope(req);
     const text = typeof req.body === 'string' ? req.body : parseBody(z.object({ csv: z.string() }), req.body).csv;
     const rows = parseCsv(text);
     if (rows.length < 2) throw new HttpError(400, 'invalid_csv', 'CSV needs a header row and at least one device');
@@ -206,6 +210,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
       });
       const groupNames = cell('group').split(';').map((x) => x.trim()).filter(Boolean);
       if (!parsed.success) { errors.push({ line: i + 1, error: parsed.error.issues.map((x) => x.message).join('; ') }); continue; }
+      try { assertReportingInterval(ev.tier, parsed.data.expectedIntervalSeconds, 'expected_interval_seconds'); } catch (e) { errors.push({ line: i + 1, error: (e as Error).message }); continue; }
       try {
         created.push(await insertDevice(db, parsed.data));
         for (const gname of groupNames.slice(0, 10)) {
@@ -271,8 +276,9 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const devices = await db`
       SELECT d.device_key, d.simulated, d.revoked_at, d.expected_interval_seconds, s.received_at, s.measured_at, s.message_count,
         (SELECT count(*)::int FROM telemetry_raw r WHERE r.device_id = d.id AND r.received_at > now() - interval '10 minutes') AS recent,
+        -- Latest 20 arrivals through (device_id, received_at): bounded for devices that stopped reporting long ago.
         (SELECT EXTRACT(EPOCH FROM (max(t.measured_at) - min(t.measured_at))) / NULLIF(count(*) - 1, 0)
-           FROM (SELECT measured_at FROM telemetry_raw r WHERE r.device_id = d.id ORDER BY r.id DESC LIMIT 20) t) AS mean_interval_s
+           FROM (SELECT measured_at FROM telemetry_raw r WHERE r.device_id = d.id ORDER BY r.received_at DESC LIMIT 20) t) AS mean_interval_s
       FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key LIMIT 200`;
     const conn = role === 'observer' ? [] : await Promise.all(devices.map((d: any) => ctx.redis.hgetall(`ev:${ev.id}:conn:${d.device_key}`)));
     const now = Date.now();
@@ -507,6 +513,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const start = ev.starts_at;
     const counts = await db.begin(async (tx: any) => {
       const [raw] = await tx`WITH d AS (DELETE FROM telemetry_raw WHERE is_test AND measured_at < ${start} RETURNING 1) SELECT count(*)::int AS n FROM d`;
+      forgetAccepted(ev.id);
       const [al] = await tx`WITH d AS (DELETE FROM alerts WHERE measured_at < ${start} RETURNING 1) SELECT count(*)::int AS n FROM d`;
       await tx`DELETE FROM device_state WHERE measured_at < ${start}`;
       await tx`DELETE FROM geofence_membership WHERE measured_at < ${start}`;

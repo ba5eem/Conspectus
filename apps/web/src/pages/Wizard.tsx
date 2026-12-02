@@ -27,6 +27,7 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [waitMsg, setWaitMsg] = useState('');
+  const [tried, setTried] = useState(-1); // errors appear only after trying to continue from a step
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
   const template = templates.find((t) => t.id === f.templateId);
   const preset = SCHEMA_PRESETS.find((p) => p.id === f.schemaPreset);
@@ -78,7 +79,7 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
 
-  const next = () => { if (!stepErrors.length) setStep((s) => Math.min(s + 1, STEPS.length - 1)); };
+  const next = () => { if (stepErrors.length) { setTried(step); return; } setTried(-1); setStep((s) => Math.min(s + 1, STEPS.length - 1)); };
   return (
     <section className="card wizard" data-testid="create-wizard" aria-labelledby="wizard-title">
       <h2 id="wizard-title">Schedule a research event</h2>
@@ -179,12 +180,12 @@ export function CreateWizard({ templates, limits, onCreated }: { templates: any[
         {cap && !cap.available && <ul className="error small">{cap.problems.map((p: string) => <li key={p}>{p}</li>)}</ul>}
       </div>}
 
-      {stepErrors.length > 0 && <ul className="error small" role="alert">{stepErrors.map((e) => <li key={e}>{e}</li>)}</ul>}
+      {stepErrors.length > 0 && (tried === step || STEPS[step] === 'Schedule') && <div role="alert"><ul className="error small">{stepErrors.map((e) => <li key={e}>{e}</li>)}</ul></div>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row between wizard-nav">
         <button type="button" className="ghost" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Back</button>
         {step < STEPS.length - 1
-          ? <button type="button" onClick={next} disabled={stepErrors.length > 0} data-testid="wizard-next">Next</button>
+          ? <button type="button" onClick={next} data-testid="wizard-next">Next</button>
           : <button type="button" onClick={create} disabled={busy || (cap && !cap.available)} data-testid="wizard-create">{busy ? 'Scheduling…' : 'Reserve and schedule'}</button>}
       </div>
     </section>

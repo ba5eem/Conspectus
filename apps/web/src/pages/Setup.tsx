@@ -184,7 +184,8 @@ export function OverviewTab({ ev, onTab }: { ev: any; onTab: (t: string) => void
   useEffect(() => {
     const load = () => {
       api.get(`/api/events/${ev.id}/state`).then(setState, () => {});
-      api.get(`/api/events/${ev.id}/alerts?status=current`).then((r) => setAlerts(r.alerts), () => {});
+      const rank: Record<string, number> = { critical: 0, warning: 1, info: 2 };
+      api.get(`/api/events/${ev.id}/alerts?status=current`).then((r) => setAlerts([...r.alerts].sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3) || b.id - a.id)), () => {});
       api.get(`/api/events/${ev.id}/simulations`).then((r) => setSims(r.simulations), () => {});
     };
     load(); const t = setInterval(load, 5000); return () => clearInterval(t);

@@ -5,11 +5,11 @@ import { api, errorText, fmt } from '../api';
 
 export function CapacityCalendar({ cal, onPick }: { cal: any; onPick?: (date: string) => void }) {
   return (
-    <div className="calendar" data-testid="capacity-calendar" role="grid" aria-label="Capacity by day">
+    <div className="calendar" data-testid="capacity-calendar" role="group" aria-label="Capacity by day">
       {cal.days.map((d: any) => {
         const level = d.available === 0 ? 'full' : d.reserved === 0 ? 'free' : 'partial';
         return (
-          <button type="button" key={d.date} role="gridcell" className={`cal-day ${level} ${d.mine ? 'mine' : ''}`} disabled={!onPick}
+          <button type="button" key={d.date} aria-label={`${d.date}: ${d.available} of ${d.max} environments free${d.mine ? ', includes your reservation' : ''}`} className={`cal-day ${level} ${d.mine ? 'mine' : ''}`} disabled={!onPick}
             title={`${d.date}: ${d.reserved}/${d.max} environments reserved${d.mine ? ' (including yours)' : ''}`} onClick={() => onPick?.(d.date)}>
             <span className="cal-dow">{new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' })}</span>
             <span className="cal-num">{Number(d.date.slice(8))}</span>

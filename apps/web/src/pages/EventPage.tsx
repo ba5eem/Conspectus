@@ -3,6 +3,7 @@ import { api, errorText, fmt, navigate, relative } from '../api';
 import { MapView } from '../MapView';
 import { DEFAULT_VIEW, MapToolbar, type ViewOptions } from '../MapTools';
 import { useMapProviders } from '../providers';
+import { effectiveTheme } from '../theme';
 import { useLiveState } from '../live';
 import { PlaybackTab } from './Playback';
 import { AnalyticsTab } from './Analytics';
@@ -53,7 +54,13 @@ export function EventPage({ id }: { id: string }) {
       {['destroying', 'destroyed'].includes(ev.state) ? <Receipt ev={ev} /> : live ? (
         <>
           {!canEdit(ev) && <p className="card notice small" data-testid="observer-note">You are an <strong>observer</strong> of this event: you can view the map, playback, analytics, alerts and reports, but not change anything or export raw data.</p>}
-          <div className="tabs">{tabsFor(ev).map((t) => <button key={t} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
+          <div className="tabs" role="tablist" aria-label="Event sections" onKeyDown={(e) => {
+            // Arrow keys move between tabs (WAI-ARIA tabs pattern).
+            const list = tabsFor(ev); const i = list.indexOf(tab);
+            const next = e.key === 'ArrowRight' ? list[(i + 1) % list.length] : e.key === 'ArrowLeft' ? list[(i - 1 + list.length) % list.length] : e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : null;
+            if (next) { e.preventDefault(); setTab(next); requestAnimationFrame(() => (document.getElementById(`tab-${next}`) as HTMLElement | null)?.focus()); }
+          }}>{tabsFor(ev).map((t) => <button key={t} id={`tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="tab-panel" tabIndex={t === tab ? 0 : -1} className={t === tab ? 'tab active' : 'tab'} onClick={() => setTab(t)}>{t}</button>)}</div>
+          <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === 'Overview' && <OverviewTab ev={ev} onTab={(t) => setTab(t as Tab)} />}
           {tab === 'Map' && <MapTab ev={ev} />}
           {tab === 'Groups' && <GroupsTab ev={ev} />}
@@ -68,6 +75,7 @@ export function EventPage({ id }: { id: string }) {
           {tab === 'Data' && <DataTab ev={ev} />}
           {tab === 'Team' && canEdit(ev) && <TeamTab ev={ev} />}
           {tab === 'Settings' && isOwner(ev) && <><AccessSettings ev={ev} onSaved={load} /><PreflightClear ev={ev} /><DangerZone ev={ev} onDone={load} /></>}
+          </div>
         </>
       ) : null}
       {['scheduled', 'failed'].includes(ev.state) && <DangerZone ev={ev} onDone={load} />}
@@ -124,7 +132,8 @@ function MapTab({ ev }: { ev: any }) {
   const [basemap, setBasemap] = useState<'ok' | 'fallback'>('ok');
   const providers = useMapProviders();
   const viewKey = `cx-map-view-${ev.id}`;
-  const [view, setViewState] = useState<ViewOptions>(() => { try { return { ...DEFAULT_VIEW, ...JSON.parse(localStorage.getItem(viewKey) ?? '{}') }; } catch { return DEFAULT_VIEW; } });
+  // Basemap follows the theme until the researcher picks one (S26).
+  const [view, setViewState] = useState<ViewOptions>(() => { try { return { ...DEFAULT_VIEW, baseStyle: effectiveTheme() === 'dark' ? 'dark' : 'streets', ...JSON.parse(localStorage.getItem(viewKey) ?? '{}') }; } catch { return DEFAULT_VIEW; } });
   const setView = (v: ViewOptions) => { setViewState(v); try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch { /* private mode */ } };
   const [valueFilter, setValueFilter] = useState<{ field: string; min: string; max: string }>({ field: '', min: '', max: '' });
 
@@ -222,8 +231,8 @@ function MapTab({ ev }: { ev: any }) {
         )}
         <h4>Alerts</h4>
         <ul className="alerts">
-          {alerts.slice(0, 15).map((a) => <li key={a.id} className={`alert ${a.kind}`}><span className="small">{a.message}</span><span className="muted small">{fmt(a.measuredAt)}</span></li>)}
-          {alerts.length === 0 && <li className="muted small">No alerts yet.</li>}
+          {alerts.filter((a: any) => a.status !== 'resolved' && !a.historical).slice(0, 15).map((a: any) => <li key={a.id} className={`alert sev-${a.severity ?? 'info'}`}><span className="small"><span className={`badge sev ${a.severity ?? 'info'}`}>{a.severity ?? 'info'}</span> {a.message}</span><span className="muted small">{fmt(a.measuredAt, ev.timezone)}</span></li>)}
+          {alerts.filter((a: any) => a.status !== 'resolved' && !a.historical).length === 0 && <li className="muted small">No current alerts.</li>}
         </ul>
       </aside>
     </div>

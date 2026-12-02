@@ -127,3 +127,11 @@ Idle, after the metrics and monitoring tests: Prometheus about 67 MiB (limit 192
 - No alert is driven into a firing state by a test. Rules are checked for load health and valid expressions only.
 - Code expiry (10 min) isn't exercised in real time; it's enforced by the `expires_at > now()` query.
 - Recovery after an orchestrator crash mid-provision depends on lease expiry (3 min). The code path exists, but no automated test kills the orchestrator mid-run.
+
+## Visual review and accessibility (S26)
+
+```bash
+docker compose --profile e2e run --rm -e VISUAL=1 -v "$PWD/artifacts/visual:/app/test-results" e2e npx playwright test -c tests/e2e/playwright.config.ts visual
+```
+
+Seeds a realistic event, captures landing, dashboard and six event tabs at 1440×900, 834×1112 and 390×844 in light and dark themes (36 images plus status and demo), and runs axe (WCAG 2 A/AA) on five pages; serious or critical violations fail the test. Last result (2026-12-02): screenshots reviewed, no serious or critical violations. Selected screenshots are in `docs/screenshots/`.

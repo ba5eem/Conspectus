@@ -284,3 +284,15 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | Reservation abuse limits | `checkReservationAbuse` | capacity.test | ✅ |
 | Operator reservations view | `/api/admin/reservations`, Admin Reservations | browser check in S26 | 🟢 |
 | Job workload limits | analytics/reports/archives routes | code review | 🟢 |
+
+## S26: Design and usability
+
+| Deliverable | Implementation | Validation | Status |
+|---|---|---|---|
+| Visual identity, tokens, typography, colours | `styles.css` tokens, IBM Plex, Logo | screenshots reviewed (ADR 0032) | ✅ (owner's subjective review pending) |
+| Commercial landing page + SEO | `Landing.tsx`, meta, robots/sitemap, noindex | `integration/web.test.ts`, Playwright landing | ✅ |
+| Map-first dashboard | event shell, lifecycle strip, viewport map | screenshots 3 sizes × 2 themes | ✅ |
+| Light and dark themes | `theme.tsx`, tokens, basemap follows theme | screenshots | ✅ |
+| Responsive desktop/tablet/mobile | media rules | screenshots | ✅ |
+| Onboarding and configuration UX | wizard (errors after attempt), connect panel, calendar placement | Playwright wizard | ✅ |
+| Accessible controls | ARIA tablist + keys, skip link, focus, contrast | axe on 5 pages: 0 serious/critical | ✅ |

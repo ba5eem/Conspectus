@@ -31,6 +31,7 @@ export function MapToolbar({ map, ev, providers, view, setView, editable, device
   const [msg, setMsg] = useState('');
   const [importing, setImporting] = useState<{ fileName: string; features: any[]; warnings: string[] } | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false); // small screens: tools row hidden until opened
   const toolRef = useRef(tool);
   toolRef.current = tool;
 
@@ -131,7 +132,7 @@ export function MapToolbar({ map, ev, providers, view, setView, editable, device
   const located = devices.filter((d) => d.position);
   const setL = (k: keyof ViewOptions['layers'], v: boolean) => setView({ ...view, layers: { ...view.layers, [k]: v } });
   return (
-    <div className="map-toolbar" data-testid="map-toolbar">
+    <div className={`map-toolbar ${expanded ? 'expanded' : ''}`} data-testid="map-toolbar">
       <div className="tb-row">
         <select aria-label="Basemap" value={view.baseStyle} onChange={(e) => setView({ ...view, baseStyle: e.target.value })} data-testid="basemap">
           {(providers?.styles ?? [{ id: 'streets', label: 'Streets' }]).map((st: any) => <option key={st.id} value={st.id}>{st.label}</option>)}
@@ -146,6 +147,7 @@ export function MapToolbar({ map, ev, providers, view, setView, editable, device
           {layersOpen && <div className="tb-menu" role="menu">{([['devices', 'Devices'], ['labels', 'Labels'], ['geofences', 'Geofences'], ['features', 'Markers & overlays'], ['trails', 'Trails']] as const).map(([k, l]) => (
             <label key={k} className="tb-check"><input type="checkbox" checked={view.layers[k]} onChange={(e) => setL(k, e.target.checked)} /> {l}</label>))}</div>}
         </div>
+        <button type="button" className="tb-btn tb-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Tools</button>
         <button type="button" className="tb-btn" disabled={!located.length || !map} onClick={() => map && fitTo(map, located.map((d) => [d.position.lon, d.position.lat]))} data-testid="fit-devices">Fit devices</button>
       </div>
       <div className="tb-row">

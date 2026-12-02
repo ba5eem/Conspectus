@@ -1,8 +1,8 @@
 # Progress
 
-**Current milestone:** S26 Design and usability (S20–S25 complete, committed locally on `main`; not pushed per SPEC §0.12).
-**Next task:** S26: design tokens, IBM Plex fonts, theme toggle and robots/SEO are in place (groundwork commit). Next: landing page rewrite, accessible tablist with arrow keys, map basemap following theme, empty/loading states, mobile toolbar toggle, then the screenshot harness (desktop/tablet/mobile × light/dark) + axe, one full pass and up to two corrective passes.
-**Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`).
+**Current milestone:** S26 Design and usability complete (S20–S26 committed locally on `main`; not pushed per SPEC §0.12). **Paused at the owner's request** before S27.
+**Next task (after the owner's go-ahead):** S27 benchmarks: containerized k6 profile with the listed workloads, record CPU/memory/latency/throughput/disk growth (labelled local Mac), investigate provisioning time under load, set capacity defaults (including the provisional storage quota) from measurements.
+**Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
 
@@ -162,3 +162,9 @@ None.
 - Tiered ingestion allowance (reserved from expected devices × rate; opportunistic while environments are free; protection on backlog/disk; 503 pause), per-event storage quota (507), calendar, alternatives on refusal, confirmation/cancellation emails, `POST /cancel`, waiting list (offers by email, no holds), reservation abuse limits (90-day horizon, 3 future, 5 cancellations/30 d), per-event job limits, operator reservations view. ADR 0031.
 - Found and fixed: cancelled never-provisioned reservations kept holding capacity until destroyed; the limiter fetched orchestrator stats on the ingestion path (latency spike; live-push test 1755 ms > 1500 ms), now refreshed in the background.
 - Full suite before the latency fix: 247 passed, 1 failed (that latency test), 4 skipped (monitoring). After the fix the affected files (live, capacity, web, events, beta-limits) pass. Tests updated for deliberate changes: 90-day horizon, page title, per-run accounts.
+
+### 2026-12-02: S26 design and usability (local commit)
+- Design tokens, IBM Plex Sans/Mono (self-hosted), light/dark themes with a toggle (basemap follows), dark instrument-bar header, lifecycle strip, accessible tablist, skip link, new landing page with all spec sections and a product figure, SEO metadata, generated robots.txt/sitemap, noindex on private routes. Visual harness + axe (`tests/e2e/visual.spec.ts`). ADR 0032.
+- Passes: 1 full + 2 corrective (owner limit). Fixed from screenshots: phone COP not stacking, header overflow, tablet form over-stacking, wizard errors before input, greyed calendar, dashboard balance, alert severity/time zone in the map panel, severity sorting, allowance layout, dark gauge; basemap not following the selected style when provider config arrived late (functional bug). Axe: 8 → 0 serious/critical.
+- Tests: Playwright 14/14 functional (tab locators updated to role "tab" for the new tablist; admin section buttons unchanged), visual 7/7 with 0 serious/critical axe violations; integration web/capacity/live re-run green after S26 server changes.
+- Test hygiene: the visual harness now destroys its event; interrupted runs can leave live events that fill the two-environment capacity.

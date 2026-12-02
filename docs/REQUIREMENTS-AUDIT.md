@@ -386,21 +386,21 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §22 | Brand name, tagline, descriptor | ✅ | Landing, manifest | — |
-| §22 | Original logo (observation rings, coordinates) | 🟢 | `Logo.tsx` (concentric rings mark); not reviewed at all sizes | S26 |
-| §22 | Visual direction (instrumentation, mission control, cartography) | 🟡 | Clean generic dashboard styling; little of the requested identity | S26 |
-| §22 | Design tokens | 🟡 | CSS custom properties for colour/radius; no spacing/type scale tokens | S26 |
-| §22 | Light and dark themes | 🟡 | Follows OS `prefers-color-scheme`; no in-app toggle; map style is light only | S26 |
-| §22 | Restrained palette; info/warning/critical distinction | 🟡 | Severity colours for info/warning/critical (S21); palette work in S26 | S26 |
-| §22 | Loading, empty, error states | 🟡 | Present in places, inconsistent | S26 |
-| §22 | Accessibility; keyboard navigation | 🟡 | Native controls; no axe audit; tab bar not an ARIA tablist | S26 |
-| §22 | Responsive layouts | 🟡 | Not reviewed at tablet/mobile | S26 |
-| §22 | Map as centerpiece | 🟢 | Map tab is default; layout could give it more space | S26 |
-| §22 | Landing: problem, audience, lifecycle, protocols, schemas, mapping, ownership, privacy, beta, use cases, demo, docs, future capabilities, CTAs | 🟡 | `Landing.tsx` (57 lines) covers a subset: headline, CTAs, short capability list | S26 |
-| §22 | SEO metadata; dashboards not indexed | 🟡 | `noindex` header on public event/demo APIs; no meta description/OG tags, robots.txt, sitemap | S26 |
-| §22 | Five-minute onboarding validated | ⬜ | — | S26 |
+| §22 | Original logo (observation rings, coordinates) | ✅ | Survey-reticle mark with observation rings and points; instrument-bar wordmark (S26, ADR 0032) | — |
+| §22 | Visual direction (instrumentation, mission control, cartography) | ✅ | Graphite/brass/teal palette, Plex Sans + Mono readouts, lifecycle strip, survey-grid product figure; screenshots reviewed (owner review pending) (S26, ADR 0032) | — |
+| §22 | Design tokens | ✅ | Type, spacing, radius and colour tokens (S26, ADR 0032) | — |
+| §22 | Light and dark themes | ✅ | System default, persistent toggle, basemap follows theme; screenshots in both (S26, ADR 0032) | — |
+| §22 | Restrained palette; info/warning/critical distinction | ✅ | Accent reserved for live state; severity inks; brass accents (S26, ADR 0032) | — |
+| §22 | Loading, empty, error states | 🟡 | Consistent loading/empty styles added and used in key views; older screens still use plain text states | S31 |
+| §22 | Accessibility; keyboard navigation | ✅ | Tablist with arrow keys, skip link, focus rings, axe WCAG 2 A/AA with no serious/critical violations on 5 key pages (S26, ADR 0032) | — |
+| §22 | Responsive layouts | ✅ | Desktop/tablet/phone screenshots reviewed and corrected (S26, ADR 0032) | — |
+| §22 | Map as centerpiece | ✅ | Viewport-height map tab with overlay toolbar (S26, ADR 0032) | — |
+| §22 | Landing: problem, audience, lifecycle, protocols, schemas, mapping, ownership, privacy, beta, use cases, demo, docs, future capabilities, CTAs | ✅ | All spec sections, coming-soon list, CTAs (create event, demo, docs) (S26, ADR 0032) | — |
+| §22 | SEO metadata; dashboards not indexed | ✅ | Meta/OG tags, generated robots.txt and sitemap, noindex meta + X-Robots-Tag on private routes (S26, ADR 0032) | — |
+| §22 | Five-minute onboarding validated | 🟡 | Wizard is 6 short steps; not timed with real users (owner review) | S31 |
 | §22 | Developer documentation page | ⬜ | — | S22 |
 | §23 | Installable PWA; shell-only SW; offline page | ✅ | ADR 0024; pwa.test, e2e | — |
-| §23 | Mobile priorities (map, status, alerts, telemetry, groups) | 🟡 | Not reviewed on mobile | S26 |
+| §23 | Mobile priorities (map, status, alerts, telemetry, groups) | ✅ | Phone layout: map, status, alerts, devices; toolbar collapses (S26, ADR 0032) | — |
 | §23 | Stale vs live distinguished | ✅ | live status indicator; S3 | — |
 | §23 | No protected-response caching | ✅ | pwa.test | — |
 | §23 | No native apps | ⊘ | §23, §29 | — |
@@ -429,8 +429,8 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | API contract tests (OpenAPI) | ✅ | OpenAPI contract test in `integration/onboarding.test.ts` (S22, ADR 0028) | — |
 | §26 | Database tests (migrations) | ✅ | migrations run in every test start | — |
 | §26 | Security tests (dedicated) | 🟡 | Spread across isolation/collab/public tests; no adversarial suite for malicious payloads, oversized requests, invalid imports | S28 |
-| §26 | Accessibility tests | ⬜ | — | S26 |
-| §26 | Responsive design tests | ⬜ | — | S26 |
+| §26 | Accessibility tests | ✅ | `tests/e2e/visual.spec.ts` axe scan (S26, ADR 0032) | — |
+| §26 | Responsive design tests | ✅ | Screenshot harness at 3 sizes × 2 themes (S26, ADR 0032) | — |
 | §26 | Performance tests | ⬜ | — | S27 |
 | §26 | Container lifecycle and recovery tests | 🟡 | Reconcile on API recreate; no kill-mid-provisioning test | S20 |
 | §26 | Required scenarios: registration … public demo limits (36 items) | 🟡 | Covered except: capacity reservation flow, schema evolution test (partial), recovery after interrupted provisioning/destruction, container restarts, host restart, resource exhaustion, mobile usability | S20, S25, S27 |
@@ -443,7 +443,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | k6 workloads (100 dev @1 s and @5 s, concurrent events, viewers, large history, reports/exports, bursts, reconnect storms) | ⬜ | — | S27 |
 | §26 | Record CPU, memory, per-container, per-event DB, storage growth, throughput, latency, dashboard latency, queue depth, errors, provisioning, destruction, export time | 🟡 | Provisioning, teardown, per-event memory, archive time recorded (TESTING.md); rest missing | S27 |
 | §26 | Benchmarks on production-like Ubuntu server | ⛔ | Requires an Azure VM (owner authorization) | — |
-| §26 | Visual validation at three sizes, both themes | 🟡 | Screenshots of 3 pages; no systematic review | S26 |
+| §26 | Visual validation at three sizes, both themes | ✅ | 36 screenshots per run, reviewed, 1 full + 2 corrective passes (S26, ADR 0032) | — |
 | §26 | Validation integrity | ✅ | Failures reported in PROGRESS | — |
 
 ## §27 Deployment and operations

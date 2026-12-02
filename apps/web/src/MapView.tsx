@@ -187,8 +187,9 @@ export function MapView(p: Props) {
 
   // Create the map once.
   useEffect(() => {
-    const m = new maplibregl.Map({ container: el.current!, style: styleFor(p.baseStyle), center: [p.center.lon, p.center.lat], zoom: p.center.zoom, attributionControl: { compact: true }, maxPitch: 75 });
-    styleKey.current = p.baseStyle ?? 'streets';
+    const initial = styleFor(p.baseStyle);
+    const m = new maplibregl.Map({ container: el.current!, style: initial, center: [p.center.lon, p.center.lat], zoom: p.center.zoom, attributionControl: { compact: true }, maxPitch: 75 });
+    styleKey.current = JSON.stringify(initial);
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({}), 'bottom-left');
     let firstStyle = true;
@@ -223,11 +224,13 @@ export function MapView(p: Props) {
   // Base style changes (a new style drops our layers; 'style.load' reinstalls them).
   useEffect(() => {
     const m = map.current;
-    const key = p.baseStyle ?? 'streets';
+    // Compare the resolved style, not the key: providers may arrive after the map was created.
+    const style = styleFor(p.baseStyle ?? 'streets');
+    const key = JSON.stringify(style);
     if (!m || key === styleKey.current) return;
     styleKey.current = key;
     (m as any).__cxFallback = false;
-    m.setStyle(styleFor(key));
+    m.setStyle(style);
   }, [p.baseStyle, p.providers]);
 
   // Clustering needs a new source.

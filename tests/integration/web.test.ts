@@ -17,6 +17,7 @@ describe('web app (landing page + map bundle)', () => {
     expect(scripts.length).toBeGreaterThan(0);
     const js = (await Promise.all(scripts.map(async (s) => (await fetch(`${API}${s}`)).text()))).join('\n');
     expect(js).toContain('Observe. Analyze. Discover.');
+    expect(js).toContain('Your entire field operation. One unified view.');
     expect(js).toContain('https://tiles.openfreemap.org/styles/liberty');
     expect(js).toContain('maplibre');
     expect(js).toContain('device-detail');

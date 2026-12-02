@@ -58,7 +58,7 @@ export async function storeRejected(db: Sql, deviceId: string | null, rows: { er
 }
 
 /** Optional observer for ingestion counts (set by the app for the admin dashboard, ADR 0019). */
-export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo';
+export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo' | 'sim';
 export interface IngestCounts { accepted: number; rejected: number; duplicates: number; protocol: IngestProtocol }
 let onIngest: ((c: IngestCounts) => void) | null = null;
 /** Counts only (admin dashboard, ADR 0019; Prometheus, ADR 0025): never payloads or device identities. */

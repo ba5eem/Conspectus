@@ -42,7 +42,7 @@ export async function latestSchema(db: any): Promise<{ version: number; definiti
 /** Map state snapshot: device positions and latest values, plus counters. */
 export async function loadState(ev: any, db: any) {
   const rows = await db`
-    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon, d.expected_interval_seconds,
+    SELECT d.device_key, d.name, d.revoked_at, d.manual_lat, d.manual_lon, d.expected_interval_seconds, d.simulated,
            s.measured_at, s.received_at, ST_Y(s.geom) AS lat, ST_X(s.geom) AS lon, s.values, s.message_count, s.late_count,
            (SELECT coalesce(array_agg(m.group_id::text), '{}') FROM device_group_members m WHERE m.device_id = d.id) AS group_ids
     FROM devices d LEFT JOIN device_state s ON s.device_id = d.id ORDER BY d.device_key`;
@@ -67,6 +67,7 @@ export async function loadState(ev: any, db: any) {
         online: r.received_at ? now - new Date(r.received_at).getTime() < onlineWindowMs(r.expected_interval_seconds, ev.expected_interval_seconds) : false,
         expectedIntervalSeconds: r.expected_interval_seconds ?? ev.expected_interval_seconds ?? null,
         groupIds: r.group_ids,
+        simulated: !!r.simulated,
       };
     }),
     groups: groups.map((g: any) => ({ id: g.id, name: g.name, color: g.color })),
@@ -148,14 +149,14 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/events/:id/devices', async (req) => {
     const { db, role } = await scope(req);
     const rows = await db`
-      SELECT d.device_key, d.name, d.description, d.token_prefix, d.manual_lat, d.manual_lon, d.revoked_at, d.created_at, d.dev_eui,
+      SELECT d.device_key, d.name, d.description, d.token_prefix, d.manual_lat, d.manual_lon, d.revoked_at, d.created_at, d.dev_eui, d.simulated,
              coalesce(array_agg(g.name ORDER BY g.name) FILTER (WHERE g.id IS NOT NULL), '{}') AS groups
       FROM devices d LEFT JOIN device_group_members m ON m.device_id = d.id LEFT JOIN device_groups g ON g.id = m.group_id
       GROUP BY d.id ORDER BY d.device_key`;
     return {
       devices: rows.map((r: any) => ({
         deviceId: r.device_key, name: r.name, description: r.description, tokenPrefix: role === 'observer' ? null : r.token_prefix,
-        location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at, devEui: r.dev_eui, groups: r.groups,
+        location: r.manual_lat === null ? null : { lat: r.manual_lat, lon: r.manual_lon }, revokedAt: r.revoked_at, createdAt: r.created_at, devEui: r.dev_eui, groups: r.groups, simulated: !!r.simulated,
       })),
     };
   });

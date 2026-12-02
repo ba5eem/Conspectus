@@ -15,6 +15,7 @@ import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
 import { registerOnboarding } from './routes/onboarding.ts';
+import { registerSimulations, startSimulationRunner } from './simulations.ts';
 import { registerHistory } from './routes/history.ts';
 import { registerAnalytics } from './routes/analytics.ts';
 import { registerReports } from './routes/reports.ts';
@@ -144,6 +145,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerDemo(app, ctx);
   let stopDemo: (() => void) | null = null;
   if (process.env.DEMO_DRIVER !== 'false') app.addHook('onReady', async () => { stopDemo = startDemoManager(ctx, app.log); });
+  let stopSim: (() => void) | null = null;
+  if (process.env.SIM_RUNNER !== 'false') app.addHook('onReady', async () => { stopSim = startSimulationRunner(ctx, app.log); });
   let stopSampler: (() => void) | null = null;
   if (process.env.STATUS_SAMPLER !== 'false') app.addHook('onReady', async () => { stopSampler = startStatusSampler(ctx, app.log); });
 
@@ -165,6 +168,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   registerIngest(app, ctx);
   registerOnboarding(app, ctx);
+  registerSimulations(app, ctx);
   const wsIngest = registerWsIngest(app, ctx);
   const live = registerLive(app, ctx);
 
@@ -200,6 +204,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     metricsServer?.close();
     stopSampler?.();
     stopDemo?.();
+    stopSim?.();
     stopTemplates?.();
     if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();

@@ -14,3 +14,11 @@ describe('mail transport options (S29)', async () => {
     expect(mailTransportOptions({ ...base, nodeEnv: 'production', smtpSecure: true, smtpPort: 465 })).toMatchObject({ secure: true, requireTLS: false });
   });
 });
+
+describe('staging SMTP override (S29b)', async () => {
+  const { mailTransportOptions } = await import('../../apps/api/src/mail.ts');
+  it('SMTP_REQUIRE_TLS=false (staging Mailpit) behaves like development', () => {
+    const o = mailTransportOptions({ smtpHost: 'mailpit', smtpPort: 1025, smtpSecure: false, smtpUser: '', smtpPassword: '', smtpRequireTls: false, nodeEnv: 'production' } as any);
+    expect(o).toMatchObject({ requireTLS: false, ignoreTLS: true });
+  });
+});

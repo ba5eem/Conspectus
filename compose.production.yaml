@@ -1,4 +1,4 @@
-# Conspectus PRODUCTION stack (S29, ADR 0037). Prepared and validated with `docker compose config`; NOT yet
+# Conspectus PRODUCTION stack (S29, ADR 0037, DigitalOcean: ADR 0038). Prepared and validated with `docker compose config`; NOT yet
 # deployed. Runbook: DEPLOYMENT.md. Images are built on the server from a tagged checkout; nothing is pushed
 # to a registry.
 #
@@ -25,6 +25,8 @@ x-app-env: &app-env
   SMTP_SECURE: ${SMTP_SECURE:-false}
   SMTP_USER: ${SMTP_USER:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  # Only the staging override (internal Mailpit) turns this off; production mail always requires TLS.
+  SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-true}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL}
   CONSPECTUS_MASTER_KEY: ${CONSPECTUS_MASTER_KEY:?set CONSPECTUS_MASTER_KEY}
@@ -171,14 +173,9 @@ services:
     environment:
       GOMEMLIMIT: 120MiB
       TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
-      # Azure DNS for the DNS-01 challenge (DEPLOYMENT.md). Managed identity: AZURE_AUTH_METHOD=msi and no secret.
-      AZURE_AUTH_METHOD: ${AZURE_AUTH_METHOD:-msi}
-      AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID:?set AZURE_SUBSCRIPTION_ID}
-      AZURE_RESOURCE_GROUP: ${AZURE_RESOURCE_GROUP:?set AZURE_RESOURCE_GROUP}
-      AZURE_ZONE_NAME: ${AZURE_ZONE_NAME:-}
-      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
-      AZURE_CLIENT_SECRET: ${AZURE_CLIENT_SECRET:-}
-      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
+      # DigitalOcean DNS for the DNS-01 wildcard challenge (DEPLOYMENT.md, SECRETS.md). Token with the "domain"
+      # scope only; set on the server with scripts/set-secret.sh. Without it Traefik serves its default certificate.
+      DO_AUTH_TOKEN: ${DO_AUTH_TOKEN:-}
     volumes:
       - ./infrastructure/traefik/production/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./infrastructure/traefik/production/dynamic.yml:/etc/traefik/dynamic/production.yml:ro

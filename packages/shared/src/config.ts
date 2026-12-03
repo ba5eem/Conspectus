@@ -27,6 +27,8 @@ export interface Config {
   /** SMTP credentials (production providers); both empty = no authentication (Mailpit in development). */
   smtpUser: string;
   smtpPassword: string;
+  /** Production requires TLS for SMTP unless explicitly turned off (staging Mailpit only). */
+  smtpRequireTls: boolean;
   mailFrom: string;
   publicBaseUrl: string;
   masterKey: Buffer;
@@ -61,6 +63,7 @@ export function loadConfig(): Config {
     smtpSecure: (process.env.SMTP_SECURE ?? 'false') === 'true',
     smtpUser: process.env.SMTP_USER ?? '',
     smtpPassword: process.env.SMTP_PASSWORD ?? '',
+    smtpRequireTls: (process.env.SMTP_REQUIRE_TLS ?? 'true') !== 'false',
     mailFrom: env('MAIL_FROM', 'Conspectus <no-reply@conspectus.localhost>'),
     publicBaseUrl: env('PUBLIC_BASE_URL', 'http://conspectus.localhost:8080'),
     masterKey: createHash('sha256').update(rawKey).digest(),

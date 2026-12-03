@@ -33,6 +33,7 @@ for (const [name, s] of Object.entries(services)) {
     if (typeof v === 'string' && /dev-only|conspectus-dev|change-me-insecure/i.test(v)) problems.push(`${name}.${k} uses a development default`);
   }
   if (env.NODE_ENV && env.NODE_ENV !== 'production') problems.push(`${name}.NODE_ENV must be production`);
+  if (env.SMTP_REQUIRE_TLS === 'false') problems.push(`${name} turns off SMTP TLS`);
   if (env.DEV_FAST_LIFECYCLE === 'true') problems.push(`${name} enables DEV_FAST_LIFECYCLE`);
   if (s.build && s.build.target && s.build.target !== 'runtime') problems.push(`${name} must build the runtime target`);
 }

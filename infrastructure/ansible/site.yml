@@ -1,5 +1,7 @@
-# Prepares an EXISTING Ubuntu 24.04 VM for Conspectus (S29, ADR 0037): updates, Docker, firewall, SSH
-# hardening, host directories, Docker log limits and the control-plane backup timer. It does not deploy the
+# Prepares an EXISTING Ubuntu 24.04 VM for Conspectus (S29, ADR 0037; DigitalOcean Droplet, ADR 0038): deploy
+# user, swap, updates, Docker, firewall, SSH hardening, host directories, Docker log limits and the backup timer.
+# First run on a new Droplet connects as root (-e ansible_user=root); it creates the deploy user with root's
+# authorized keys and passwordless sudo, then disables root login. Later runs use the deploy user. It does not deploy the
 # application (DEPLOYMENT.md does that with docker compose). Never run without the owner's authorization:
 #   ansible-playbook site.yml --check --diff     # dry run first
 #   ansible-playbook site.yml
@@ -7,6 +9,8 @@
   hosts: conspectus
   become: true
   vars:
+    deploy_user: conspectus
+    swap_size_mb: 2048
     app_dir: /opt/conspectus
     backup_dir: /var/backups/conspectus
     letsencrypt_dir: /var/lib/conspectus/letsencrypt
@@ -14,6 +18,57 @@
     public_tcp_ports: ["80", "443", "8883"]
 
   tasks:
+    # --- Deploy user (keys copied from root's authorized_keys on a fresh Droplet) ---------------------------
+    - name: Deploy user
+      ansible.builtin.user:
+        name: "{{ deploy_user }}"
+        shell: /bin/bash
+        groups: [sudo]
+        append: true
+
+    - name: Deploy user's SSH directory
+      ansible.builtin.file:
+        path: "/home/{{ deploy_user }}/.ssh"
+        state: directory
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: "0700"
+
+    - name: Deploy user's authorized keys (from root's, first run only)
+      ansible.builtin.copy:
+        src: /root/.ssh/authorized_keys
+        dest: "/home/{{ deploy_user }}/.ssh/authorized_keys"
+        remote_src: true
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: "0600"
+        force: false
+
+    - name: Passwordless sudo for the deploy user (key-only login)
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-conspectus
+        mode: "0440"
+        content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        validate: /usr/sbin/visudo -cf %s
+
+    # --- Swap (2 GiB RAM host: protects against short spikes, e.g. image builds) -----------------------------
+    - name: Swap file
+      ansible.builtin.command: >-
+        sh -c 'fallocate -l {{ swap_size_mb }}M /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile'
+      args:
+        creates: /swapfile
+
+    - name: Swap on boot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+
+    - name: Prefer RAM over swap
+      ansible.posix.sysctl:
+        name: vm.swappiness
+        value: "10"
+        sysctl_file: /etc/sysctl.d/90-conspectus.conf
+
     - name: Update the package cache and upgrade packages
       ansible.builtin.apt:
         update_cache: true
@@ -66,6 +121,12 @@
           }
       notify: Restart Docker
 
+    - name: Deploy user may use Docker (root-equivalent; the deploy user is the operator)
+      ansible.builtin.user:
+        name: "{{ deploy_user }}"
+        groups: [docker]
+        append: true
+
     - name: Start Docker on boot
       ansible.builtin.service:
         name: docker
@@ -80,9 +141,11 @@
         direction: incoming
         policy: deny
 
-    - name: Allow SSH from the owner's ranges only
+    # SSH: keys only (below) and rate-limited. With "any" (home connections change address) the limit applies
+    # to everyone; list specific CIDRs to restrict further (and mirror them in the DigitalOcean Cloud Firewall).
+    - name: Allow SSH (rate-limited)
       community.general.ufw:
-        rule: allow
+        rule: limit
         port: "22"
         proto: tcp
         from_ip: "{{ item }}"
@@ -121,7 +184,7 @@
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
-        owner: "{{ ansible_user }}"
+        owner: "{{ deploy_user }}"
         mode: "0750"
 
     - name: ACME storage, owned by Traefik's user (65534)

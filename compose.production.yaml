@@ -176,6 +176,10 @@ services:
       # DigitalOcean DNS for the DNS-01 wildcard challenge (DEPLOYMENT.md, SECRETS.md). Token with the "domain"
       # scope only; set on the server with scripts/set-secret.sh. Without it Traefik serves its default certificate.
       DO_AUTH_TOKEN: ${DO_AUTH_TOKEN:-}
+      # The apex and wildcard challenges share one TXT name; resolvers can cache the first value (TTL 30 s), so the
+      # 60 s default timeout is too short for the second (seen on the real server, S29b).
+      DO_PROPAGATION_TIMEOUT: "300"
+      DO_POLLING_INTERVAL: "10"
     volumes:
       - ./infrastructure/traefik/production/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./infrastructure/traefik/production/dynamic.yml:/etc/traefik/dynamic/production.yml:ro

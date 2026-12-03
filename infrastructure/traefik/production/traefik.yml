@@ -48,7 +48,9 @@ certificatesResolvers:
       storage: /letsencrypt/acme.json  # persistent volume, mode 600
       dnsChallenge:
         provider: digitalocean
-        resolvers: ["1.1.1.1:53", "8.8.8.8:53"]
+        # Check propagation against the zone's authoritative servers: public resolvers cache the first of the two
+        # TXT values (apex + wildcard share one name), and the wildcard check then never succeeds (S29b).
+        resolvers: ["ns1.digitalocean.com:53", "ns2.digitalocean.com:53", "ns3.digitalocean.com:53"]
 
 providers:
   file:

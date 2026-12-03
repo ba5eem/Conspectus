@@ -66,7 +66,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §2 | Event environments as containers with labels, limits, networks, volumes | ✅ | `services/orchestrator/src/infra.ts`, `specs.ts`; lifecycle test checks labels and removal | — |
 | §2 | Docker socket only in orchestrator; no user-controlled images/mounts/commands | ✅ | `compose.yaml` (socket in `orchestrator` and `test` only); image allowlist in config; `unit/specs.test.ts` | — |
 | §2 | Cleanup safety: labelled resources only, never global prune | ✅ | `scripts/cleanup.sh`, orchestrator reconcile filters by label | — |
-| §2 | Socket proxy / least-privilege daemon access | 🟡 | Orchestrator has full socket access (internal-only service). A filtering socket proxy was not evaluated. | S28 |
+| §2 | Socket proxy / least-privilege daemon access | ✅ | Evaluated in ADR 0036: generic socket proxies can't filter create bodies, so not adopted; validating proxy, authz plugin and rootless Docker recorded as options; mitigations listed | S28 |
 | §7 | Persistent control plane separate from event environments | ✅ | `control-db` volume vs per-event volumes; ADR 0002 | — |
 | §7 | Dedicated DB, storage, worker, credentials, network, quotas per event | ✅ | `specs.ts`; `integration/isolation.test.ts` | — |
 | §7 | Resource quotas per event container (CPU, memory, PIDs) | ✅ | `specs.ts` limits; `unit/specs.test.ts` | — |
@@ -110,7 +110,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §8 | Deletion receipt that reflects completed operations | ✅ | `deletion_receipts`; lifecycle.test | — |
 | §8 | Independently verifiable receipt | ✅ | Ed25519-signed receipts (`packages/shared/src/receipt.ts`), `/api/receipts/public-key`, docs/deletion-receipts.md; `tests/integration/beta-limits.test.ts` verifies offline and detects tampering (S20) | — |
 | §8 | Address logs, backups, snapshots, caches, keys; no forensic claims | 🟡 | Receipt lists retained items; SECURITY.md brief; no backup policy doc (no backups exist yet) | S28, S29 |
-| §8 | Event-specific encryption / crypto-erasure evaluated | ⬜ | Not evaluated in an ADR | S28 |
+| §8 | Event-specific encryption / crypto-erasure evaluated | ✅ | Evaluated (THREAT-MODEL §5, ADR 0036): not used; volume removal + credential deletion, disk encryption at rest on Azure; per-event keys recorded as a later option | S28 |
 | §8 | Manual early destruction with confirmation | ✅ | `POST /destroy` with slug confirmation; lifecycle.test | — |
 | §8 | Stale jobs or delayed messages cannot recreate destroyed environments | ✅ | `tests/integration/beta-limits.test.ts`: delayed telemetry refused and an orchestrator restart recreates nothing after destruction (S20) | — |
 
@@ -139,9 +139,9 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §9 | Secure WebSocket authentication | ✅ | websocket.test, live.test | — |
 | §9 | MQTT topic-level authorization | ✅ | mqtt.test "topic ACLs" | — |
 | §9 | Administrative audit logging | ✅ | `audit_log`; admin.test | — |
-| §9 | Common web vulnerabilities (CSRF via Origin, headers, XSS via React) | 🟢 | Origin checks, security headers in Traefik; no dedicated security test suite | S28 |
+| §9 | Common web vulnerabilities (CSRF via Origin, headers, XSS via React) | ✅ | Origin checks, security headers; adversarial.test (proto pollution, injection strings, XXE, formulas); chart SVG escaping unit test (security.test) | S28 |
 | §9 | No arbitrary user validation code | ✅ | Data-driven schema only | — |
-| §9 | No payloads/secrets in shared logs | 🟢 | Fastify logger serializers avoid bodies; not tested | S28 |
+| §9 | No payloads/secrets in shared logs | ✅ | adversarial.test scans api, orchestrator and event worker logs for tokens, codes, session cookies and a payload marker | S28 |
 | §9 | Explicit adversarial tests (cross-event API, DB, exports, WS, MQTT) | ✅ | isolation.test et al. | — |
 | §9 | Production email configurable | ✅ | `SMTP_*` env | — |
 | §9 | Server-side membership checks | ✅ | `access.ts` | — |
@@ -376,7 +376,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §21 | Health, feedback, audit | ✅ | admin.test, status-feedback.test | — |
 | §21 | Controls: pause registrations/creation, capacity, quotas, maintenance, suspend, retry | ✅ | admin.test | — |
 | §21 | No routine access to telemetry; predefined operations only | ✅ | admin.test asserts no payloads | — |
-| §21 | App-level vs infrastructure access documented | 🟢 | SECURITY.md mentions; expand in S28 | S28 |
+| §21 | App-level vs infrastructure access documented | ✅ | THREAT-MODEL §6 (operators vs host administrators) | S28 |
 | §21 | Public status page | ✅ | status-feedback.test | — |
 | §24 | Bugs, features, usability, consented diagnostics with preview | ✅ | status-feedback.test | — |
 | §24 | Admin triage and resolution | ✅ | status-feedback.test | — |
@@ -428,7 +428,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | Unit, integration, e2e, protocol, isolation, lifecycle, regression, health | ✅ | 180 Vitest + 11 Playwright (S18) | — |
 | §26 | API contract tests (OpenAPI) | ✅ | OpenAPI contract test in `integration/onboarding.test.ts` (S22, ADR 0028) | — |
 | §26 | Database tests (migrations) | ✅ | migrations run in every test start | — |
-| §26 | Security tests (dedicated) | 🟡 | Spread across isolation/collab/public tests; no adversarial suite for malicious payloads, oversized requests, invalid imports | S28 |
+| §26 | Security tests (dedicated) | ✅ | tests/integration/adversarial.test.ts (7 tests: malicious payloads, oversized bodies/batches/frames, imports, log hygiene); found and fixed a deep-nesting crash | S28 |
 | §26 | Accessibility tests | ✅ | `tests/e2e/visual.spec.ts` axe scan (S26, ADR 0032) | — |
 | §26 | Responsive design tests | ✅ | Screenshot harness at 3 sizes × 2 themes (S26, ADR 0032) | — |
 | §26 | Performance tests | ✅ | `scripts/bench.sh`, k6 profile `bench` (S27) | — |
@@ -438,7 +438,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | Unauthorized requests cannot create containers | ✅ | No API path reaches Docker; specs.test | — |
 | §26 | Docker acceptance: clean start, health, migrations, discovery, persistence, isolation, cleanup | ✅ | health.test, lifecycle.test | — |
 | §26 | Production configuration validation | ⬜ | No production compose to validate | S29 |
-| §26 | Image build reproducibility; resource limit enforcement; network exposure | 🟡 | Locked deps; limits asserted in specs.test; no exposure test beyond routing | S28 |
+| §26 | Image build reproducibility; resource limit enforcement; network exposure | ✅ | Locked deps (`npm ci`); limits asserted in specs.test; production exposure, limits and restart policies asserted by scripts/check-production-compose.ts | S28, S29 |
 | §26 | Tests that need a clean host/real server documented | 🟡 | TESTING.md partial | S31 |
 | §26 | k6 workloads (100 dev @1 s and @5 s, concurrent events, viewers, large history, reports/exports, bursts, reconnect storms) | ✅ | All recorded, labelled local (TESTING.md S27), plus demo traffic alongside | — |
 | §26 | Record CPU, memory, per-container, per-event DB, storage growth, throughput, latency, dashboard latency, queue depth, errors, provisioning, destruction, export time | ✅ | All recorded per workload (TESTING.md S27, `artifacts/bench/<run>/results.json`) | — |
@@ -460,8 +460,8 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §27 | Ansible server setup | ⬜ | — | S29 |
 | §27 | Terraform (Azure, plan-only) | ⬜ | — | S29 |
 | §27 | GitHub Actions CI | ✅ | `.github/workflows/ci.yml` | — |
-| §27 | CI lint step | ⬜ | Typecheck only | S28 |
-| §27 | CI image vulnerability scanning, SBOM, dependency audit | ⬜ | — | S28 |
+| §27 | CI lint step | ✅ | hadolint, shellcheck, compose config + production invariants in scripts/security-scan.sh (CI `security` job, report-only); TypeScript strict typecheck | S28 |
+| §27 | CI image vulnerability scanning, SBOM, dependency audit | ✅ | scripts/security-scan.sh: npm audit (0), Trivy on the runtime image (0 HIGH/CRITICAL after fixes), CycloneDX SBOM, repo config/secret scan (ADR 0036) | S28 |
 | §27 | CI compose config validation | 🟡 | Implicit via build | S29 |
 | §27 | Health checks, restart policies | 🟢 | Healthchecks in dev compose; restart policies not set for production | S29 |
 | §27 | Resource limits for control plane | 🟡 | Event containers limited; control-plane services mostly not | S29 |

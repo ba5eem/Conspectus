@@ -54,8 +54,13 @@ Options evaluated for the orchestrator's access to Docker:
 
 Mitigations kept in place: only the orchestrator (and the dev-only `test` runner) mounts the socket; the orchestrator has no published ports and no ingress from the internet; its stats endpoint requires a token; it runs read-only with all capabilities dropped; event containers are created only from `specs.ts` (unit-tested). The `test` service never runs in production (S29 compose excludes it).
 
-### 5. Small fixes found during the review
+### 5. Image hardening from the first Trivy run
 
+The first scan of the runtime image found 24 HIGH/CRITICAL fixable findings: 7 in Alpine packages (busybox, OpenSSL) newer than the base image, and 17 in the `tar` package bundled inside npm. Fixes: `apk upgrade` in the base stage, and npm, npx and corepack removed from the runtime image (nothing runs them; health checks use busybox `wget`). Result: 0 HIGH/CRITICAL. The repository config scan reports one HIGH (DS-0002, no `USER` in the PostGIS Dockerfile); accepted, because the official postgres entrypoint drops to the `postgres` user before starting the server, and event databases run with a minimal capability set.
+
+### 6. Fixes found by the adversarial suite and the review
+
+- **Deeply nested JSON crashed ingestion (500).** A payload nested ~20 000 levels deep passed the JSON parser and then overflowed the stack while being serialized for the rejected-messages table. Messages nested more than 32 levels are now refused per message with a clear error (`MAX_PAYLOAD_DEPTH`, checked iteratively), and `storeRejected` never stores such a body (all protocols' envelope errors go through it).
 - CSV exports: a cell like `-2+3` began with a digit after the minus sign and was exempted from formula neutralization, but spreadsheets evaluate it. Only plain numbers are exempt now.
 
 ## Consequences

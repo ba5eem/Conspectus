@@ -58,7 +58,7 @@ Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface),
 | T: SQL injection | Parameterized queries only (postgres.js tagged templates) | `adversarial.test` (SQL string stored as data) |
 | D: oversized bodies / frames / batches | 2 MiB REST, 1 MiB control plane and WS frames, 16 KiB enrollment, 500 messages per batch | `adversarial.test` |
 | D: message floods | Per-device and per-event 10 s windows, tier reporting interval, ingestion allowance, storage quota (507) | `beta-limits.test`, `capacity.test` |
-| D: malformed or deeply nested JSON | Parser rejects; schema validation per message | `adversarial.test` |
+| D: malformed or deeply nested JSON | Parser rejects malformed JSON; messages nested more than 32 levels are refused and never stored (iterative check, S28 fix for a stack overflow); schema validation per message | `adversarial.test`, `security.test` (unit) |
 | E: enrollment abuse | Expiry, device limit, revocation, per-IP and per-token rate limits; QR codes are single-device and short-lived | `onboarding.test` |
 
 ### 4.2 Control plane and dashboards

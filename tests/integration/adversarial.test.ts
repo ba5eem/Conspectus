@@ -35,7 +35,8 @@ describe('adversarial input', () => {
     const r = await c.post('/api/events', { name: 'Adversarial', slug: uniq('adv'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
     await c.put(`/api/events/${ev.id}/schema`, SCHEMA);
-    token = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'adv-1', name: 'Adversary' })).body.token;
+    token = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'adv-1', name: 'Adversary' })).body.device.token;
+    expect(token).toMatch(/^cxd_/);
   }, 200_000);
   afterAll(async () => { await destroyAll(c); });
 
@@ -56,6 +57,7 @@ describe('adversarial input', () => {
     const cases: [string, string][] = [
       ['not json', '{"message_id": "x",'],
       ['deep array', deep],
+      ['deep batch', `{"messages":[{"message_id":"db1","deep":${deep}}]}`],
       ['deep object', `{"message_id":"d1","note":${'{"a":'.repeat(5_000)}1${'}'.repeat(5_000)}}`],
       ['NaN literal', '{"message_id":"n1","temp":NaN}'],
       ['huge number', `{"message_id":"h1","temp":1e400}`],
@@ -96,7 +98,8 @@ describe('adversarial input', () => {
     ws.send(JSON.stringify({ type: 'auth', token }));
     ws.send('x'.repeat(1_100_000));
     const code = await Promise.race([closed, new Promise<number>((r) => setTimeout(() => r(-1), 10_000))]);
-    expect(code).toBe(1009); // message too big
+    expect([1006, 1009]).toContain(code); // 1009 "message too big", or 1006 when the socket is torn down first
+    expect((await fetch(`${API}/healthz`)).status).toBe(200);
   });
 
   it('neutralizes spreadsheet formulas from CSV device imports in CSV exports', async () => {
@@ -123,7 +126,7 @@ describe('adversarial input', () => {
       const r = await c.post(`/api/events/${ev.id}/geofences/import`, { geofences: [g] });
       expect(r.status, g.name).toBe(400);
     }
-    const huge = Array.from({ length: 60_000 }, (_, i) => [Math.cos(i) * 0.01, Math.sin(i) * 0.01]);
+    const huge = Array.from({ length: 20_000 }, (_, i) => [+(Math.cos(i) * 0.01).toFixed(5), +(Math.sin(i) * 0.01).toFixed(5)]); // < 2 MiB, > vertex limit
     const r = await c.post(`/api/events/${ev.id}/geofences/import`, { geofences: [{ name: 'huge', geometry: { type: 'Polygon', coordinates: [[...huge, huge[0]]] } }] });
     expect([400, 413]).toContain(r.status);
     expect((await c.get(`/api/events/${ev.id}/geofences`)).body.geofences).toHaveLength(0);
@@ -134,7 +137,7 @@ describe('adversarial input', () => {
     await ingest(ev.slug, token, { message_id: 'log-1', timestamp: new Date().toISOString(), note: MARKER, temp: 1 });
     await raw(`/api/v1/ingest/${ev.slug}/telemetry`, { method: 'POST', headers: json(token), body: `{"message_id":"log-2","note":"${MARKER}",` });
     await raw(`/api/v1/ingest/${ev.slug}/telemetry`, { method: 'POST', headers: json(`cxd_${MARKER}`), body: '{}' });
-    const email = 'adversarial-logs@example.test';
+    const email = `${uniq('adv-logs')}@example.test`; // fresh address: the per-email code limiter persists across runs
     const t0 = Date.now();
     await requestCode(email);
     const code = await readCode(email, t0);

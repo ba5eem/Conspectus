@@ -59,14 +59,16 @@ image() {
 lint() {
   echo "== hadolint"
   for f in Dockerfile $(find infrastructure sdk -name Dockerfile -not -path '*/node_modules/*'); do
-    docker run --rm -i "$HADOLINT" hadolint --failure-threshold error - < "$f" | sed "s|^-|$f|" || fail=1
+    out=$(docker run --rm -i "$HADOLINT" hadolint --failure-threshold error - < "$f") || fail=1
+    if [ -n "$out" ]; then echo "$out" | sed "s|^-|$f|"; else echo "$f: ok"; fi
   done
   echo "== shellcheck"
   docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK" shellcheck -S warning scripts/*.sh || fail=1
   echo "== compose config"
   docker compose config -q && echo "compose.yaml: ok"
   if [ -f compose.production.yaml ]; then
-    docker compose -f compose.production.yaml --env-file .env.production.example config -q && echo "compose.production.yaml: ok"
+    docker compose -f compose.production.yaml --env-file .env.production.example --profile monitoring --profile backup \
+      config --format json | docker compose run --rm -T tools node scripts/check-production-compose.ts || fail=1
   fi
 }
 

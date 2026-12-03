@@ -1,49 +1,56 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../api';
 import { Logo } from '../Logo';
 import { ThemeToggle } from '../theme';
 import { SiteFooter } from '../site/Site';
 
-/** Public landing page (S26, SPEC §22): what Conspectus is, for whom, how it works, and what's free. */
-const REPO = 'https://github.com/ba5eem/Conspectus';
+/**
+ * Public landing page (S26, redesigned for issue #33): less reading, more showing. An animated operating
+ * picture, a number strip, a before/after comparison, a live mini-dashboard and short capability cards.
+ * Motion pauses when the page is hidden or off screen and is disabled for prefers-reduced-motion.
+ */
 
-const STEPS: [string, string, string][] = [
-  ['01', 'Reserve', 'Pick dates and expected devices. Capacity is checked and reserved for the whole lifecycle; you get a confirmation.'],
-  ['02', 'Preflight', 'Up to 7 days before the start, a dedicated environment is created. Connect devices, test alerts, rehearse with simulated devices.'],
-  ['03', 'Live', 'Up to 3 days of operation: live map, alerts, an inspector for every message, collaborators watching the same picture.'],
-  ['04', 'Analyse', '48 hours after the end for playback, analytics, PDF reports and complete exports. Late, buffered uploads still count.'],
-  ['05', 'Destroyed', 'Containers, database, volume, network and credentials are removed. You get a signed deletion receipt.'],
+/** Seconds since mount, advancing at ~20 fps while visible; frozen when the user prefers reduced motion. */
+function useClock(ref: React.RefObject<Element | null>): number {
+  const [t, setT] = useState(8);
+  useEffect(() => {
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let visible = true, raf = 0, last = 0, acc = 8;
+    const io = typeof IntersectionObserver === 'function' && ref.current ? new IntersectionObserver(([e]) => { visible = e.isIntersecting; }) : null;
+    if (io && ref.current) io.observe(ref.current);
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (!visible || document.hidden) { last = now; return; }
+      if (now - last < 50) return;
+      acc += last ? Math.min(now - last, 100) / 1000 : 0; last = now; setT(acc);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); io?.disconnect(); };
+  }, [ref]);
+  return t;
+}
+
+const CAPABILITIES: [string, string, ReactNode][] = [
+  ['Isolated by design', 'Every event gets its own database, worker, network and credentials.', <path key="i" d="M4 7l8-4 8 4v6c0 4-3.5 7-8 8-4.5-1-8-4-8-8z" />],
+  ['Live operating picture', 'Every device on one map: trails, geofences, 3D altitude, clustering.', <><circle key="a" cx="12" cy="12" r="8" /><circle key="b" cx="12" cy="12" r="2.5" /><path key="c" d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>],
+  ['Your schema, no code', 'Define fields, units and warning levels in the browser.', <path key="s" d="M5 5h14M5 10h10M5 15h14M5 20h8" />],
+  ['Alerts that matter', 'Thresholds, geofences, proximity and offline detection.', <path key="b" d="M12 3a6 6 0 016 6v4l2 3H4l2-3V9a6 6 0 016-6zM10 19a2 2 0 004 0" />],
+  ['Nothing gets lost', 'Acknowledged only once stored. Retries, duplicates and buffers handled.', <path key="c" d="M5 12l4 4 10-10" />],
+  ['Results, not raw logs', 'Playback, analytics, PDF reports and a checksummed archive.', <path key="r" d="M4 20V10M10 20V4M16 20v-7M22 20H2" />],
 ];
 
-const CAPABILITIES: [string, string][] = [
-  ['Isolated by design', 'Each event runs in its own containers: database, worker, network, volume and credentials. Nothing is shared between events.'],
-  ['Live operating picture', 'Devices on a MapLibre map with trails, clustering, 3D altitude, geofences, measurement and KML/GeoJSON overlays.'],
-  ['Your telemetry, your schema', 'Define fields, units, ranges, enumerations and warning levels without code; map any of them to position, battery or signal.'],
-  ['No-code alerts', 'Thresholds, conditions, geofence entry, exit and dwell, proximity between devices and offline detection, with severity, cooldowns and acknowledgement.'],
-  ['Reliable by default', 'An acknowledgement means the data is stored. Duplicates, retries, batches, out-of-order and delayed uploads are handled; delayed data never raises a current alarm.'],
-  ['Playback and analytics', 'Scrub through the experiment, compare devices, and compute availability, distance, speed, zone time and outliers, with methods and limitations stated.'],
-  ['Reports and exports', 'Publication-friendly PDF reports, plus JSON Lines with original payloads, CSV, Parquet and GeoJSON in one checksummed archive.'],
-  ['Built-in simulator', 'Rehearse with simulated drones, vehicles or sensors (dropouts, duplicates and faults included) through the real ingestion pipeline.'],
-];
-
-const USE_CASES: [string, string][] = [
-  ['Drone and swarm research', 'Formation flights, altitude limits, no-fly geofences, battery margins.'],
-  ['Environmental monitoring', 'Stationary sensor networks, air and water quality, weather stations.'],
-  ['Robotics field trials', 'Ground robots and AGVs: proximity alerts, coverage, availability.'],
-  ['Search and rescue exercises', 'Team trackers, sector geofences, offline detection, after-action playback.'],
-  ['Engineering test campaigns', 'Prototype telemetry over MQTT or HTTPS with a clean export at the end.'],
-  ['Teaching and workshops', 'Spin up a picture for a class, rehearse with simulated devices, tear it down.'],
-];
+const BEFORE = ['Weeks building a one-off dashboard', 'A database, broker and certificates to maintain', 'An export script nobody documents', 'A forgotten server still holding research data'];
+const AFTER = ['A live picture in minutes', 'Infrastructure created for you, on schedule', 'Complete exports in open formats', 'Destroyed afterwards, with a signed receipt'];
 
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const go = (to: string) => (e: React.MouseEvent) => { e.preventDefault(); navigate(signedIn ? '/app' : to); };
   return (
-    <div className="lp">
+    <div className="lp lp2">
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="lp-nav">
         <a className="brand" href="/" aria-label="Conspectus home"><Logo size={26} /> <span className="brand-word">Conspectus</span></a>
         <nav aria-label="Main">
-          <a href="#how">How it works</a><a href="#capabilities">Capabilities</a><a href="/use-cases">Use cases</a><a href="/pricing">Pricing</a>
-          <a href="/docs">Docs</a><a href="/about">About</a>
+          <a href="/use-cases">Use cases</a><a href="/pricing">Pricing</a><a href="/docs">Docs</a><a href="/demo">Demo</a><a href="/about">About</a>
           <ThemeToggle />
           <a className="button ghost small-btn" href="/login" onClick={go('/login')}>{signedIn ? 'Dashboard' : 'Sign in'}</a>
         </nav>
@@ -54,140 +61,212 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <div className="lp-hero-copy">
             <p className="eyebrow">Observe. Analyze. Discover.</p>
             <h1>Your entire field operation. One unified view.</h1>
-            <p className="lede">Deploy temporary IoT environments, visualize connected devices in real time, and turn field telemetry into research results. No infrastructure to manage. When the experiment ends, everything is deleted, with a receipt.</p>
+            <p className="lede">A live map for every device in your experiment, on demand. When it's over, you keep the data and the infrastructure disappears.</p>
             <div className="hero-actions">
               <a className="button" href="/login" onClick={go('/login')}>{signedIn ? 'Go to your events' : 'Start a research event'}</a>
               <a className="button ghost" href="/demo" data-testid="launch-demo">Launch live demo</a>
-              <a className="button ghost" href="/docs">Explore documentation</a>
             </div>
-            <p className="small muted">On-demand IoT monitoring and research infrastructure · free public beta · open source (Apache-2.0)</p>
+            <p className="small muted">Free public beta · no credit card · open source</p>
           </div>
-          <CopFigure />
+          <LivePicture />
         </section>
 
-        <section className="lp-band" aria-labelledby="problem">
-          <h2 id="problem">Temporary experiments shouldn't need permanent infrastructure</h2>
-          <p>Field studies often last a few days, yet every team ends up building a one-off dashboard, provisioning a database, wiring up MQTT and writing an export script, then forgetting a server that still holds research data. Conspectus gives each experiment its own common operating picture (one shared, live view of every device and alert) on demand, and takes it down when you're done.</p>
+        <dl className="lp2-numbers" aria-label="Conspectus at a glance">
+          {[['4', 'protocols: HTTPS, WebSocket, MQTT, LoRaWAN'], ['100', 'devices per event in the free beta'], ['0', 'servers for you to set up or maintain'], ['1', 'signed receipt when everything is deleted']].map(([n, l]) => (
+            <div key={l}><dt>{l}</dt><dd>{n}</dd></div>
+          ))}
+        </dl>
+
+        <section className="lp2-compare" aria-labelledby="compare-title">
+          <h2 id="compare-title">Temporary experiments shouldn't need permanent infrastructure</h2>
+          <div className="lp2-compare-grid">
+            <div className="lp2-col before"><h3>Without Conspectus</h3><ul>{BEFORE.map((x) => <li key={x}>{x}</li>)}</ul></div>
+            <div className="lp2-arrow" aria-hidden="true">→</div>
+            <div className="lp2-col after"><h3>With Conspectus</h3><ul>{AFTER.map((x) => <li key={x}>{x}</li>)}</ul></div>
+          </div>
         </section>
 
         <section id="how" className="lp-section" aria-labelledby="how-title">
           <h2 id="how-title">How a research event works</h2>
-          <ol className="lp-steps">{STEPS.map(([n, t, d]) => <li key={n}><span className="lp-step-n">{n}</span><strong>{t}</strong><p>{d}</p></li>)}</ol>
+          <Lifecycle />
+        </section>
+
+        <section className="lp-section" aria-labelledby="dash-title">
+          <div className="lp2-head"><h2 id="dash-title">Watch your experiment as it happens</h2><p className="muted">Readings, alerts and battery levels update live for everyone on your team.</p></div>
+          <MiniDashboard />
         </section>
 
         <section id="capabilities" className="lp-section" aria-labelledby="cap-title">
-          <h2 id="cap-title">Capabilities</h2>
-          <dl className="lp-caps">{CAPABILITIES.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+          <h2 id="cap-title">Everything a field study needs</h2>
+          <div className="lp2-caps">{CAPABILITIES.map(([t, d, icon]) => (
+            <div key={t} className="lp2-cap">
+              <svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg>
+              <h3>{t}</h3><p>{d}</p>
+            </div>))}
+          </div>
         </section>
 
         <section className="lp-section lp-split" aria-labelledby="dev-title">
           <div>
             <h2 id="dev-title">Bring your own devices</h2>
-            <p>Researchers configure their own firmware. Conspectus speaks the protocols field hardware already uses, and every protocol feeds the same validated, idempotent pipeline.</p>
-            <ul className="lp-protocols">
-              <li><strong>HTTPS REST</strong> batches of up to 500, acknowledged after commit</li>
-              <li><strong>MQTT over TLS</strong> QoS 1, PUBACK only once stored, per-message results</li>
-              <li><strong>Secure WebSockets</strong> ordered frames with acknowledgements</li>
-              <li><strong>LoRaWAN</strong> via The Things Stack or ChirpStack integrations</li>
-            </ul>
-            <p className="small">SDKs for <a href={`${REPO}/tree/main/sdk/python`} rel="noreferrer">Python</a> and <a href={`${REPO}/tree/main/sdk/javascript`} rel="noreferrer">JavaScript</a> with offline buffering and retries, plus <a href={`${REPO}/tree/main/examples`} rel="noreferrer">examples</a> for cURL, ESP32, Arduino and Raspberry Pi. Enrollment tokens and QR codes let devices register themselves.</p>
+            <p>If it can send a web request or an MQTT message, it can talk to Conspectus. SDKs handle buffering and retries for you.</p>
+            <div className="lp2-chips">{['HTTPS REST', 'MQTT over TLS', 'WebSockets', 'LoRaWAN', 'Python SDK', 'JavaScript SDK', 'ESP32', 'Raspberry Pi'].map((x) => <span key={x}>{x}</span>)}</div>
+            <p><a href="/docs">Read the developer docs</a></p>
           </div>
-          <div>
-            <h3 className="lp-code-title">Your schema, your payload</h3>
-            <pre className="lp-code" aria-label="Example telemetry message">{`{
-  "message_id": "drone-001-000042",
-  "device_id":  "drone-001",
-  "timestamp":  "2026-12-07T10:30:00Z",
-  "latitude":   10.3105,
-  "longitude":  123.9784,
-  "altitude":   45.2,
-  "battery":    78,
-  "temperature": 32,
-  "flight_mode": "AUTO"
-}`}</pre>
-            <p className="small muted">Fields are defined in the browser: type, unit, range, enumeration, warning level and how to display them. Schema changes are versioned; every message keeps the version it was validated against.</p>
-          </div>
+          <pre className="lp-code" aria-label="Example telemetry message">{`curl -X POST https://my-event.conspectus.cyclebyte.dev/api/v1/telemetry \\
+  -H "Authorization: Bearer $DEVICE_TOKEN" \\
+  -d '{"message_id":"drone-1-42","timestamp":"2026-12-07T10:30:00Z",
+       "latitude":45.4344,"longitude":12.3388,"battery":78}'
+
+{ "accepted": 1, "duplicates": 0, "rejected": 0 }`}</pre>
         </section>
 
         <section className="lp-section" aria-labelledby="uses-title">
-          <h2 id="uses-title">Built for researchers and engineers</h2>
-          <ul className="lp-uses">{USE_CASES.map(([t, d]) => <li key={t}><strong>{t}</strong><span>{d}</span></li>)}</ul>
-          <p className="small"><a href="/use-cases">Explore use cases</a></p>
-        </section>
-
-        <section className="lp-band" aria-labelledby="own-title">
-          <h2 id="own-title">Your devices. Your research. Your data.</h2>
-          <div className="lp-own">
-            <p><strong>No lock-in.</strong> Export everything you collected (original payloads, normalized tables, geofences, alerts, annotations, analytics and report) in open formats with SHA-256 checksums.</p>
-            <p><strong>Private by default.</strong> Events are private unless you publish a read-only page, which shows exactly what is public. Operators see metadata, not your telemetry.</p>
-            <p><strong>Deleted on schedule.</strong> 48 hours after your event ends its environment is destroyed and you receive a signed receipt. Conspectus makes no claim of forensic erasure: the receipt states exactly what was removed.</p>
-            <p><strong>No AI.</strong> Analytics are conventional statistics with their methods and limitations written down.</p>
+          <div className="lp2-head"><h2 id="uses-title">Built for field research</h2><a href="/use-cases">Explore use cases →</a></div>
+          <div className="lp2-uses">{[['Drones', 'Swarms, search patterns, no-fly zones'], ['Environment', 'Air, water and weather sensor networks'], ['Robotics', 'Ground robots and autonomous trials'], ['Search & rescue', 'Team trackers and sector geofences'], ['GPS tracking', 'Mobility and movement studies'], ['Teaching', 'A live picture for a class, then gone']].map(([t, d]) => (
+            <a key={t} href="/use-cases" className="lp2-use"><strong>{t}</strong><span>{d}</span></a>))}
           </div>
         </section>
 
-        <section id="beta" className="lp-section lp-split" aria-labelledby="beta-title">
+        <section id="beta" className="lp2-beta" aria-labelledby="beta-title">
           <div>
-            <h2 id="beta-title">Free public beta</h2>
+            <h2 id="beta-title">Free while in beta</h2>
             <p>Anyone can register. No payment details.</p>
-            <table className="lp-table"><tbody>
-              <tr><th>Devices per event</th><td>up to 100</td></tr>
-              <tr><th>Reporting rate</th><td>one reading per device every 10 s (buffered uploads welcome)</td></tr>
-              <tr><th>Pre-event testing</th><td>up to 7 days</td></tr>
-              <tr><th>Live operation</th><td>up to 3 days</td></tr>
-              <tr><th>Post-event analysis</th><td>48 hours</td></tr>
-              <tr><th>Provisioned events</th><td>1 per account at a time</td></tr>
-            </tbody></table>
           </div>
-          <div>
-            <h2>Coming later</h2>
-            <ul className="lp-soon">
-              {['Faster reporting intervals', 'Longer studies and more devices', 'Extended data retention', 'Team and institutional workspaces', 'Custom integrations and dedicated capacity'].map((x) => <li key={x}>{x} <span className="badge">coming soon</span></li>)}
-            </ul>
-            <p><a href="/pricing">See plans and pricing</a></p>
-            <p className="small muted">The beta exists to learn what researchers need and what it costs to run. Feedback is built into the app.</p>
-          </div>
+          <dl>{[['100', 'devices'], ['10 s', 'reporting'], ['3 days', 'live'], ['48 h', 'to analyse']].map(([v, k]) => <div key={k}><dd>{v}</dd><dt>{k}</dt></div>)}</dl>
+          <div className="hero-actions"><a className="button" href="/login" onClick={go('/login')}>Create an event</a><a className="button ghost" href="/pricing">Plans</a></div>
         </section>
 
         <section className="lp-cta">
           <h2>See it working in a minute</h2>
-          <p>Open a live demo (drones, environmental sensors, robots, search and rescue) without signing up, or schedule your own event.</p>
+          <p>Open the live demo without signing up: drones searching a lagoon, sensors, robots and a rescue exercise.</p>
           <div className="hero-actions"><a className="button" href="/demo">Launch live demo</a><a className="button ghost" href="/login" onClick={go('/login')}>Create an event</a></div>
         </section>
       </main>
-
       <SiteFooter />
     </div>
   );
 }
 
-/** Product figure: a stylized operating picture (survey grid, tracks, geofence, devices, side panel). */
-function CopFigure() {
-  const pts: [number, number][] = [[118, 160], [182, 118], [250, 150], [300, 96], [210, 210]];
+/* ---------------------------------------------------------------- figures */
+
+const W = 520, H = 330, MAPW = 360;
+/** Animated operating picture: drones sweeping lanes, a rover on a loop, a geofence that triggers an alert. */
+function LivePicture() {
+  const ref = useRef<SVGSVGElement>(null);
+  const t = useClock(ref);
+  const sweep = (k: number, ox: number, oy: number, w: number, lanes: number, speed: number) => {
+    const len = lanes * w + (lanes - 1) * 26; let d = ((t * speed + k * 97) % (2 * len));
+    if (d > len) d = 2 * len - d; // back and forth
+    for (let l = 0; l < lanes; l++) {
+      if (d <= w) return [ox + (l % 2 ? w - d : d), oy + l * 26];
+      d -= w; if (l < lanes - 1) { if (d <= 26) return [ox + (l % 2 ? 0 : w), oy + l * 26 + d]; d -= 26; }
+    }
+    return [ox, oy];
+  };
+  const drones = [sweep(0, 40, 50, 120, 4, 22), sweep(1, 200, 60, 110, 4, 19), sweep(2, 70, 200, 130, 3, 25)];
+  const a = t / 6;
+  const rover = [250 + 70 * Math.cos(a), 220 + 45 * Math.sin(a)];
+  const inZone = rover[0] > 255 && rover[0] < 330 && rover[1] > 170 && rover[1] < 230;
+  const readings = 18240 + Math.floor(t * 6.3);
+  const spark = Array.from({ length: 24 }, (_, i) => 22 + 9 * Math.sin((t * 0.9 + i) / 2.4) + 5 * Math.sin((t * 0.4 + i) * 1.3));
   return (
-    <figure className="lp-figure" aria-label="Illustration of the Conspectus operating picture: devices and tracks on a map with a geofence and a status panel">
-      <svg viewBox="0 0 520 320" role="img" aria-hidden="true">
-        <defs>
-          <pattern id="lp-grid" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" fill="none" stroke="var(--border)" strokeWidth="1" /></pattern>
-        </defs>
-        <rect width="520" height="320" fill="var(--panel)" />
-        <rect width="370" height="320" fill="url(#lp-grid)" />
-        <path d="M0 250 C 80 230, 120 270, 200 240 S 330 200, 370 215" fill="none" stroke="var(--border-strong)" strokeWidth="6" opacity=".6" />
-        {[40, 75, 110].map((r) => <circle key={r} cx="215" cy="150" r={r} fill="none" stroke="var(--brass)" strokeOpacity=".35" strokeDasharray="2 5" />)}
-        <polygon points="150,95 285,80 300,190 165,205" fill="var(--accent)" fillOpacity=".1" stroke="var(--accent)" strokeDasharray="5 4" />
-        <polyline points="60,215 118,160 182,118 250,150 300,96 340,70" fill="none" stroke="var(--viz-1)" strokeWidth="2.5" strokeLinecap="round" />
-        {pts.map(([x, y], i) => <g key={i}><circle cx={x} cy={y} r="11" fill="var(--accent)" fillOpacity=".18" /><circle cx={x} cy={y} r="5" fill="var(--accent)" stroke="var(--panel)" strokeWidth="2" /></g>)}
-        <g transform="translate(325 64)"><path d="M0 -7 L7 6 L-7 6 Z" fill="var(--warn)" stroke="var(--panel)" strokeWidth="1.5" /></g>
-        <rect x="370" width="150" height="320" fill="var(--panel-2)" />
-        <line x1="370" y1="0" x2="370" y2="320" stroke="var(--border)" />
-        <text x="384" y="26" fontFamily="var(--font-mono)" fontSize="9" letterSpacing="1.5" fill="var(--muted)">LIVE · 5 DEVICES</text>
-        {[['drone-01', '78%'], ['drone-02', '64%'], ['buoy-07', '91%'], ['rover-3', '52%']].map(([n, b], i) => (
-          <g key={n} transform={`translate(384 ${46 + i * 30})`}><circle cx="4" cy="-3" r="3.5" fill="var(--accent)" /><text x="14" y="0" fontFamily="var(--font-mono)" fontSize="10" fill="var(--text)">{n}</text><text x="122" y="0" textAnchor="end" fontFamily="var(--font-mono)" fontSize="10" fill="var(--muted)">{b}</text></g>))}
-        <rect x="384" y="176" width="122" height="34" rx="3" fill="var(--panel)" stroke="var(--warn)" />
-        <text x="392" y="190" fontFamily="var(--font-mono)" fontSize="8.5" fill="var(--warn)">WARNING</text>
-        <text x="392" y="203" fontFamily="var(--font-sans)" fontSize="9.5" fill="var(--text)">rover-3 left Zone A</text>
-        <polyline points="384,290 404,276 424,282 444,262 464,268 484,250 506,256" fill="none" stroke="var(--viz-1)" strokeWidth="1.8" />
-        <text x="384" y="244" fontFamily="var(--font-mono)" fontSize="8.5" letterSpacing="1" fill="var(--muted)">TEMPERATURE °C</text>
+    <figure className="lp-figure" aria-label="Animated illustration of the Conspectus operating picture: drones sweeping search lanes and a rover crossing a geofence that raises an alert">
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-hidden="true">
+        <defs><pattern id="lp2-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="var(--border)" strokeWidth="1" /></pattern></defs>
+        <rect width={W} height={H} fill="var(--panel)" />
+        <rect width={MAPW} height={H} fill="url(#lp2-grid)" />
+        <path d="M0 290 C 90 250, 150 300, 230 270 S 330 230, 360 245" fill="none" stroke="var(--info)" strokeOpacity=".25" strokeWidth="18" />
+        <rect x="255" y="170" width="75" height="60" fill={inZone ? 'var(--warn)' : 'var(--accent)'} fillOpacity=".12" stroke={inZone ? 'var(--warn)' : 'var(--accent)'} strokeDasharray="5 4" />
+        <text x="259" y="164" fontFamily="var(--font-mono)" fontSize="9" fill="var(--muted)">ZONE A</text>
+        {[[40, 50, 120, 4], [200, 60, 110, 4], [70, 200, 130, 3]].map(([x, y, w, l], i) => (
+          <polyline key={i} points={Array.from({ length: l as number }, (_, k) => k % 2 ? `${x + w} ${y + k * 26} ${x} ${y + k * 26}` : `${x} ${y + k * 26} ${x + w} ${y + k * 26}`).join(' ')} fill="none" stroke="var(--viz-1)" strokeOpacity=".22" strokeDasharray="3 4" />
+        ))}
+        {drones.map(([x, y], i) => <g key={i}><circle cx={x} cy={y} r="12" fill="var(--accent)" fillOpacity=".16" /><circle cx={x} cy={y} r="5" fill="var(--accent)" stroke="var(--panel)" strokeWidth="2" /></g>)}
+        <g transform={`translate(${rover[0]} ${rover[1]})`}><rect x="-5" y="-5" width="10" height="10" rx="2" fill="var(--viz-2)" stroke="var(--panel)" strokeWidth="2" /></g>
+        <rect x={MAPW} width={W - MAPW} height={H} fill="var(--panel-2)" />
+        <line x1={MAPW} y1="0" x2={MAPW} y2={H} stroke="var(--border)" />
+        <circle cx={MAPW + 16} cy="22" r="4" fill="var(--accent)"><title>live</title></circle>
+        <text x={MAPW + 26} y="26" fontFamily="var(--font-mono)" fontSize="9" letterSpacing="1.5" fill="var(--muted)">LIVE · 4 DEVICES</text>
+        <text x={MAPW + 14} y="58" fontFamily="var(--font-mono)" fontSize="22" fill="var(--text)">{readings.toLocaleString('en-US')}</text>
+        <text x={MAPW + 14} y="72" fontFamily="var(--font-mono)" fontSize="8.5" letterSpacing="1" fill="var(--muted)">READINGS STORED</text>
+        {[['drone-1', 82 - (t / 9) % 30], ['drone-2', 71 - (t / 11) % 30], ['drone-3', 64 - (t / 7) % 30], ['rover-1', 49]].map(([n, b], i) => (
+          <g key={n as string} transform={`translate(${MAPW + 14} ${98 + i * 22})`}>
+            <text x="0" y="0" fontFamily="var(--font-mono)" fontSize="9.5" fill="var(--text)">{n}</text>
+            <rect x="58" y="-7" width="62" height="6" rx="3" fill="var(--border)" />
+            <rect x="58" y="-7" width={(62 * (b as number)) / 100} height="6" rx="3" fill={(b as number) < 30 ? 'var(--warn)' : 'var(--accent)'} />
+          </g>))}
+        <g transform={`translate(${MAPW + 14} 190)`} opacity={inZone ? 1 : 0.35}>
+          <rect width="132" height="36" rx="4" fill="var(--panel)" stroke={inZone ? 'var(--warn)' : 'var(--border)'} />
+          <text x="8" y="14" fontFamily="var(--font-mono)" fontSize="8.5" fill={inZone ? 'var(--warn)' : 'var(--muted)'}>{inZone ? 'GEOFENCE ALERT' : 'NO ACTIVE ALERTS'}</text>
+          <text x="8" y="28" fontSize="9.5" fill="var(--text)">{inZone ? 'rover-1 entered Zone A' : 'all devices nominal'}</text>
+        </g>
+        <text x={MAPW + 14} y="250" fontFamily="var(--font-mono)" fontSize="8.5" letterSpacing="1" fill="var(--muted)">TEMPERATURE °C</text>
+        <polyline points={spark.map((v, i) => `${MAPW + 14 + i * 5.6} ${310 - v * 1.6}`).join(' ')} fill="none" stroke="var(--viz-1)" strokeWidth="1.8" />
       </svg>
     </figure>
+  );
+}
+
+/** The event lifecycle as a proportional timeline. */
+function Lifecycle() {
+  const parts: [string, string, number, string][] = [
+    ['Reserve', 'Pick dates and devices', 10, 'var(--muted)'],
+    ['Preflight', 'Connect and test, up to 7 days', 22, 'var(--brass)'],
+    ['Live', 'Up to 3 days of operation', 36, 'var(--accent)'],
+    ['Analyse', '48 h for playback and exports', 20, 'var(--violet)'],
+    ['Destroyed', 'Signed deletion receipt', 12, 'var(--danger)'],
+  ];
+  return (
+    <ol className="lp2-life">
+      {parts.map(([name, desc, w, color], i) => (
+        <li key={name} style={{ flexGrow: w, ['--c' as any]: color }}>
+          <span className="lp2-life-bar" />
+          <span className="lp2-life-n">0{i + 1}</span>
+          <strong>{name}</strong>
+          <span className="lp2-life-d">{desc}</span>
+        </li>))}
+    </ol>
+  );
+}
+
+/** Small live dashboard: throughput sparkline, alert feed, battery gauges and a distribution. */
+function MiniDashboard() {
+  const ref = useRef<HTMLDivElement>(null);
+  const t = useClock(ref);
+  const series = Array.from({ length: 40 }, (_, i) => 50 + 22 * Math.sin((t * 1.2 + i) / 4) + 10 * Math.sin((t * 0.7 + i) / 1.7));
+  const max = 90;
+  const alerts = [['warning', 'drone-3 battery 24 %'], ['info', 'buoy-7 back online'], ['critical', 'rover-2 left the survey area'], ['warning', 'station-4 PM2.5 above 35'], ['info', 'drone-1 entered sector C']];
+  const shift = Math.floor(t / 3) % alerts.length;
+  const feed = [0, 1, 2, 3].map((k) => alerts[(shift + k) % alerts.length]);
+  const bins = Array.from({ length: 12 }, (_, i) => 8 + 40 * Math.exp(-((i - 5.5) ** 2) / 8) + 4 * Math.sin(t / 2 + i));
+  return (
+    <div className="lp2-dash" ref={ref} aria-label="Illustration of live dashboard widgets with simulated values">
+      <div className="lp2-tile wide">
+        <span className="lp2-tile-k">Readings per second</span>
+        <strong className="lp2-tile-v">{Math.round(series[series.length - 1])}</strong>
+        <svg viewBox="0 0 400 90" preserveAspectRatio="none" aria-hidden="true">
+          <polygon points={`0,90 ${series.map((v, i) => `${(i / (series.length - 1)) * 400},${90 - (v / max) * 80}`).join(' ')} 400,90`} fill="var(--viz-1)" fillOpacity=".12" />
+          <polyline points={series.map((v, i) => `${(i / (series.length - 1)) * 400},${90 - (v / max) * 80}`).join(' ')} fill="none" stroke="var(--viz-1)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+      </div>
+      <div className="lp2-tile">
+        <span className="lp2-tile-k">Alerts</span>
+        <ul className="lp2-feed">{feed.map(([sev, msg], k) => <li key={msg} className={sev}><span>{sev}</span>{msg}</li>)}</ul>
+      </div>
+      <div className="lp2-tile">
+        <span className="lp2-tile-k">Battery</span>
+        <div className="lp2-gauges">{[0, 1, 2, 3].map((i) => {
+          const v = Math.round(92 - i * 17 - ((t * (1 + i * 0.4)) % 20));
+          return <div key={i} className="lp2-gauge"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--border)" strokeWidth="4" />
+            <circle cx="18" cy="18" r="15" fill="none" stroke={v < 30 ? 'var(--warn)' : 'var(--accent)'} strokeWidth="4" strokeDasharray={`${(v / 100) * 94.2} 94.2`} transform="rotate(-90 18 18)" strokeLinecap="round" /></svg>
+            <span>{v}%</span></div>;
+        })}</div>
+      </div>
+      <div className="lp2-tile">
+        <span className="lp2-tile-k">Temperature distribution</span>
+        <svg viewBox="0 0 240 80" aria-hidden="true">{bins.map((v, i) => <rect key={i} x={i * 20 + 2} y={80 - v * 1.4} width="16" height={v * 1.4} rx="3" fill="var(--viz-1)" fillOpacity={0.45 + (v / 60) * 0.5} />)}</svg>
+      </div>
+    </div>
   );
 }

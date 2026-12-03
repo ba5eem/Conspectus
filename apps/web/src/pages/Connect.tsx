@@ -12,7 +12,7 @@ import { api, errorText, fmt, relative } from '../api';
 export function examplePayload(schema: any, deviceId = 'device-001'): Record<string, unknown> {
   const out: Record<string, unknown> = { message_id: `${deviceId}-000001`, device_id: deviceId, timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') };
   const mapping = schema?.mapping ?? {};
-  const semantic: Record<string, number> = { latitude: 10.3105, longitude: 123.9784, altitude: 45.2, battery: 87, speed: 3.4, heading: 270, signal: -71 };
+  const semantic: Record<string, number> = { latitude: 45.4344, longitude: 12.3388, altitude: 45.2, battery: 87, speed: 3.4, heading: 270, signal: -71 };
   const bySemantic = new Map(Object.entries(mapping).map(([k, f]) => [f as string, k]));
   for (const f of schema?.fields ?? []) {
     const sem = bySemantic.get(f.name);

@@ -9,7 +9,7 @@ export function CapacityCalendar({ cal, onPick }: { cal: any; onPick?: (date: st
       {cal.days.map((d: any) => {
         const level = d.available === 0 ? 'full' : d.reserved === 0 ? 'free' : 'partial';
         return (
-          <button type="button" key={d.date} aria-label={`${d.date}: ${d.available} of ${d.max} environments free${d.mine ? ', includes your reservation' : ''}`} className={`cal-day ${level} ${d.mine ? 'mine' : ''}`} disabled={!onPick}
+          <button type="button" key={d.date} aria-label={`${d.date}: ${d.available} of ${d.max} environments free${d.mine ? ', includes your reservation' : ''}${onPick ? '. Start an event on this day' : ''}`} className={`cal-day ${level} ${d.mine ? 'mine' : ''}`} disabled={!onPick}
             title={`${d.date}: ${d.reserved}/${d.max} environments reserved${d.mine ? ' (including yours)' : ''}`} onClick={() => onPick?.(d.date)}>
             <span className="cal-dow">{new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' })}</span>
             <span className="cal-num">{Number(d.date.slice(8))}</span>
@@ -21,7 +21,7 @@ export function CapacityCalendar({ cal, onPick }: { cal: any; onPick?: (date: st
   );
 }
 
-export function CapacityPanel() {
+export function CapacityPanel({ onPick }: { onPick?: (date: string) => void } = {}) {
   const [cal, setCal] = useState<any>(null);
   const [wait, setWait] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
@@ -32,7 +32,8 @@ export function CapacityPanel() {
   return (
     <section className="card">
       <h3>Availability</h3>
-      <CapacityCalendar cal={cal} />
+      <CapacityCalendar cal={cal} onPick={onPick} />
+      {onPick && <p className="small muted">Pick a day to start a new event on it.</p>}
       {wait.filter((w) => ['waiting', 'offered'].includes(w.status)).length > 0 && <>
         <h4>Your waiting list</h4>
         <ul className="recent small" data-testid="waitlist">{wait.filter((w) => ['waiting', 'offered'].includes(w.status)).map((w) => (

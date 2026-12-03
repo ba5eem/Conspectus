@@ -118,7 +118,7 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
           ['Sign-in codes and sessions', 'To sign you in; only one-way hashes are stored', 'Codes expire after 10 minutes; sessions after 7 days or when you sign out'],
           ['Event details (name, description, schedule, map area, expected devices)', 'To schedule, provision and run your event and to show it in your dashboard', 'Kept with your account after the event is destroyed, as a record next to its deletion receipt'],
           ['Collaborator email addresses you invite', 'To send the invitation and grant access', 'While the membership or account exists'],
-          ['Deletion receipts and an audit log of actions', 'Proof of deletion; security and accountability for changes to events and teams', 'While your account exists'],
+          ['Deletion receipts and an audit log of actions', 'Proof of deletion; security and accountability for changes to events and teams', 'While your account exists; after account deletion, kept without your email address'],
           ['Feedback you send', 'To answer and improve the service; optional technical diagnostics (such as browser version and the page path) are shown to you before sending', 'Until handled; kept for service improvement'],
           ['Rate-limiting counters', 'To prevent abuse of sign-in and ingestion; email addresses and IP addresses are hashed', 'Minutes to hours'],
           ['Server logs', 'To operate and secure the service; they record technical request data such as route, status and timing, and may include IP addresses. They never include telemetry, tokens or sign-in codes', 'Rotated automatically by size'],
@@ -168,7 +168,7 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
 
       <Section id="rights" title="Your choices" band>
         <div className="site-prose">
-          <p>You can export or destroy your events at any time from the app. To ask for a copy of your account information, or for your account to be deleted, use the <A to="/contact">contact options</A>; account deletion is handled by request during the beta, as there is no self-service option yet.</p>
+          <p>You can export or destroy your events at any time from the app. You can delete your account yourself from the Account page (select your email address at the top of the app); events you own must be cancelled or deleted first. Deleting the account removes your email address, sign-in sessions, invitations and templates. If you owned events, the account record is kept without your email address so their deletion receipts stay valid. To ask for a copy of your account information, use the <A to="/contact">contact options</A>.</p>
         </div>
       </Section>
 

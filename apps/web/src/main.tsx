@@ -12,6 +12,7 @@ import { Logo } from './Logo';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
+import { AccountPage } from './pages/Account';
 import { EventPage } from './pages/EventPage';
 import { PublicEvent } from './pages/PublicEvent';
 import { AdminPage } from './pages/Admin';
@@ -49,7 +50,7 @@ function Shell({ user, children, onLogout }: { user: User; children: ReactNode; 
           <FeedbackButton />
           <a href="/status">Status</a>
           <ThemeToggle />
-          <span className="muted user-email">{user.email}</span>
+          <a href="/app/account" className="muted user-email" data-testid="account-link" onClick={(e) => { e.preventDefault(); navigate('/app/account'); }} aria-label={`Account: ${user.email}`}><span className="ue-full">{user.email}</span><span className="ue-short">Account</span></a>
           <button className="ghost" onClick={async () => { await api.post('/api/auth/logout'); onLogout(); navigate('/'); }}>Sign out</button>
         </nav>
       </header>
@@ -135,6 +136,7 @@ function App() {
     queueMicrotask(() => navigate('/login'));
     return null;
   }
+  if (path === '/app/account') return <Shell user={user} onLogout={() => setUser(null)}><AccountPage email={user.email} onDeleted={() => { setUser(null); navigate('/'); }} /></Shell>;
   if (path === '/admin') return <Shell user={user} onLogout={() => setUser(null)}>{user.platformAdmin ? <AdminPage /> : <div className="card"><h2>Not found</h2></div>}</Shell>;
   const bySlug = path.match(/^\/app\/e\/([a-z0-9-]{3,40})$/);
   if (bySlug) return <Shell user={user} onLogout={() => setUser(null)}><OpenBySlug slug={bySlug[1]} /></Shell>;

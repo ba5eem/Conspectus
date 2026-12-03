@@ -9,6 +9,8 @@ export const SESSION_COOKIE = 'cx_session';
 const CODE_TTL_MIN = 10;
 const MAX_ATTEMPTS = 5;
 const SESSION_DAYS = 7;
+/** iPhone app sessions (ADR 0040): a bearer token kept in the Keychain; longer-lived than a browser cookie. */
+const APP_SESSION_DAYS = 30;
 const PER_EMAIL = Number(process.env.AUTH_CODE_LIMIT_PER_EMAIL ?? 5);
 const PER_IP = Number(process.env.AUTH_LIMIT_PER_IP ?? 30);
 
@@ -16,8 +18,19 @@ const emailSchema = z.string().trim().toLowerCase().email().max(254);
 
 export interface User { id: string; email: string }
 
+/**
+ * The session token of a request: the browser cookie, or `Authorization: Bearer <token>` from the iPhone app.
+ * Bearer tokens can't be sent by another site's page, so they need no CSRF protection.
+ */
+export function sessionToken(req: FastifyRequest): string | undefined {
+  const cookie = req.cookies[SESSION_COOKIE];
+  if (cookie) return cookie;
+  const m = /^Bearer\s+([A-Za-z0-9_-]{20,200})$/.exec(req.headers.authorization ?? '');
+  return m?.[1];
+}
+
 export async function currentUser(ctx: Ctx, req: FastifyRequest): Promise<User | null> {
-  const token = req.cookies[SESSION_COOKIE];
+  const token = sessionToken(req);
   if (!token) return null;
   const [row] = await ctx.sql`
     SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id
@@ -64,7 +77,7 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
   });
 
   app.post('/api/auth/verify', async (req, reply: FastifyReply) => {
-    const { email, code } = parseBody(z.object({ email: emailSchema, code: z.string().regex(/^\d{6}$/) }), req.body);
+    const { email, code, client } = parseBody(z.object({ email: emailSchema, code: z.string().regex(/^\d{6}$/), client: z.enum(['web', 'app']).default('web') }), req.body);
     if (!(await rateLimit(ctx.redis, `rl:verify:ip:${req.ip}`, PER_IP * 2, 900))) throw new HttpError(429, 'rate_limited');
     const [rec] = await ctx.sql`
       SELECT id, code_hash, attempts FROM login_codes
@@ -84,8 +97,11 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
       ON CONFLICT (email) DO UPDATE SET last_login_at = now() RETURNING id, email, suspended_at`;
     if (user.suspended_at) throw new HttpError(403, 'account_suspended', 'this account is suspended');
     const token = randomToken(32);
+    const days = client === 'app' ? APP_SESSION_DAYS : SESSION_DAYS;
     await ctx.sql`INSERT INTO sessions (token_hash, user_id, expires_at)
-      VALUES (${sha256(token)}, ${user.id}, now() + ${`${SESSION_DAYS} days`}::interval)`;
+      VALUES (${sha256(token)}, ${user.id}, now() + ${`${days} days`}::interval)`;
+    // The app keeps the token itself (Keychain) and sends it as a bearer token; no cookie.
+    if (client === 'app') return { user: { id: user.id, email: user.email }, token, expiresInDays: days };
     reply.setCookie(SESSION_COOKIE, token, {
       httpOnly: true, sameSite: 'lax', path: '/', secure: ctx.cfg.nodeEnv === 'production', maxAge: SESSION_DAYS * 86400,
     });
@@ -95,7 +111,7 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/auth/me', async (req) => { const user = await requireUser(ctx, req); return { user: { ...user, platformAdmin: isPlatformAdmin(user.email) } }; });
 
   app.post('/api/auth/logout', async (req, reply) => {
-    const token = req.cookies[SESSION_COOKIE];
+    const token = sessionToken(req);
     if (token) await ctx.sql`DELETE FROM sessions WHERE token_hash = ${sha256(token)}`;
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
     return { ok: true };

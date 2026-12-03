@@ -5,10 +5,14 @@ import ConspectusKit
 /// were invited to, and, if you opt in, share your phone's location to that event's map.
 @main
 struct ConspectusApp: App {
+    @State private var model = AppModel()
+
     var body: some Scene {
         WindowGroup {
             RootView()
+                .environment(model)
                 .tint(Theme.accent)
+                .task { await model.restore() }
         }
     }
 }

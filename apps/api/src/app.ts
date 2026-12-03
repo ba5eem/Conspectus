@@ -12,6 +12,7 @@ import { HttpError, type Ctx } from './context.ts';
 import { mailTransportOptions } from './mail.ts';
 import { EventDbs } from './eventdb.ts';
 import { registerAuth } from './routes/auth.ts';
+import { registerAccount } from './routes/account.ts';
 import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
@@ -129,6 +130,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   registerAuth(app, ctx);
+  registerAccount(app, ctx);
   registerEvents(app, ctx);
   registerResearch(app, ctx);
   registerGroups(app, ctx);

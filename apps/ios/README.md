@@ -42,3 +42,8 @@ Release builds talk to `https://conspectus.cyclebyte.dev`. Debug builds have a s
 ## Sign-in and account (I1)
 
 Same email code as the website. `POST /api/auth/verify` with `"client": "app"` returns a session token (30 days) instead of a cookie; the app keeps it in the Keychain (this device only) and sends it as `Authorization: Bearer`. The Account screen signs out or deletes the account (`POST /api/account/delete`, email retyped), which the website also offers at `/app/account`.
+
+## Watching an event (I2)
+
+The home screen lists the events you can see (`GET /api/events`), grouped into live, upcoming and ended. Opening a live event shows a MapKit map with the event's devices (greyed when not reporting) and active geofences, a status banner (Live, Updating every few seconds, Offline with the age of the data), device details with readings labelled from the event's schema (message envelope and position fields hidden), and alerts. Updates arrive over the same live WebSocket as the website (`/api/events/:id/live`, bearer token) with polling every 5 s as the fallback; nothing runs in the background. If the invitation is removed the event shows "No longer available"; ended or not-yet-started events say so. The app never changes an event.
+

@@ -11,7 +11,7 @@ export function BenchmarksPage({ signedIn }: { signedIn?: boolean }) {
     <SitePage path="/benchmarks" signedIn={signedIn} eyebrow="Benchmarks" title="Measured, not assumed."
       lede={<p>These results come from the benchmark and test suites in the repository. They were measured on a development laptop, <strong>not on the production server</strong>, and are labelled as such. They show how Conspectus behaves and how it improved; they are not a promise of production performance.</p>}>
       <Note kind="warn" title="Benchmark environment">
-        <p><strong>Local development machine:</strong> Docker Desktop on an Apple Silicon Mac, Linux VM with 8 vCPU and 3.8 GiB of memory (Docker capped at 4 GB). Production is a single DigitalOcean server with 1 vCPU and 2 GiB, which is smaller; real-server benchmarks have not been published yet. CPU is reported in cores used so it can be compared with a smaller budget. Raw tables and commands: <a href={TESTING} rel="noreferrer">TESTING.md</a>.</p>
+        <p><strong>Local development machine:</strong> Docker Desktop on an Apple Silicon Mac, Linux VM with 8 vCPU and 3.8 GiB of memory (Docker capped at 4 GB). Production is a single DigitalOcean server with 1 vCPU and 2 GiB, which is smaller; the production section below has a functional acceptance run on that server, and load benchmarks there are still to come. CPU is reported in cores used so it can be compared with a smaller budget. Raw tables and commands: <a href={TESTING} rel="noreferrer">TESTING.md</a>.</p>
       </Note>
       <Toc items={[['headline', 'Headline results'], ['ingestion', 'Ingestion'], ['memory', 'Memory'], ['provisioning', 'Provisioning'], ['scale', 'Full-size event'], ['playback', 'Playback and exports'], ['browser', 'Browser map'], ['method', 'Method and limitations']]} />
 
@@ -120,10 +120,17 @@ export function BenchmarksPage({ signedIn }: { signedIn?: boolean }) {
       </Section>
 
       <Section id="production" title="Production measurements" band>
-        <DataTable head={['Measurement', 'Result', 'Environment']} rows={[
-          ['Production image build on the server', '2 min 9 s', 'DigitalOcean Droplet, 1 vCPU / 2 GiB'],
-          ['Lifecycle, ingestion and load benchmarks', 'not yet published', 'planned on the production server'],
+        <p className="site-prose">The live acceptance script ran the whole researcher lifecycle against the production server over the public internet on 3 December 2026: <strong>19 of 19 checks passed</strong>, from provisioning through REST, WebSocket and MQTT over TLS, alerts, exports, report and archive, to verified destruction and an offline-verified signed receipt.</p>
+        <DataTable caption="Production server: DigitalOcean Droplet, 1 vCPU / 2 GiB, one run" head={['Measurement', 'Result', 'Notes']} rows={[
+          ['Provision an isolated event stack', '8.5 s', 'orchestrator time (8.7 s in an earlier run); 14.3 s from the API request, including the scheduled start'],
+          ['Destroy it and verify every removal', '0.55 s', '7 verified steps; 1.1 s from the request'],
+          ['REST request with 2 readings', '0.8 s', 'round trip from a laptop over the internet, TLS included'],
+          ['MQTT over TLS: connect, publish, acknowledgement', '1.2 s', 'from a laptop over the internet, including the TLS connection'],
+          ['PDF report', '2.8 s', '6 pages, a small test event (4 readings)'],
+          ['Complete archive', '2.8 s', '32 KB, same event'],
+          ['Production image build on the server', '2 min 9 s', ''],
         ]} />
+        <p className="small muted">Single run with a tiny dataset: these show the system working end to end on the real server, not its capacity. Network timings include the distance from the client to the server. Load benchmarks on the production server are still to come.</p>
       </Section>
 
       <Section id="method" title="Method and limitations">

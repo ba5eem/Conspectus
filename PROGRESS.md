@@ -1,7 +1,7 @@
 # Progress
 
 **Current milestone:** S32 public website pages (branch s32-website; owner authorized push and Droplet update on 2026-12-03). PRs #22 and #23 merged.
-**Next task:** owner review of privacy/terms items and a contact email; real-server validation (lifecycle, benchmark) with scripts/live-acceptance.ts.
+**Next task:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -242,3 +242,8 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Full suite: 277 passed, 4 skipped (monitoring), 0 failed.
 - 2026-12-03: owner reviewed and approved the privacy page; draft banner replaced by a plain notice (not lawyer-reviewed, no compliance claim). Terms still have open owner-review items.
 - 2026-12-03: owner reviewed the terms: shortened to six sections, no address or age rules, strong no-warranty/limitation-of-liability/indemnity; owner-review markers removed.
+
+### 2026-12-03: S31 live acceptance on production
+- `scripts/live-acceptance.ts` against https://conspectus.cyclebyte.dev with the owner's session: 19/19 passed. Provisioning 8.5 s (orchestrator), teardown 0.55 s with 7 verified steps, report 2.8 s, archive 2.8 s. Numbers on /benchmarks, TESTING.md, README (labelled DigitalOcean, one run, tiny dataset).
+- Script defects fixed: production refuses `preflightSeconds` (dev-only) → `preflightDays: 0`; readings now stamped after the event start; refusal bodies printed. Creating a test session directly in the production DB was blocked by the permission classifier, so the owner ran the script.
+- test-001 destroyed by the owner; registration still paused (owner's switch).

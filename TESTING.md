@@ -262,6 +262,27 @@ Ordered export read of all 2.59 M rows: 27.3 s with 961 MB of temp files (sort) 
 - Code expiry (10 min) isn't exercised in real time; it's enforced by the `expires_at > now()` query.
 - Recovery after an orchestrator crash mid-provision depends on lease expiry (3 min). The code path exists, but no automated test kills the orchestrator mid-run.
 
+## Live acceptance on production (S31, 2026-12-03)
+
+**DigitalOcean measurement** (Droplet, 1 vCPU / 2 GiB). `scripts/live-acceptance.ts` over the public URL, run from the dev Mac with an operator session:
+
+```bash
+docker compose run --rm -e LIVE_BASE=https://conspectus.cyclebyte.dev -e LIVE_SESSION=<cx_session cookie> test node scripts/live-acceptance.ts
+```
+
+Result: **19/19 checks passed**: HTTPS session, event created (no preflight), stack provisioned, geofence and rule, REST on the event host (accepted 2), duplicate detected, WebSocket over TLS, MQTT over TLS on 8883 (PUBACK after commit), all readings processed with positions, geofence and threshold alerts, JSONL and CSV exports, PDF report, complete archive, destroy, every removal verified (7 steps), receipt signature verified offline, ingestion closed (404).
+
+| Measurement | Result |
+|---|---|
+| Provisioning (orchestrator `provision_ms`) | 8,525 ms (8,715 ms in an earlier run); 14,289 ms wall from the API request |
+| Teardown with verification (`teardown_ms`) | 554 ms; 1,091 ms wall |
+| REST request, 2 readings, Mac → server over the internet | 803 ms |
+| MQTT over TLS connect + publish + ack | 1,178 ms |
+| PDF report (4 readings, 6 pages) | 2,784 ms |
+| Archive (32,283 bytes) | 2,763 ms |
+
+One run, tiny dataset: functional proof with timings, not a capacity benchmark (load tests on the Droplet are still to do). Two script defects were found and fixed on the way: production refuses `preflightSeconds` (development only), and with no preflight readings must be stamped after the event start.
+
 ## Public website pages (S32)
 
 ```bash

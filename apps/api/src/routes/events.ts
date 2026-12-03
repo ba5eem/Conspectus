@@ -96,7 +96,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const template = b.schema
       ? { name: resolved?.name ?? 'Setup wizard', blueprint: blueprintSchema.parse({ ...(resolved?.blueprint ?? {}), schema: b.schema }) }
       : resolved;
-    const mapCenter = b.mapCenter ?? template?.blueprint.mapCenter ?? { lat: 0, lon: 0, zoom: 2 };
+    const mapCenter = b.mapCenter ?? template?.blueprint.mapCenter ?? { lat: 45.4044247, lon: 12.222526, zoom: 11 }; // Venice (issue #25)
     const slugErr = validateSlug(b.slug);
     if (slugErr) throw new HttpError(400, 'invalid_slug', slugErr);
     const now = Date.now();

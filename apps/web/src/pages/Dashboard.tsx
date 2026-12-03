@@ -14,6 +14,8 @@ export function Dashboard() {
   const [limits, setLimits] = useState<any>(null);
   const [error, setError] = useState('');
   const [templates, setTemplates] = useState<any[]>([]);
+  const [picked, setPicked] = useState<{ date: string; at: number } | null>(null);
+  const pickDay = (date: string) => { setPicked({ date, at: Date.now() }); document.querySelector('[data-testid=create-wizard]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const loadTemplates = () => api.get('/api/templates').then((r) => setTemplates(r.templates), () => {});
   useEffect(() => { loadTemplates(); }, []);
   async function delTemplate(id: string) { try { await api.del(`/api/templates/${id}`); loadTemplates(); } catch (e) { setError(errorText(e)); } }
@@ -35,10 +37,10 @@ export function Dashboard() {
             ))}
           </div>
         )}
-        <CapacityPanel />
+        <CapacityPanel onPick={pickDay} />
       </section>
       <section>
-        <CreateWizard templates={templates} limits={limits} onCreated={load} />
+        <CreateWizard templates={templates} limits={limits} onCreated={load} pickedDate={picked} />
         {limits && <p className="small beta-limits" data-testid="beta-limits">Free beta: up to {limits.maxDevicesPerEvent} devices reporting at most every {limits.minReportIntervalSeconds} s, {limits.maxPreflightDays} days of preflight, {limits.maxLiveHours / 24} days live and {limits.maxPostEventHours} h post-event per event; {limits.eventsPerAccount} provisioned event per account at a time; up to {max} overlapping events platform-wide. Faster reporting, longer studies and more devices: <a href="/pricing">coming soon</a>.</p>}
         {templates.some((t) => !t.builtIn) && (
           <div className="card" data-testid="my-templates">

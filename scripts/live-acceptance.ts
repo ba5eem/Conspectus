@@ -42,11 +42,12 @@ try {
   const me = await api('GET', '/api/auth/me');
   check('session works over HTTPS', me.status === 200, me.body?.user?.email);
 
-  // Event: starts in 5 s, ends in 30 min, 10 min preflight.
+  // Event: starts in 5 s, ends in 30 min, no preflight (production accepts preflightDays only; preflightSeconds is dev-only).
   slug = `live-${Date.now().toString(36)}`;
   const t0 = Date.now();
-  const created = await api('POST', '/api/events', { name: 'Live acceptance', slug, startsAt: new Date(Date.now() + 5000), endsAt: new Date(Date.now() + 30 * 60_000), preflightSeconds: 600 });
-  check('event created', created.status === 201, `${created.status}`);
+  const created = await api('POST', '/api/events', { name: 'Live acceptance', slug, startsAt: new Date(Date.now() + 5000), endsAt: new Date(Date.now() + 30 * 60_000), preflightDays: 0, expectedDevices: 3, expectedIntervalSeconds: 10 });
+  check('event created', created.status === 201, created.status === 201 ? '201' : `${created.status} ${JSON.stringify(created.body).slice(0, 300)}`);
+  if (created.status !== 201) throw new Error('event creation refused');
   eventId = created.body.event.id;
   const live = await until('provisioning', async () => { const e = (await api('GET', `/api/events/${eventId}`)).body.event; if (e.state === 'failed') throw new Error(e.lastError); return ['preflight', 'active'].includes(e.state) ? e : null; }, 180_000, 500);
   results.provisionWallMs = Date.now() - t0;
@@ -62,7 +63,9 @@ try {
   check('threshold rule created', (await api('POST', `/api/events/${eventId}/rules`, { name: 'Hot', field: 'temperature', op: '>', threshold: 40 })).status === 201);
 
   const host = `https://${slug}.${DOMAIN}`;
-  const ts = (offsetS: number) => new Date(Date.now() - 60_000 + offsetS * 1000).toISOString();
+  // Readings are accepted from the event's start (no preflight here), so stamp them just after it.
+  const startMs = new Date(live.startsAt ?? created.body.event.startsAt).getTime();
+  const ts = (offsetS: number) => new Date(startMs + 1000 + offsetS * 1000).toISOString();
 
   // REST on the event host: outside, then inside + hot (geofence enter + threshold), 10 s apart (free tier).
   const rt = Date.now();
@@ -73,7 +76,7 @@ try {
     ] }) });
   const restBody: any = await rest.json();
   results.restMs = Date.now() - rt;
-  check('REST ingestion over HTTPS (event host)', rest.status === 200 && restBody.accepted === 2, `${rest.status}, accepted ${restBody.accepted}, ${results.restMs} ms`);
+  check('REST ingestion over HTTPS (event host)', rest.status === 200 && restBody.accepted === 2, `${rest.status}, accepted ${restBody.accepted}, ${results.restMs} ms${restBody.accepted === 2 ? '' : ` ${JSON.stringify(restBody.results ?? restBody).slice(0, 300)}`}`);
   const dup = await fetch(`${host}/api/v1/telemetry`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tokens['rest-1']}` }, body: JSON.stringify({ message_id: 'r2', timestamp: ts(10), lat: center.lat, lon: center.lon, temperature: 45 }) });
   check('duplicate reported, not stored twice', ((await dup.json()) as any).duplicates === 1);
 

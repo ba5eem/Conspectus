@@ -101,7 +101,7 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
   return (
     <SitePage path="/privacy" signedIn={signedIn} eyebrow="Privacy" title="Privacy"
       lede={<p>What Conspectus collects, why, how long it keeps it, and how your research data is exported and deleted. This page describes how the software actually behaves during the free beta. Last updated {UPDATED}.</p>}>
-      <Note kind="warn" title="Draft pending owner review">This notice describes the implemented behaviour of the service. It has not yet been reviewed by a lawyer, and it makes no claim of compliance with any specific privacy law or regulation.</Note>
+      <Note title="About this notice">This notice describes how the service actually behaves. It has not been reviewed by a lawyer, and it makes no claim of compliance with any specific privacy law or regulation.</Note>
       <Toc items={[['summary', 'Summary'], ['collect', 'What is collected'], ['research', 'Research data'], ['public', 'Public and private events'], ['retention', 'Retention and deletion'], ['third', 'Service providers'], ['browser', 'Cookies and storage'], ['rights', 'Your choices'], ['changes', 'Changes']]} />
 
       <Section id="summary" title="In short">

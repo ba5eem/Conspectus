@@ -167,7 +167,7 @@ function MapTab({ ev }: { ev: any }) {
     <div className="cop">
       <div className="map-wrap">
         <MapView center={state?.event.mapCenter ?? ev.mapCenter} devices={shown} geofences={fences} selected={selected}
-          onSelect={setSelected} drawing={false} draft={[]} onDraftPoint={() => {}}
+          onSelect={setSelected} drawing={false} draft={[]} onDraftPoint={() => {}} popup fieldInfo={units}
           trails={selected && trail.length > 1 ? [{ deviceId: selected, coords: trail }] : []}
           providers={providers} baseStyle={view.baseStyle} terrain={view.terrain} altitude3d={view.altitude3d} cluster={view.cluster}
           layers={view.layers} features={featureGeo} onMap={setMapRef} onBasemapStatus={setBasemap} autoFit />

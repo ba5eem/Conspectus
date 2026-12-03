@@ -107,7 +107,7 @@ export function DemoViewer({ id }: { id: string }) {
         <div><strong>{analytics?.result ? `${fmtNum((analytics.result.devices.reduce((a: number, d: any) => a + (d.availability ?? 0), 0) / Math.max(analytics.result.devices.length, 1)) * 100, 1)} %` : '—'}</strong><span>mean availability</span></div>
       </div>
       <div className="cop">
-        <div className="map-wrap"><MapView variant={replay === null ? 'live' : 'playback'} center={sc.center} devices={devices} trails={trails} geofences={meta.geofences} selected={null} onSelect={() => {}} drawing={false} draft={[]} onDraftPoint={() => {}} /></div>
+        <div className="map-wrap"><MapView variant={replay === null ? 'live' : 'playback'} center={sc.center} devices={devices} trails={trails} geofences={meta.geofences} selected={null} onSelect={() => {}} drawing={false} draft={[]} onDraftPoint={() => {}} popup fieldInfo={Object.fromEntries(sc.fields.map((f: any) => [f.name, f]))} /></div>
         <aside className="side">
           <h4>Devices</h4>
           <table className="kv data-table small" data-testid="demo-devices"><thead><tr><th>Device</th><th>Seen</th>{fields.map((f: any) => <th key={f.name}>{f.label ?? f.name}</th>)}</tr></thead>

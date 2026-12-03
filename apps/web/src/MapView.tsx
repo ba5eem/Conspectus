@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapProviders } from '#shared/mapproviders.ts';
+import { relative } from './api';
 
 /**
  * MapLibre map used by every map in the app. The original props (devices, geofences, draft drawing,
@@ -78,6 +79,40 @@ interface Props {
   onBasemapStatus?: (s: 'ok' | 'fallback') => void;
   /** Fit to device positions once, when they first appear (live maps). */
   autoFit?: boolean;
+  /** Pop-up with the device's details when it is clicked (issue #24); field labels and units from the schema. */
+  popup?: boolean;
+  fieldInfo?: Record<string, { label?: string; unit?: string; warningMin?: number; warningMax?: number; visualization?: string }>;
+}
+
+const HIDDEN_FIELDS = new Set(['message_id', 'device_id', 'timestamp', 'latitude', 'longitude', 'lat', 'lon', 'lng']);
+
+/** Device pop-up content, built with DOM text nodes (device names and values are untrusted). */
+function popupContent(d: any, info: Props['fieldInfo'] = {}): HTMLElement {
+  const el = (tag: string, cls?: string, text?: string) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const root = el('div', 'device-popup');
+  root.setAttribute('data-testid', 'device-popup');
+  const head = el('div', 'dp-head');
+  head.append(el('strong', '', d.deviceId));
+  const status = d.revoked ? 'revoked' : d.online ? 'online' : 'offline';
+  head.append(el('span', `dp-status ${status}`, status));
+  root.append(head);
+  const sub = [d.name, d.simulated ? 'simulated' : '', d.lastMeasuredAt ? `measured ${relative(d.lastMeasuredAt)}` : ''].filter(Boolean).join(' · ');
+  if (sub) root.append(el('div', 'dp-sub', sub));
+  const rows = Object.entries(d.values ?? {}).filter(([k, v]) => !HIDDEN_FIELDS.has(k) && info?.[k]?.visualization !== 'none' && v !== null && typeof v !== 'object').slice(0, 6);
+  if (rows.length) {
+    const t = el('dl', 'dp-values');
+    for (const [k, v] of rows) {
+      const f = info?.[k];
+      const warn = typeof v === 'number' && f && ((f.warningMax !== undefined && v > f.warningMax) || (f.warningMin !== undefined && v < f.warningMin));
+      const shown = typeof v === 'number' ? `${Number.isInteger(v) ? v : v.toFixed(Math.abs(v) < 10 ? 2 : 1)}${f?.unit ? ` ${f.unit}` : ''}` : String(v);
+      const row = el('div', warn ? 'warn' : '');
+      row.append(el('dt', '', f?.label ?? k), el('dd', '', `${shown}${warn ? ' ⚠' : ''}`));
+      t.append(row);
+    }
+    root.append(t);
+  }
+  if (d.position) root.append(el('div', 'dp-pos', `${d.position.lat.toFixed(5)}, ${d.position.lon.toFixed(5)}${d.position.source && d.position.source !== 'measured' ? ` (${d.position.source})` : ''}`));
+  return root;
 }
 
 export function MapView(p: Props) {
@@ -88,6 +123,16 @@ export function MapView(p: Props) {
   cb.current = p;
   const fitted = useRef(false);
   const styleKey = useRef<string>('');
+  const pop = useRef<{ id: string; popup: maplibregl.Popup } | null>(null);
+  const showPopup = (id: string) => {
+    const m = map.current, d = cb.current.devices.find((x) => x.deviceId === id);
+    if (!m || !cb.current.popup || !d?.position) return;
+    pop.current?.popup.remove();
+    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 14, maxWidth: '260px', className: 'cx-popup' })
+      .setLngLat([d.position.lon, d.position.lat]).setDOMContent(popupContent(d, cb.current.fieldInfo)).addTo(m);
+    popup.on('close', () => { if (pop.current?.popup === popup) pop.current = null; });
+    pop.current = { id, popup };
+  };
 
   const styleFor = (id?: string): string | maplibregl.StyleSpecification => {
     const prov = cb.current.providers;
@@ -205,7 +250,13 @@ export function MapView(p: Props) {
         cb.current.onBasemapStatus?.('fallback');
       }
     });
-    m.on('click', 'devices', (e) => { const id = e.features?.[0]?.properties?.deviceId; if (id && !cb.current.drawing) cb.current.onSelect(id); });
+    m.on('click', 'devices', (e) => {
+      const id = e.features?.[0]?.properties?.deviceId;
+      if (!id || cb.current.drawing) return;
+      cb.current.onSelect(id);
+      // The map's own click (closeOnClick) fires after layer clicks; open on the next frame so it isn't closed at once.
+      requestAnimationFrame(() => showPopup(id));
+    });
     m.on('click', 'clusters', async (e) => {
       const f = e.features?.[0]; if (!f) return;
       const zoom = await (m.getSource('devices') as maplibregl.GeoJSONSource).getClusterExpansionZoom(f.properties!.cluster_id);
@@ -220,6 +271,13 @@ export function MapView(p: Props) {
     p.onMap?.(m);
     return () => { map.current = null; p.onMap?.(null); m.remove(); };
   }, []);
+
+  // Selecting a device (on the map or in a list) opens its pop-up; clearing the selection closes it.
+  useEffect(() => {
+    if (!p.popup || !loaded) return;
+    if (p.selected) showPopup(p.selected);
+    else { pop.current?.popup.remove(); pop.current = null; }
+  }, [p.selected, loaded]);
 
   // Base style changes (a new style drops our layers; 'style.load' reinstalls them).
   useEffect(() => {
@@ -265,6 +323,13 @@ export function MapView(p: Props) {
         type: 'Feature', geometry: { type: 'Polygon', coordinates: [square(d.position.lon, d.position.lat, 2.5)] }, properties: { alt: Math.max(0.5, altField(d)!), color: d.color || '#2a78d6' },
       })) : [],
     });
+    // Keep an open pop-up on its (moving) device with fresh values.
+    const open = pop.current;
+    if (open) {
+      const d = pts.find((x) => x.deviceId === open.id);
+      if (d) open.popup.setLngLat([d.position.lon, d.position.lat]).setDOMContent(popupContent(d, p.fieldInfo));
+      else { open.popup.remove(); pop.current = null; }
+    }
     if (p.autoFit && !fitted.current && pts.length) {
       fitted.current = true;
       fitTo(m, pts.map((d) => [d.position.lon, d.position.lat]));

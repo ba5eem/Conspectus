@@ -567,6 +567,22 @@ p a, li a, td a, .small a, .muted a { text-decoration: underline; text-underline
 .site-prose code, .site-table code, .site-card code { overflow-wrap: anywhere; }
 @media (max-width: 900px) { .site .lp-split { grid-template-columns: minmax(0, 1fr); } }
 
+/* ==== Issue #24: device pop-up on the map ==== */
+.cx-popup .maplibregl-popup-content { background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: .6rem .7rem .5rem; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .45); font: 13px/1.4 var(--font-sans); }
+.cx-popup .maplibregl-popup-close-button { color: var(--muted); font-size: 18px; padding: 0 6px; background: transparent; }
+.cx-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip, .cx-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip, .cx-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--panel); }
+.cx-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip, .cx-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip, .cx-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--panel); }
+.cx-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel); } .cx-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel); }
+.device-popup .dp-head { display: flex; align-items: center; gap: .45rem; padding-right: 1.1rem; }
+.device-popup .dp-head strong { font-family: var(--font-mono); font-size: .9rem; overflow-wrap: anywhere; }
+.dp-status { font-size: .66rem; text-transform: uppercase; letter-spacing: .05em; padding: .05rem .4rem; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
+.dp-status.online { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.dp-status.revoked { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.dp-sub { color: var(--muted); font-size: .75rem; margin-top: .1rem; overflow-wrap: anywhere; }
+.dp-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .6rem; margin: .45rem 0 .3rem; }
+.dp-values div { min-width: 0; } .dp-values dt { font-size: .66rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; overflow-wrap: anywhere; }
+.dp-values dd { margin: 0; font-family: var(--font-mono); font-size: .85rem; overflow-wrap: anywhere; } .dp-values .warn dd { color: var(--warn); font-weight: 600; }
+.dp-pos { font-family: var(--font-mono); font-size: .7rem; color: var(--muted); border-top: 1px solid var(--border); padding-top: .3rem; }
 /* ==== Issues #27–#32: creation wizard ==== */
 .wizard fieldset.pick { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .4rem; }
 .wizard fieldset.pick legend { font-size: .85rem; color: var(--muted); margin-bottom: .3rem; padding: 0; }

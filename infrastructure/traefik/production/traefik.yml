@@ -48,9 +48,12 @@ certificatesResolvers:
       storage: /letsencrypt/acme.json  # persistent volume, mode 600
       dnsChallenge:
         provider: digitalocean
-        # Check propagation against the zone's authoritative servers: public resolvers cache the first of the two
-        # TXT values (apex + wildcard share one name), and the wildcard check then never succeeds (S29b).
-        resolvers: ["ns1.digitalocean.com:53", "ns2.digitalocean.com:53", "ns3.digitalocean.com:53"]
+        # The apex and wildcard challenges share one TXT name. lego's own propagation check kept timing out on the
+        # second value even though both were published (seen on the real server, S29b), so skip it and wait a
+        # fixed delay instead; Let's Encrypt queries the authoritative servers itself.
+        propagation:
+          disableChecks: true
+          delayBeforeChecks: 90s
 
 providers:
   file:

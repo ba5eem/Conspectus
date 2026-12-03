@@ -62,9 +62,11 @@ describe('device groups', () => {
     await ingest(ev.slug, tok.b1, msg('b1-hot', 80));
     await ingest(ev.slug, tok.r2, msg('r2-cold', -5));
     await ingest(ev.slug, tok.x1, msg('x1-cold', -5));
+    // Check that processing is finished before reading alerts (reading them first could return a list from
+    // just before the worker's transaction committed).
     const alerts = await waitFor(async () => {
-      const a = (await c.get(`/api/events/${ev.id}/alerts`)).body.alerts.filter((x: any) => x.kind === 'threshold');
-      return (await c.get(`/api/events/${ev.id}/state`)).body.counts.pending === 0 ? a : null;
+      if ((await c.get(`/api/events/${ev.id}/state`)).body.counts.pending !== 0) return null;
+      return (await c.get(`/api/events/${ev.id}/alerts`)).body.alerts.filter((x: any) => x.kind === 'threshold');
     }, 15_000, 200, 'processing');
     expect(alerts.map((a: any) => a.deviceId).sort()).toEqual(['r1', 'x1']); // b1 (not Red) and r2 (not x1) stay silent
   });

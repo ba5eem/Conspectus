@@ -262,6 +262,16 @@ Ordered export read of all 2.59 M rows: 27.3 s with 961 MB of temp files (sort) 
 - Code expiry (10 min) isn't exercised in real time; it's enforced by the `expires_at > now()` query.
 - Recovery after an orchestrator crash mid-provision depends on lease expiry (3 min). The code path exists, but no automated test kills the orchestrator mid-run.
 
+## Public website pages (S32)
+
+```bash
+docker compose run --rm test npx vitest run tests/integration/site.test.ts       # metadata, sitemap, robots, bundle
+docker compose --profile e2e run --rm e2e npx playwright test -c tests/e2e/playwright.config.ts site
+docker compose --profile e2e run --rm -e VISUAL=1 -v "$PWD/artifacts/visual:/app/test-results" e2e npx playwright test -c tests/e2e/playwright.config.ts site   # + 72 screenshots
+```
+
+`site.test.ts` (5): every page is served with its own title, description and canonical link (also with a trailing slash or query string), appears in `sitemap.xml` and `robots.txt`, injected metadata is escaped, and the pages ship as a separate lazy chunk. `site.spec.ts` (4 + 6 screenshot runs): every page renders its heading and the four footer sections at 390 px with no horizontal overflow and no console errors; navigation between pages is client-side and updates the title and canonical link; axe (WCAG 2 A/AA) finds no serious or critical violations on the landing, pricing and all eleven pages in light and dark themes. Last result (2026-12-03): 5/5 and 10/10; screenshots reviewed at desktop, tablet and phone sizes in both themes. Fixed during review: links inside cards relied on colour alone (axe), and bands, a long inline code sample and chart labels overflowed at phone width.
+
 ## Visual review and accessibility (S26)
 
 ```bash

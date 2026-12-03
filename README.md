@@ -134,7 +134,7 @@ Requirements: Docker with Compose v2, and Git. Nothing else on the host.
 
 ```bash
 docker compose up --build -d          # app: http://conspectus.localhost:8080 · dev inbox: http://localhost:8025
-docker compose run --rm test          # full test suite (271 tests)
+docker compose run --rm test          # full test suite (277 tests)
 docker compose --profile e2e run --rm e2e       # browser tests
 docker compose --profile sim run --rm simulator --help
 docker compose down                   # stop; scripts/cleanup.sh removes every Conspectus resource
@@ -155,9 +155,11 @@ Self-contained folders, each with its own README, license and Docker usage, read
 
 ## How it was built
 
-Conspectus was built by its owner with **Claude Code** (an AI coding agent) doing most of the implementation, in milestones defined by a written [specification](docs/SPEC.md) and an owner-maintained decisions section (§0). Ground rules the agent worked under: everything in Docker, tests before claims, measured numbers labelled with where they came from, an ADR for every significant decision (38 so far), a scope check before anything large, and no deployment, publishing or credentials without the owner. The engineering story, including what went wrong, is in the [case study](docs/CASE-STUDY.md).
+Conspectus was built by its owner with **Claude Code** (an AI coding agent) doing most of the implementation, in milestones defined by a written [specification](docs/SPEC.md) and an owner-maintained decisions section (§0). Ground rules the agent worked under: everything in Docker, tests before claims, measured numbers labelled with where they came from, an ADR for every significant decision (39 so far), a scope check before anything large, and no deployment, publishing or credentials without the owner. The engineering story, including what went wrong, is in the [case study](docs/CASE-STUDY.md).
 
 ## Docs
+
+On the website: [engineering](https://conspectus.cyclebyte.dev/engineering) · [technology](https://conspectus.cyclebyte.dev/technology) · [benchmarks](https://conspectus.cyclebyte.dev/benchmarks) · [security](https://conspectus.cyclebyte.dev/security) · [developer docs](https://conspectus.cyclebyte.dev/docs).
 
 [Product](PRODUCT.md) · [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Security](SECURITY.md) · [Threat model](docs/THREAT-MODEL.md) · [Deployment](DEPLOYMENT.md) · [Backups](docs/BACKUPS.md) · [Secrets](docs/SECRETS.md) · [ADRs](docs/adr/) · [Roadmap](ROADMAP.md) · [Traceability](docs/TRACEABILITY.md) · [Case study](docs/CASE-STUDY.md) · [Packages](docs/PACKAGES.md)
 

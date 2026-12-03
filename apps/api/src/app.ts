@@ -5,7 +5,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import postgres from 'postgres';
 import { Redis } from 'ioredis';
 import nodemailer from 'nodemailer';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '#shared/config.ts';
 import { HttpError, type Ctx } from './context.ts';
@@ -38,6 +38,7 @@ import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './c
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
 import { mapProvidersFromEnv } from '#shared/mapproviders.ts';
+import { SITE_PAGES, sitePage, withPageMeta } from '#shared/site.ts';
 import { currentUser } from './routes/auth.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
@@ -175,11 +176,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Search engines (SPEC §22): public pages only; generated so URLs are absolute for this deployment.
   app.get('/robots.txt', async (_req, reply) => {
     reply.type('text/plain').header('cache-control', 'public, max-age=3600');
-    return `User-agent: *\nAllow: /$\nAllow: /status\nAllow: /pricing\nAllow: /demo$\nDisallow: /app\nDisallow: /admin\nDisallow: /api/\nDisallow: /p/\nDisallow: /login\nSitemap: ${ctx.cfg.publicBaseUrl}/sitemap.xml\n`;
+    const allow = SITE_PAGES.filter((p) => p.sitemap).map((p) => `Allow: ${p.path === '/' ? '/$' : p.path === '/demo' ? '/demo$' : p.path}`).join('\n');
+    return `User-agent: *\n${allow}\nDisallow: /app\nDisallow: /admin\nDisallow: /api/\nDisallow: /p/\nDisallow: /login\nSitemap: ${ctx.cfg.publicBaseUrl}/sitemap.xml\n`;
   });
   app.get('/sitemap.xml', async (_req, reply) => {
     reply.type('application/xml').header('cache-control', 'public, max-age=3600');
-    const urls = ['/', '/pricing', '/demo', '/status'].map((p) => `  <url><loc>${ctx.cfg.publicBaseUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n');
+    const urls = SITE_PAGES.filter((p) => p.sitemap).map((p) => `  <url><loc>${ctx.cfg.publicBaseUrl}${p.path}</loc></url>`).join('\n');
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
   });
   const mapProviders = mapProvidersFromEnv();
@@ -211,6 +213,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.setNotFoundHandler((req, reply) => {
     if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) {
       if (/^\/(app|admin|login|p\/|demo\/)/.test(req.url)) reply.header('x-robots-tag', 'noindex, nofollow'); // dashboards are never indexed
+      const page = sitePage(req.url.split(/[?#]/)[0].replace(/(.)\/$/, '$1'));
+      if (page) return reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(withPageMeta(readIndex(webDist), page, ctx.cfg.publicBaseUrl));
       return reply.sendFile('index.html');
     }
     return reply.code(404).send({ error: 'not_found' });
@@ -238,4 +242,12 @@ export async function buildApp(): Promise<FastifyInstance> {
     ctx.redis.disconnect();
   });
   return app;
+}
+
+/** Public website pages get their own title, description and canonical URL in the served HTML (S32), so
+ * crawlers and link previews see them without running the app. */
+let indexHtml: string | null = null;
+function readIndex(webDist: string): string {
+  if (indexHtml === null || process.env.NODE_ENV !== 'production') indexHtml = readFileSync(`${webDist}/index.html`, 'utf8');
+  return indexHtml;
 }

@@ -3,7 +3,7 @@ import SVGtoPDF from 'svg-to-pdfkit';
 import type { Sql } from 'postgres';
 import type { AnalyticsResult } from '#shared/analytics.ts';
 import { CATEGORICAL, PRINT_THEME, fmtNum, hbars, histogram, lineChart, trackPlot } from '#shared/charts.ts';
-import { computeAnalytics, type RunParams } from './analytics.ts';
+import { computeAnalytics, type JobConnection, type RunParams } from './analytics.ts';
 
 /**
  * PDF research report (ADR 0014), rendered by this event's worker from a fresh analytics snapshot,
@@ -15,6 +15,13 @@ export interface ReportParams extends RunParams {
 }
 
 const MAX_TRACK_POINTS = 1500;
+/**
+ * The movement figure draws at most this many points in total (S27 follow-up): 100 devices × 1500 points made the
+ * figure 150k vector points and the worker peaked at 190 of its 256 MiB on a full free-tier event. Per device:
+ * min(1500, budget / devices), at least 50.
+ */
+const FIGURE_POINT_BUDGET = 20_000;
+export const trackPointsPerDevice = (devices: number) => Math.max(50, Math.min(MAX_TRACK_POINTS, Math.floor(FIGURE_POINT_BUDGET / Math.max(1, devices))));
 const MAX_ALERT_ROWS = 100;
 const MAX_FIELDS_IN_REPORT = 6;
 const INK = '#0b0b0b';
@@ -47,20 +54,22 @@ export async function renderReport(sql: Sql, params: ReportParams, precomputed?:
 
   const extra = await sql.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async (tx: any) => {
     await tx.unsafe(`SET LOCAL statement_timeout = '30s'`);
+    const [{ n: deviceCount }] = await tx`SELECT count(*)::int AS n FROM devices`;
+    const perDevice = trackPointsPerDevice(deviceCount);
     const tracks = await tx`
       WITH pts AS (
         SELECT d.device_key, r.measured_at, r.lat, r.lon,
                row_number() OVER (PARTITION BY r.device_id ORDER BY r.measured_at, r.id) AS rn, count(*) OVER (PARTITION BY r.device_id) AS n
         FROM telemetry_raw r JOIN devices d ON d.id = r.device_id WHERE r.lat IS NOT NULL AND (${T}::boolean OR NOT r.is_test))
       SELECT device_key, n::int AS total, json_agg(json_build_array(lat, lon) ORDER BY measured_at) AS points
-      FROM pts WHERE n <= ${MAX_TRACK_POINTS} OR rn = 1 OR rn = n OR rn % ceil(n::numeric / ${MAX_TRACK_POINTS})::int = 0
+      FROM pts WHERE n <= ${perDevice} OR rn = 1 OR rn = n OR rn % ceil(n::numeric / ${perDevice})::int = 0
       GROUP BY device_key, n ORDER BY device_key`;
     const fences = await tx`SELECT name, ST_AsGeoJSON(geom)::json AS g FROM geofences ORDER BY name`;
     const alerts = await tx`
       SELECT a.kind, d.device_key, a.measured_at, a.message FROM alerts a JOIN devices d ON d.id = a.device_id
       WHERE (${T}::boolean OR a.measured_at >= ${new Date(params.windowStart)}) ORDER BY a.measured_at DESC, a.id DESC LIMIT ${MAX_ALERT_ROWS}`;
     const notes = await tx`SELECT n.at, n.text, d.device_key FROM annotations n LEFT JOIN devices d ON d.id = n.device_id ORDER BY n.at LIMIT 300`;
-    return { tracks, fences, alerts, notes };
+    return { tracks, fences, alerts, notes, perDevice };
   });
 
   const doc = new PDFDocument({
@@ -178,8 +187,8 @@ export async function renderReport(sql: Sql, params: ReportParams, precomputed?:
     const fences = extra.fences.map((f: any) => ({ name: f.name, ring: (f.g.coordinates?.[0] ?? []) as [number, number][] }));
     const tracks = extra.tracks.map((t: any) => ({ deviceId: t.device_key, points: t.points as [number, number][] }));
     svg(trackPlot({ theme: PRINT_THEME, label: 'Movement map', width: 520, height: 360, tracks, fences }), width, 360 * (width / 520));
-    const sampled = extra.tracks.some((t: any) => t.total > MAX_TRACK_POINTS);
-    p(`Measured positions only (no interpolation); open circle = first, filled = last position. No basemap is included.${sampled ? ` Tracks with more than ${MAX_TRACK_POINTS} positions are evenly sampled for drawing.` : ''}${tracks.length > CATEGORICAL.length ? ` Devices beyond the first ${CATEGORICAL.length} are drawn in grey.` : ''}`, { muted: true, size: 8 });
+    const sampled = extra.tracks.some((t: any) => t.total > extra.perDevice);
+    p(`Measured positions only (no interpolation); open circle = first, filled = last position. No basemap is included.${sampled ? ` Tracks with more than ${extra.perDevice} positions are evenly sampled for drawing.` : ''}${tracks.length > CATEGORICAL.length ? ` Devices beyond the first ${CATEGORICAL.length} are drawn in grey.` : ''}`, { muted: true, size: 8 });
     const moving = a.devices.filter((d) => d.distanceMeters !== null);
     if (moving.length) {
       h2('Distance and speed');
@@ -270,14 +279,14 @@ export async function renderReport(sql: Sql, params: ReportParams, precomputed?:
 }
 
 /** Claims and renders one pending report. Returns true if one ran. */
-export async function runPendingReport(sql: Sql): Promise<boolean> {
+export async function runPendingReport(sql: Sql, heavy: JobConnection = (fn) => fn(sql)): Promise<boolean> {
   const [job] = await sql`
     UPDATE reports SET status = 'running', started_at = now()
     WHERE id = (SELECT id FROM reports WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id, params`;
   if (!job) return false;
   try {
-    const { pdf, pages } = await renderReport(sql, job.params as ReportParams);
+    const { pdf, pages } = await heavy((db) => renderReport(db, job.params as ReportParams));
     await sql`UPDATE reports SET status = 'done', finished_at = now(), pdf = ${pdf}, bytes = ${pdf.length}, pages = ${pages} WHERE id = ${job.id}`;
   } catch (err) {
     const msg = (err as any)?.code === '57014' ? 'report queries exceeded their time limit' : `report failed: ${(err as Error).message}`.slice(0, 500);

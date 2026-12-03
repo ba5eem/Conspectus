@@ -1,8 +1,8 @@
 # Traefik static configuration, PRODUCTION EXAMPLE (ADR 0011, DEPLOYMENT.md).
-# Not used by the development stack and not yet validated against a real server.
-# Wildcard certificate via ACME DNS-01 with Azure DNS (conspectus.cyclebyte.dev delegated to an
-# Azure DNS zone, SPEC §0.11). Credentials come from the environment, never from git: a managed
-# identity (AZURE_AUTH_METHOD=msi) or a zone-scoped service principal. See DEPLOYMENT.md.
+# Used by compose.production.yaml; not used by the development stack.
+# Wildcard certificate via ACME DNS-01 with DigitalOcean DNS (conspectus.cyclebyte.dev delegated from
+# Squarespace to DigitalOcean with NS records, SPEC §0.14). The DO_AUTH_TOKEN comes from the server's
+# .env.production, never from git. See DEPLOYMENT.md.
 global:
   checkNewVersion: false
   sendAnonymousUsage: false
@@ -47,8 +47,13 @@ certificatesResolvers:
       # email: set TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL in the environment (kept out of git)
       storage: /letsencrypt/acme.json  # persistent volume, mode 600
       dnsChallenge:
-        provider: azuredns
-        resolvers: ["1.1.1.1:53", "8.8.8.8:53"]
+        provider: digitalocean
+        # The apex and wildcard challenges share one TXT name. lego's own propagation check kept timing out on the
+        # second value even though both were published (seen on the real server, S29b), so skip it and wait a
+        # fixed delay instead; Let's Encrypt queries the authoritative servers itself.
+        propagation:
+          disableChecks: true
+          delayBeforeChecks: 90s
 
 providers:
   file:

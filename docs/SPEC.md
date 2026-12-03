@@ -29,7 +29,7 @@ The full specification is a multi-month product. Work is delivered in milestones
 
 After M1 is complete, **stop**, write the Section 31 handoff scoped to M1, and ask which stretch milestone to do next. This overrides the instructions in Sections 3, 28 and 31 to continue automatically through all phases.
 
-**Stretch (not in M1; order to be chosen by the owner):** MQTT and WebSocket ingestion; LoRaWAN gateway adapters; historical playback; analytics; PDF reports; Excel, GeoJSON and Parquet exports and the full archive; event templates; public interactive demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles beyond owner; Prometheus and Grafana; full k6 benchmark suite; Terraform; Ansible; production deployment.
+**Stretch (not in M1; order to be chosen by the owner):** MQTT and WebSocket ingestion; LoRaWAN gateway adapters; historical playback; analytics; PDF reports; GeoJSON and Parquet exports and the full archive (Excel removed, §0.13); event templates; public interactive demo; PWA; admin dashboard; status page; feedback; IP allowlists; collaborator roles beyond owner; Prometheus and Grafana; full k6 benchmark suite; Terraform; Ansible; production deployment.
 
 **Scope-check rule.** Before starting any work that is outside the current milestone, or that you estimate at more than about 3 days of work or a large share of the remaining usage budget, stop and ask the owner in this form:
 
@@ -105,6 +105,21 @@ Ask only when the work actually reaches the point of needing it:
 - Production will run on **Azure**, not DigitalOcean. This overrides every DigitalOcean reference in this document (§0.6 DNS delegation and DNS-01 provider, §0.7 Terraform scope, §0.10, and the hosting references in the original specification below).
 - Read them as: an Azure Linux VM running Docker; `conspectus.cyclebyte.dev` delegated from Squarespace to an Azure DNS zone; Traefik DNS-01 with the Azure DNS provider; Terraform (plan-only) targeting Azure resources. The capacity target (about 2 vCPU / 4 GB, 2 concurrent events) is unchanged until the owner says otherwise.
 - What to ask for at production deployment: the Azure DNS zone delegation and credentials for DNS-01 (a service principal scoped to the zone, or a managed identity), plus SMTP credentials.
+
+### 0.12 Owner update (2026-12-02): finish the original specification
+
+- After the S19 requirements gap analysis (`docs/GAP-ANALYSIS.md`), the owner approved every essential gap for implementation as milestones **S20–S31** (see ROADMAP.md), to run autonomously without stopping between milestones. This replaces the "stop after each milestone and ask" rule in §0.1 for these milestones; the scope-check rule still applies to anything outside the approved gap analysis.
+- Preserve M0–S18: no rebuilds, rewrites or stack replacements. Additions only, plus fixes for the defects the audit found.
+- **No pushes to shared remotes** without authorization (this suspends the push/PR/merge part of §0.5 for S20–S31): work is committed locally, merged into the local `main`, and validated with the containerized test suites instead of GitHub CI.
+- Alert notifications stay in-app only. The five §25 repository packages are prepared as local folders and documented, never published.
+- S26 (design) is bounded by deliverables, not days: one full refinement pass and up to two corrective visual QA passes.
+- External dependencies (Azure, DNS, SMTP, map provider keys, hardware, live LoRaWAN servers) are documented and never block unrelated work.
+
+### 0.13 Owner update (2026-12-02): reporting interval and export formats
+
+- Free beta and public demo: one reading per device every 10 seconds at most, configurable by product tier; faster reporting is reserved for future paid tiers, shown as "coming soon" on the pricing page without committed limits or billing (ADR 0034).
+- **Native Excel (.xlsx) export is removed** from the product. JSON Lines (with the original payloads) is the primary raw telemetry format; CSV, GeoJSON and Parquet are provided for analysis and interoperability (spreadsheet tools open the CSV). This overrides the format list in Section 17 and the Excel mentions elsewhere.
+- Analytics, PDF reports and the complete archive must work for a full free-tier event, with live ingestion unaffected while they run (ADR 0035).
 
 ---
 
@@ -1276,12 +1291,13 @@ Support individual exports and a complete downloadable event archive.
 
 Supported formats should include:
 
-- Raw JSON or JSON Lines.
+- Raw JSON or JSON Lines (the primary raw format, with original payloads).
 - CSV.
-- Excel.
 - GeoJSON.
 - Parquet where appropriate.
 - PDF.
+
+(Native Excel export was removed by the owner, see §0.13.)
 
 Preserve all original accepted telemetry messages in their original payload representation, including fields not displayed in the dashboard.
 

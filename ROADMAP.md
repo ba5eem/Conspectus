@@ -144,6 +144,23 @@ M1 deliberate simplifications (see ADRs): path-based event URLs instead of subdo
 
 - Internal `/metrics` on the API (:9464), the orchestrator and Traefik; counts, durations and states only. `monitoring` profile with Prometheus (retention, alert rules) and Grafana (provisioned datasource and overview dashboard); smoke test in CI; tests. ADR 0025.
 
-## Stretch (owner picks the order)
+## S19: Requirements gap analysis (2026-12-02)
 
-k6 suite; Terraform; Ansible; production deployment.
+`docs/GAP-ANALYSIS.md` (concise) and `docs/REQUIREMENTS-AUDIT.md` (row-by-row evidence). Owner approved S20–S31 (SPEC §0.12). The former stretch items (k6, Terraform, Ansible, production preparation) are now S27 and S29; a real production deployment still needs owner authorization.
+
+## Remaining milestones (owner-approved, 2026-12-02)
+
+Item numbers refer to `docs/GAP-ANALYSIS.md`. Each milestone is done when its rows in `docs/REQUIREMENTS-AUDIT.md` are ✅ or documented ⛔.
+
+- **S20 Beta limits and lifecycle gaps** (1.1, 1.2, 2.11, 2.12, 2.15, basic rate limits). Acceptance: 3-day live limit, 100 active devices, one overlapping event per account and per-device/per-event message limits all enforced by the API with tests; preflight clearing removes only test data (test); signed receipts verify offline with the published key; kill-mid-provisioning and kill-mid-destruction tests pass; limits and a countdown shown in the UI.
+- **S21 Alert engine** (1.3, 1.4, 2.2, 2.3, 2.4). Acceptance: offline, dwell, proximity and custom-condition rules; severity, cooldown, persistence; acknowledge and resolve; enable/disable; late data never raises a current alert; expected reporting interval drives status; worker tests with hand-derived expectations; rule UI for every type.
+- **S22 Device onboarding and SDKs** (1.5–1.10). Acceptance: enrollment tokens (expiry, device limit, revocation, abuse tests); connectivity view; per-event connection page; OpenAPI plus contract test; Python and JavaScript SDKs tested against the stack in Docker; cURL, MQTT, ESP32, Arduino and Raspberry Pi examples labelled by validation level; QR provisioning without long-lived tokens.
+- **S23 Simulator and setup screens** (1.11, 2.1, 2.5–2.9, 2.14). Acceptance: researcher starts, pauses, resumes and stops simulations in the UI through the real pipeline under quotas, simulated devices labelled; live inspector; guided creation wizard; schema form editor; device panel charts; Overview tab; two new built-in templates.
+- **S24 Map tools** (1.12). Acceptance: layer switcher with unavailable states and attribution; clustering; per-device icons; measure distance and area; circle and rectangle drawing; waypoints and markers; GeoJSON and KML import with invalid-input tests; fit-to-devices; tile-failure fallback; provider configuration documented.
+- **S25 Capacity and scheduling** (1.13, 1.14, 2.13). Acceptance: availability calendar; alternatives on refusal; waiting list; confirmation and cancellation; reserved, opportunistic and emergency rates distinguished and tested; per-event storage quota; operator reservations view.
+- **S26 Design and usability** (2.16–2.18). Acceptance: the deliverables in SPEC §0.12 and the owner's S26 list; axe with no serious violations; screenshots at desktop, tablet and mobile in both themes reviewed and corrected (one pass plus up to two corrective passes).
+- **S27 Benchmarks** (1.15, 3.7, 3.8). Acceptance: containerized k6 profile; every listed workload recorded with environment and method, labelled local; provisioning-time cause identified; capacity defaults justified.
+- **S28 Security hardening** (3.5, 3.6). Acceptance: dependency audit, image scan and SBOM runnable in Docker; threat model; adversarial test suite; socket-proxy decision; template location consent enforced server-side.
+- **S29 Azure deployment preparation** (1.16, 3.1–3.4). Acceptance: production compose validated; Terraform validate/plan instructions (never applied); Ansible syntax-checked; runbooks, backups, upgrade/rollback, launch checklist; external requirements listed.
+- **S30 Portfolio and packages** (2.19, 2.20). Acceptance: portfolio README with diagrams and measured numbers; engineering case study; self-contained sdk, simulator and examples folders; publication steps documented, not executed.
+- **S31 Final integrated validation** (3.10). Acceptance: accelerated full-lifecycle acceptance run across protocols; full suite; visual checks; consolidated handoff.

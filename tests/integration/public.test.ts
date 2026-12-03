@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import WebSocket from 'ws';
 import { connectAsync } from 'mqtt';
-import { API, client, destroyAll, dockerExec, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { API, client, destroyAll, dockerExec, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Public read-only events and IP allowlists (ADR 0018). */
 const myIp = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)!.address;
@@ -25,6 +25,7 @@ describe('public events and IP allowlists', () => {
     await destroyAll(owner);
     const r = await owner.post('/api/events', { name: 'Open beach survey', slug: uniq('pub'), description: 'Public test', startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await owner.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number', unit: '°C' }, { name: 'secret', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon' } });
     token = (await owner.post(`/api/events/${ev.id}/devices`, { deviceId: 'pub-1', name: 'Buoy one' })).body.device.token;
     await owner.post(`/api/events/${ev.id}/devices`, { deviceId: 'manual-1', latitude: 10.5, longitude: 124 });

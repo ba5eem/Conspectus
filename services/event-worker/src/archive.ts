@@ -5,12 +5,11 @@ import type { Sql } from 'postgres';
 import yazl from 'yazl';
 import { ByteWriter, ParquetWriter, schemaFromColumnData } from 'hyparquet-writer';
 import { csvRow } from '#shared/csv.ts';
-import { csvHeader, csvLine, csvValues, jsonlLine, CSV_ENVELOPE } from '#shared/exportrows.ts';
+import { csvHeader, csvLine, jsonlLine } from '#shared/exportrows.ts';
 import { PRINT_THEME, hbars, histogram, lineChart, trackPlot } from '#shared/charts.ts';
 import type { AnalyticsResult } from '#shared/analytics.ts';
 import { computeAnalytics } from './analytics.ts';
-import { renderReport, type ReportParams } from './report.ts';
-import { xlsxStream } from './xlsx.ts';
+import { renderReport, trackPointsPerDevice, type ReportParams } from './report.ts';
 
 /**
  * Complete event archive (ADR 0015, spec §17). Built by this event's worker on its own small
@@ -27,7 +26,12 @@ export interface ArchiveParams extends ReportParams {
 
 export const CHUNK_BYTES = 1024 * 1024;
 export const ARCHIVE_TTL_HOURS = 24;
-const MAX_BYTES = Number(process.env.ARCHIVE_MAX_MB ?? 512) * 1024 * 1024;
+/**
+ * Archive size limit, from measurement (S27 follow-up, ADR 0035): a complete free-tier event (2.59 M readings,
+ * 1.72 GB database) produced a 217 MiB archive, about 12.6% of the database. An event that fills its 4 GiB storage
+ * quota would need ~520 MiB at that ratio; 768 MiB leaves ~1.5× for less compressible payloads.
+ */
+const MAX_BYTES = Number(process.env.ARCHIVE_MAX_MB ?? 768) * 1024 * 1024;
 const KEEP_DONE = 2;
 const BATCH = 2000;
 
@@ -63,15 +67,20 @@ function chunkSink(store: Sql, archiveId: number) {
   return { sink, result: () => ({ bytes: total, sha256: hash.digest('hex'), chunks: seq }) };
 }
 
-export async function buildArchive(pool: Sql, archiveId: number, params: ArchiveParams): Promise<{ bytes: number; sha256: string; files: FileEntry[] }> {
+/** pool: progress and zip chunks (light). heavy: one connection for analytics, the report and the snapshot reads. */
+export async function buildArchive(pool: Sql, archiveId: number, params: ArchiveParams, heavy: Sql = pool): Promise<{ bytes: number; sha256: string; files: FileEntry[] }> {
   const ev = params.event;
   const progress = (p: string) => pool`UPDATE archives SET progress = ${p} WHERE id = ${archiveId}`.catch(() => {});
 
   // Derived documents first (each uses its own snapshot; their generation time is recorded).
   await progress('computing analytics');
-  const analytics: AnalyticsResult = await computeAnalytics(pool, params);
+  let t = Date.now();
+  const analytics: AnalyticsResult = await computeAnalytics(heavy, params);
+  console.log(`archive ${archiveId}: analytics in ${((Date.now() - t) / 1000).toFixed(1)} s`);
   await progress('rendering report');
-  const report = await renderReport(pool, params, analytics);
+  t = Date.now();
+  const report = await renderReport(heavy, params, analytics);
+  console.log(`archive ${archiveId}: report in ${((Date.now() - t) / 1000).toFixed(1)} s`);
 
   const files: FileEntry[] = [];
   const { sink, result } = chunkSink(pool, archiveId);
@@ -83,6 +92,7 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
     const entry: FileEntry = { path, mediaType, description, bytes: 0, sha256: '' };
     const gen = async function* () {
       await progress(`writing ${path}`);
+      const started = Date.now();
       const h = createHash('sha256');
       for await (const part of produce()) {
         const b = typeof part === 'string' ? Buffer.from(part, 'utf8') : part;
@@ -97,12 +107,13 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
       const n = opts.notes?.();
       if (n?.length) entry.notes = n;
       files.push(entry);
+      if (Date.now() - started > 1000) console.log(`archive ${archiveId}: ${path} ${(entry.bytes / 1048576).toFixed(1)} MiB in ${((Date.now() - started) / 1000).toFixed(1)} s`);
     };
     zip.addReadStream(Readable.from(gen()), path, { mtime, compress: opts.compress ?? true });
   };
   const once = (s: string | Buffer) => async function* () { yield s; };
 
-  await pool.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async (tx: any) => {
+  await heavy.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async (tx: any) => {
     await tx.unsafe(`SET LOCAL statement_timeout = '300s'`);
     const [counts] = await tx`SELECT (SELECT count(*)::int FROM telemetry_raw) AS messages, (SELECT count(*)::int FROM telemetry_raw WHERE lat IS NOT NULL) AS positions,
       (SELECT count(*)::int FROM telemetry_raw WHERE is_test) AS test_messages, (SELECT count(*)::int FROM telemetry_raw WHERE payload_text IS NULL) AS no_original,
@@ -113,9 +124,18 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
     const fieldDefs: { name: string; type: string }[] = latest?.definition.fields ?? [];
     const fields = fieldDefs.map((f) => f.name);
     const numeric = fieldDefs.filter((f) => f.type === 'number' || f.type === 'integer').map((f) => f.name);
-    const rawCursor = () => tx`
-      SELECT d.device_key, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test, r.payload, r.payload_text, r.lat, r.lon
-      FROM telemetry_raw r JOIN devices d ON d.id = r.device_id ORDER BY r.measured_at, r.id`.cursor(BATCH);
+    // Ordered reads straight from (measured_at, id) with no sort (event migration 0014). Joining devices hid the
+    // index order from the planner, so device keys are mapped here; sorting is switched off only around these reads.
+    const keyOf = new Map((await tx`SELECT id, device_key FROM devices`).map((d: any) => [d.id, d.device_key]));
+    async function* ordered(query: () => any): AsyncGenerator<any[]> {
+      await tx`SET LOCAL enable_sort = off`;
+      try {
+        for await (const rows of query().cursor(BATCH)) { for (const r of rows) r.device_key = keyOf.get(r.device_id); yield rows; }
+      } finally { await tx`SET LOCAL enable_sort = on`; }
+    }
+    const rawCursor = () => ordered(() => tx`
+      SELECT r.device_id, r.message_id, r.measured_at, r.received_at, r.schema_version, r.is_test, r.payload, r.payload_text, r.lat, r.lon
+      FROM telemetry_raw r ORDER BY r.measured_at, r.id`);
     const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
     add('README.md', 'text/markdown', 'What is in this archive and how to read it.', once(readme(params, counts, latest?.version ?? null)));
@@ -129,13 +149,13 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
 
     let deviceRows = 0;
     add('devices.csv', 'text/csv', 'Registered devices with message counts. Device tokens are never exported.', async function* () {
-      yield csvRow(['device_id', 'name', 'description', 'manual_latitude', 'manual_longitude', 'registered_at', 'revoked_at', 'messages', 'first_measured_at', 'last_measured_at', 'groups']);
+      yield csvRow(['device_id', 'name', 'description', 'manual_latitude', 'manual_longitude', 'registered_at', 'revoked_at', 'messages', 'first_measured_at', 'last_measured_at', 'groups', 'simulated']);
       const rows = await tx`
-        SELECT d.device_key, d.name, d.description, d.manual_lat, d.manual_lon, d.created_at, d.revoked_at,
+        SELECT d.device_key, d.name, d.description, d.manual_lat, d.manual_lon, d.created_at, d.revoked_at, d.simulated,
                count(r.id)::int AS n, min(r.measured_at) AS first, max(r.measured_at) AS last,
                (SELECT string_agg(g.name, ';' ORDER BY g.name) FROM device_group_members m JOIN device_groups g ON g.id = m.group_id WHERE m.device_id = d.id) AS groups
         FROM devices d LEFT JOIN telemetry_raw r ON r.device_id = d.id GROUP BY d.id ORDER BY d.device_key`;
-      for (const r of rows) { deviceRows++; yield csvRow([r.device_key, r.name, r.description, r.manual_lat, r.manual_lon, r.created_at, r.revoked_at, r.n, r.first, r.last, r.groups ?? '']); }
+      for (const r of rows) { deviceRows++; yield csvRow([r.device_key, r.name, r.description, r.manual_lat, r.manual_lon, r.created_at, r.revoked_at, r.n, r.first, r.last, r.groups ?? '', r.simulated ? 'true' : 'false']); }
     }, { rows: () => deviceRows });
     add('device-groups.json', 'application/json', 'Device groups with their member device IDs.', async function* () {
       const groups = await tx`
@@ -154,16 +174,6 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
       yield csvHeader(fields);
       for await (const rows of rawCursor()) { csvRows += rows.length; yield rows.map((r: any) => csvLine(ev.slug, fields, r)).join(''); }
     }, { rows: () => csvRows });
-
-    let xlsxInfo: { rows: number[]; truncated: boolean[] } | null = null;
-    add('telemetry/telemetry.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Same rows and columns as telemetry.csv, as an Excel workbook (plus a Devices sheet).', async function* () {
-      const x = xlsxStream([
-        { name: 'Telemetry', header: [...CSV_ENVELOPE, ...fields, 'extra_json'], rows: (async function* () { for await (const rows of rawCursor()) yield rows.map((r: any) => csvValues(ev.slug, fields, r)); })() },
-        { name: 'Devices', header: ['device_id', 'name', 'description', 'revoked_at'], rows: (async function* () { yield (await tx`SELECT device_key, name, description, revoked_at FROM devices ORDER BY device_key`).map((d: any) => [d.device_key, d.name, d.description, d.revoked_at]); })() },
-      ]);
-      for await (const b of x.stream) yield b as Buffer;
-      xlsxInfo = await x.done;
-    }, { compress: false, rows: () => xlsxInfo?.rows[0], notes: () => (xlsxInfo?.truncated[0] ? [`Excel holds at most 1,048,575 data rows; ${counts.messages - xlsxInfo.rows[0]} rows are only in the CSV, JSONL and Parquet files.`] : []) });
 
     let pqRows = 0;
     add('telemetry/telemetry.parquet', 'application/vnd.apache.parquet', 'Every accepted message as a typed Parquet table: envelope, measured position, numeric schema fields (value_<field>) and the original payload JSON.', async function* () {
@@ -199,7 +209,7 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
     add('telemetry/locations.geojson', 'application/geo+json', 'Every measured position as a GeoJSON Point (WGS 84 longitude, latitude).', async function* () {
       yield '{"type":"FeatureCollection","features":[\n';
       let first = true;
-      const cur = tx`SELECT d.device_key, r.message_id, r.measured_at, r.is_test, r.lat, r.lon FROM telemetry_raw r JOIN devices d ON d.id = r.device_id WHERE r.lat IS NOT NULL ORDER BY r.measured_at, r.id`.cursor(BATCH);
+      const cur = ordered(() => tx`SELECT r.device_id, r.message_id, r.measured_at, r.is_test, r.lat, r.lon FROM telemetry_raw r WHERE r.lat IS NOT NULL ORDER BY r.measured_at, r.id`);
       for await (const rows of cur) {
         let s = '';
         for (const r of rows) {
@@ -244,12 +254,13 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
       add(`charts/${f.name}-trend.svg`, 'image/svg+xml', `${f.label}: mean per time bucket.`, svgOut(lineChart({ theme: PRINT_THEME, timeZone: ev.timezone, label: `${f.name} trend`, unit: f.unit, points: fr.trend.map((x) => ({ t: new Date(x.t).getTime(), v: x.mean, n: x.n })) })));
       add(`charts/${f.name}-histogram.svg`, 'image/svg+xml', `${f.label}: distribution.`, svgOut(histogram({ theme: PRINT_THEME, label: `${f.name} distribution`, unit: f.unit, bins: fr.histogram })));
     }
-    add('charts/movement.svg', 'image/svg+xml', 'Measured tracks and geofences (no basemap; sampled above 1500 points per device).', async function* () {
+    add('charts/movement.svg', 'image/svg+xml', 'Measured tracks and geofences (no basemap; evenly sampled like the report figure).', async function* () {
+      const per = trackPointsPerDevice(counts.devices);
       const tracks = await tx`
         WITH pts AS (SELECT d.device_key, r.measured_at, r.lat, r.lon, row_number() OVER (PARTITION BY r.device_id ORDER BY r.measured_at, r.id) AS rn, count(*) OVER (PARTITION BY r.device_id) AS n
                      FROM telemetry_raw r JOIN devices d ON d.id = r.device_id WHERE r.lat IS NOT NULL)
         SELECT device_key, json_agg(json_build_array(lat, lon) ORDER BY measured_at) AS points FROM pts
-        WHERE n <= 1500 OR rn = 1 OR rn = n OR rn % ceil(n::numeric / 1500)::int = 0 GROUP BY device_key ORDER BY device_key`;
+        WHERE n <= ${per} OR rn = 1 OR rn = n OR rn % ceil(n::numeric / ${per})::int = 0 GROUP BY device_key ORDER BY device_key`;
       const fences = await tx`SELECT name, ST_AsGeoJSON(geom)::json AS g FROM geofences ORDER BY name`;
       yield `<?xml version="1.0" encoding="UTF-8"?>\n${trackPlot({ theme: PRINT_THEME, label: 'Movement', tracks: tracks.map((t: any) => ({ deviceId: t.device_key, points: t.points })), fences: fences.map((f: any) => ({ name: f.name, ring: f.g.coordinates?.[0] ?? [] })) })}\n`;
     });
@@ -273,7 +284,7 @@ export async function buildArchive(pool: Sql, archiveId: number, params: Archive
         },
         completeness: {
           complete,
-          telemetryRowsExported: { jsonl: jsonlRows, csv: csvRows, parquet: pqRows, xlsx: xlsxInfo?.rows[0] ?? null, geojsonPositions: geoRows },
+          telemetryRowsExported: { jsonl: jsonlRows, csv: csvRows, parquet: pqRows, geojsonPositions: geoRows },
           notes: [
             'All files except analytics.json and report.pdf come from one consistent database snapshot (snapshotAt); analytics and the report were computed just before it.',
             `Analytics and report ${params.includeTest ? 'include' : 'exclude'} preflight test data; the telemetry files always contain everything, flagged by is_test.`,
@@ -310,10 +321,9 @@ This archive is yours: every accepted message is included in open formats, indep
 |---|---|
 | \`telemetry/raw-messages.jsonl\` | One JSON object per line: \`envelope\` (event, device_id, message_id, measured_at, received_at, schema_version, is_test) and \`payload\` exactly as the device sent it. |
 | \`telemetry/telemetry.csv\` | One row per message: envelope columns, one column per schema field (latest schema v${schemaVersion ?? '-'}), other payload fields as JSON in \`extra_json\`. UTF-8, RFC 4180. |
-| \`telemetry/telemetry.xlsx\` | The same table as an Excel workbook (timestamps as ISO 8601 text), plus a Devices sheet. |
 | \`telemetry/telemetry.parquet\` | Typed columns: device_id, message_id, measured_at and received_at (UTC timestamps), schema_version, is_test, position_lat/position_lon (measured, from the schema mapping), \`value_<field>\` for each numeric schema field, and \`payload_json\` (original payload). Snappy-compressed. |
 | \`telemetry/locations.geojson\` | Every measured position as a GeoJSON Point (WGS 84, [longitude, latitude]). |
-| \`devices.csv\` | Registered devices, manual locations, revocation, message counts. No credentials. |
+| \`devices.csv\` | Registered devices, manual locations, revocation, message counts, and whether a device was simulated by the platform (\`simulated\`). No credentials. |
 | \`device-groups.json\` | Device groups and their member devices. |
 | \`geofences.geojson\` | Geofence polygons. |
 | \`alerts.json\` | Geofence enter/exit and threshold alerts. |
@@ -342,9 +352,9 @@ export async function claimArchive(pool: Sql): Promise<{ id: number; params: Arc
   return job ? { id: Number(job.id), params: job.params as ArchiveParams } : null;
 }
 
-export async function runArchive(pool: Sql, job: { id: number; params: ArchiveParams }): Promise<void> {
+export async function runArchive(pool: Sql, heavy: Sql, job: { id: number; params: ArchiveParams }): Promise<void> {
   try {
-    const r = await buildArchive(pool, job.id, job.params);
+    const r = await buildArchive(pool, job.id, job.params, heavy);
     await pool`UPDATE archives SET status = 'done', finished_at = now(), expires_at = now() + ${`${ARCHIVE_TTL_HOURS} hours`}::interval,
       progress = null, bytes = ${r.bytes}, sha256 = ${r.sha256}, files = ${pool.json(r.files as any)} WHERE id = ${job.id}`;
     // Keep only the newest few finished archives.

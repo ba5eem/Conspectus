@@ -21,10 +21,12 @@ export function createApiMetrics(ctx: Ctx, rt: MetricsRuntime) {
   const httpRequests = reg.counter('conspectus_http_requests_total', 'HTTP requests handled by the API, by route pattern and status class.', ['method', 'route', 'status']);
   const httpDuration = reg.histogram('conspectus_http_request_duration_seconds', 'API response time by route pattern (WebSocket routes measure the upgrade only).', ['method', 'route'], LATENCY_BUCKETS);
   const ingest = reg.counter('conspectus_ingest_messages_total', 'Telemetry messages processed by the ingestion core, by protocol and result.', ['protocol', 'result'])
-    .init(...['rest', 'ws', 'mqtt', 'lorawan', 'demo'].flatMap((protocol) => ['accepted', 'rejected', 'duplicate'].map((result) => ({ protocol, result }))));
+    .init(...['rest', 'ws', 'mqtt', 'lorawan', 'demo', 'sim'].flatMap((protocol) => ['accepted', 'rejected', 'duplicate'].map((result) => ({ protocol, result }))));
 
   reg.gauge('conspectus_mqtt_clients', 'Connected MQTT device clients.', [], (g) => g.set({}, rt.mqttClients()));
   reg.gauge('conspectus_ws_ingest_connections', 'Open WebSocket ingestion connections.', [], (g) => g.set({}, rt.wsConnections()));
+  reg.gauge('conspectus_event_db_pool_recycles', 'Event database pools recycled by the watchdog since start (ADR 0034).', [], (g) => g.set({}, ctx.eventDbs.stats.recycled));
+  reg.gauge('conspectus_event_db_slow_probes', 'Watchdog probes that waited more than 5 s for an event database connection since start.', [], (g) => g.set({}, ctx.eventDbs.stats.slowProbes));
   reg.gauge('conspectus_live_subscribers', 'Open live dashboard sockets.', [], (g) => g.set({}, rt.liveSubscribers()));
 
   reg.gauge('conspectus_events', 'Events by lifecycle state (researcher and demo).', ['state', 'kind'], async (g) => {

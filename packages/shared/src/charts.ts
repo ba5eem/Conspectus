@@ -13,6 +13,10 @@ export const CSS_THEME: ChartTheme = { text: 'var(--text)', muted: 'var(--muted)
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** min/max without argument spreading (a spread of 150k track points overflows the call stack, S27 follow-up). */
+function lo(xs: Iterable<number>, init = Infinity): number { let m = init; for (const x of xs) if (x < m) m = x; return m; }
+function hi(xs: Iterable<number>, init = -Infinity): number { let m = init; for (const x of xs) if (x > m) m = x; return m; }
+
 export function fmtNum(v: number | null | undefined, digits = 2): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—';
   const a = Math.abs(v);
@@ -52,9 +56,9 @@ export function lineChart(o: { points: { t: number; v: number; n?: number }[]; u
   if (o.points.length === 0 || (o.emptyText && o.points.every((p) => p.v === 0))) return frame(w, h, `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${th.muted}">${esc(o.emptyText ?? 'No data')}</text>`, o.label, th);
   const ts = o.points.map((p) => p.t);
   const vs = o.points.map((p) => p.v);
-  const t0 = Math.min(...ts);
-  const t1 = Math.max(...ts) === t0 ? t0 + 1 : Math.max(...ts);
-  const yt = niceTicks(o.zeroBased ? Math.min(0, ...vs) : Math.min(...vs), Math.max(...vs, o.zeroBased ? 1 : -Infinity));
+  const t0 = lo(ts);
+  const t1 = hi(ts) === t0 ? t0 + 1 : hi(ts);
+  const yt = niceTicks(o.zeroBased ? lo(vs, 0) : lo(vs), hi(vs, o.zeroBased ? 1 : -Infinity));
   const y0 = yt[0];
   const y1 = yt[yt.length - 1] === y0 ? y0 + 1 : yt[yt.length - 1];
   const X = (t: number) => m.l + ((t - t0) / (t1 - t0)) * (w - m.l - m.r);
@@ -77,7 +81,7 @@ export function histogram(o: { bins: { from: number; to: number; count: number }
   const h = o.height ?? 160;
   const m = { l: 40, r: 12, t: 10, b: 24 };
   if (!o.bins.length) return frame(w, h, `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="${th.muted}">No data</text>`, o.label, th);
-  const max = Math.max(...o.bins.map((b) => b.count), 1);
+  const max = hi(o.bins.map((b) => b.count), 1);
   const yt = niceTicks(0, max).filter((v) => Number.isInteger(v));
   const top = Math.max(yt[yt.length - 1], 1);
   const bw = (w - m.l - m.r) / o.bins.length;
@@ -102,7 +106,7 @@ export function hbars(o: { items: { label: string; value: number; display?: stri
   const vw = 70;
   const h = Math.max(o.items.length * row + 4, 24);
   if (!o.items.length) return frame(w, 24, `<text x="0" y="16" fill="${th.muted}">None</text>`, o.label, th);
-  const max = o.max ?? Math.max(...o.items.map((i) => i.value), 1);
+  const max = o.max ?? hi(o.items.map((i) => i.value), 1);
   let s = '';
   o.items.forEach((it, i) => {
     const y = i * row + 2;
@@ -136,8 +140,8 @@ export function trackPlot(o: {
   const pad = 28;
   const all: [number, number][] = [...o.tracks.flatMap((t) => t.points), ...(o.fences ?? []).flatMap((f) => f.ring.map(([lon, lat]) => [lat, lon] as [number, number]))];
   if (!all.length) return frame(w, 60, `<text x="0" y="20" fill="${th.muted}">No positions recorded.</text>`, o.label, th);
-  let s0 = Math.min(...all.map((p) => p[0])), n0 = Math.max(...all.map((p) => p[0]));
-  let w0 = Math.min(...all.map((p) => p[1])), e0 = Math.max(...all.map((p) => p[1]));
+  let s0 = lo(all.map((p) => p[0])), n0 = hi(all.map((p) => p[0]));
+  let w0 = lo(all.map((p) => p[1])), e0 = hi(all.map((p) => p[1]));
   const k = Math.cos((((s0 + n0) / 2) * Math.PI) / 180) || 1;
   const minSpan = 0.001;
   if (n0 - s0 < minSpan) { const c = (n0 + s0) / 2; s0 = c - minSpan / 2; n0 = c + minSpan / 2; }

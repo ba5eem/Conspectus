@@ -49,7 +49,7 @@ Source: `tests/integration/lifecycle.test.ts` prints a `MEASUREMENTS` line on ev
 | Provisioning (wall clock from API request) | 4.1–7.2 s | Includes the orchestrator wake-up |
 | Teardown (orchestrator, `teardown_ms`) | 0.3–2.9 s | Remove worker, DB container, volume, network; verify each with 404; purge Redis |
 | Teardown (wall clock from API request) | 0.5–3.8 s | |
-| Event DB container memory | ~112 MiB (limit 192 MiB) | `shared_buffers=32MB`, `max_connections=20`, PostGIS loaded; after ingest |
+| Event DB container memory | ~112 MiB (limit 192 MiB; 256 MiB since S27) | `shared_buffers=32MB`, `max_connections=20`, PostGIS loaded; after ingest |
 | Event worker memory | 28–34 MiB (limit 128 MiB) | |
 | **Per-event total** | **~145 MiB** | |
 | Control plane under test load | ~270 MiB | api 48, orchestrator 42, postgres 83, valkey 33, mailpit 33 MiB |
@@ -80,6 +80,140 @@ Traefik memory after the full suite: about 22 MiB (limit 96 MiB). API about 58 M
 
 Idle, after the metrics and monitoring tests: Prometheus about 67 MiB (limit 192 MiB, 13 PIDs). Grafana 13 about 230–245 MiB (limit 320 MiB, about 144 PIDs) with `GOMEMLIMIT=200MiB`; without the soft limit it grew to its 256 MiB cgroup limit and hit the 128 PID limit, which broke its healthcheck. API and orchestrator RSS stayed about 55 and 49 MiB with metrics on. The Grafana image takes about 1.3 GB on disk.
 
+### S27: Benchmarks (2026-12-02)
+
+**Labelled local:** Docker Desktop 29.10 on an Apple Silicon Mac (linuxkit 7.0 arm64 VM, 8 vCPU, 3.8 GiB), not the 2 vCPU / 4 GB Azure target. CPU is reported in cores used, so it can be compared with a 2-vCPU budget. Method, decisions and capacity defaults: [ADR 0033](docs/adr/0033-benchmarks-and-capacity-defaults.md).
+
+```bash
+docker compose up -d                       # the stack, with no other live events (they hold capacity)
+sh scripts/bench.sh                        # every workload, about 45 min; or name some: sh scripts/bench.sh steady1s burst
+DURATION_S=60 HISTORY_MESSAGES=20000 PROVISION_TRIALS=1 sh scripts/bench.sh   # quicker
+```
+
+**Method.** k6 2.4.0 (profile `bench`, 1 CPU / 512 MiB) sends all traffic through Traefik using an open arrival-rate model. A driver in the `test` image creates each workload's event with a schema (lat, lon, temp, battery), 100 devices, one geofence and one threshold rule, so the worker does representative work. It samples every Conspectus container (CPU, memory without page cache) and each event's queue depth every 2 s, then waits for the queue to drain and records database growth. Dashboard latency is the time from a reading's timestamp (devices stamp readings as they send them) to the live snapshot that first shows it. Each steady workload runs for 3 minutes. Source: `artifacts/bench/final/` (git-ignored). Totals cover the platform containers only (not k6, the driver or stress containers).
+
+| Workload | Sent | Stored | 429 | 5xx | Ingest p50 / p95 / p99 ms | Dashboard p50 / p95 ms | Stack cores med / p95 | Stack memory med / max MiB | Max queue | DB growth MiB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100 devices every 5 s | 3,601 | 3,601 | 0 | 0 | 5.1 / 7.7 / 10 | – | 0.23 / 0.33 | 480 / 498 | 6 | 3.4 |
+| 100 devices every 1 s | 18,001 | 18,001 | 0 | 0 | 1.9 / 3.1 / 4.5 | – | 0.38 / 0.47 | 462 / 474 | 33 | 16 |
+| … plus 20 live dashboards | 18,001 | 18,001 | 0 | 0 | 1.7 / 5.8 / 17 | 120 / 213 | 0.38 / 0.45 | 473 / 486 | 33 | 15.3 |
+| Two events, 100 devices each at 1 s | 36,002 | 36,002 | 0 | 0 | 2.0 / 3.4 / 5.3 | – | 0.62 / 0.73 | 649 / 664 | 67 | 31.5 |
+| … at 1 s with the public demo running | 18,001 | 18,001 | 0 | 0 | 1.8 / 3.4 / 5.9 | 116 / 208 | 0.41 / 0.49 | 665 / 687 | 33 | 15.2 |
+| Bursts (2,500 then 10,000 readings at once, over 5 s background) | 14,501 | 7,299 | 74 | 0 | 4.9 / 42 / 75 | – | 0.21 / 0.41 | 471 / 501 | 1,612 | 8.3 |
+| Reconnect storm (WebSocket, 100 devices offline 60 s, then flush) | 11,800 | 11,800 | 1,601 retried | 0 | ack 19 / 49 / 57 | – | 0.15 / 0.47 | 552 / 586 | 2,600 | 14.9 |
+| Large history (100k stored) + 10 viewers + 10 playback readers | 3,578 | 3,578 | 0 | 0 | 1,087 / 2,882 / 3,708 | 728 / 3,847 | 0.19 / 1.28 | 474 / 625 | 40 | 0.6 |
+| Large history + report, archive, analytics + 12 export downloads | 3,583 | 3,583 | 0 | 0 | 4.4 / 9.9 / 4,273 | – | 0.24 / 0.75 | 621 / 716 | 83 | 25.4 |
+
+Notes:
+- **Bursts:** the 10,000-reading burst exceeds the event cap (3,000 per 10 s). 74 requests (one per device, 100 readings each) were refused with 429 and nothing from them was stored; clients retry (the SDKs do). The 2,500 burst was fully accepted. The queue peaked at 1,612 and drained within seconds.
+- **Reconnect storm:** 6,000 buffered readings arrive at once. WebSocket reconnects took 80 ms median (p95 155 ms). Rate-limit replies were retried with jitter and every reading was stored. Time to flush a device's buffer varies with how retries line up with the 10 s windows: p50 3.6 s, p95 17.4 s, max 18 s in this run (0.56 / 1.9 / 11.9 s in the previous full run).
+- **Large history:** 101,500 messages loaded at the event cap in 344 s (295 msg/s sustained; the worker drained the queue 2 s after the last request). Under 10 continuous playback readers, the event database sits at its 1-CPU limit: per-request p50 (p95): state 0.5 s (2.6 s), history tracks 1.4 s (2.4 s), summary 0.9 s (2.2 s), state at time t 0.17 s (1.1 s), and ingestion 1.1 s (2.9 s). There were no errors (before the S27 fix every tracks request for this 100-device event returned 413), and nothing was lost or refused.
+- **Jobs on 100k messages** (requested together, while 12 export downloads ran): analytics 6.9 s; archive 30.6 s (20.5 MiB); PDF report 36.7 s (21 pages, run after the archive by design). Worker peak 204 MiB (limit 256), event DB peak 220 MiB (limit 256; the rest of its usage is page cache). Export downloads (JSONL, CSV, GeoJSON of ~105k rows): 3.2 s median, 4.7 s max.
+- **Storage:** about 1 KB per stored message (100k messages = 100 MB database; `telemetry_raw` about 800 B per row with the original payload text and indexes).
+- **Per-event memory** while ingesting 100 msg/s: event DB about 140 MiB, worker about 50 MiB. With dashboards open the API grows by a few MiB.
+
+**Provisioning and teardown** (orchestrator `provision_ms`, phases from the audit entry and container logs; 3 or 4 trials each):
+
+| Load during provisioning | Before S27 (one run) | After (final run), median (range) | initdb ms | Teardown ms |
+|---|---|---|---|---|
+| none | 4,880 | 3,657 (2,799–5,292); 1,683 (1,487–2,124) in the quieter preceding run | 1,880 / 787 | 389 |
+| two at once | 4,920 (second waits: 12 s wall) | 6,393 (3,100–8,504) | 3,771 | 373 |
+| 100 msg/s ingestion on another event | 4,833 | 3,760 (2,950–7,906) | 1,109 | 387 |
+| 6 of 8 CPUs saturated | 5,391 | 3,478 (2,933–3,557) | 1,876 | 503 |
+| all 8 CPUs saturated | 6,147 | 6,008 (5,070–24,366) | 3,507 | 1,251 |
+| two fsync-heavy disk writers | – | **36,884 (24,054–52,550)** | **17,670** | 8,873 |
+| 2.2 GiB memory pressure | – | 1,674 (1,238–1,929) | 803 | 271 |
+
+Disk contention explains the slow provisioning seen in earlier local test runs (5–83 s): `initdb` is fsync-bound. Before S27 the DB and worker health phases added about 2 s of polling latency and a serial worker start; both are fixed (ADR 0033). The final run came straight after the regression and browser suites, and its higher idle figures (initdb 1.9 s instead of 0.8 s) show the same disk sensitivity.
+
+**Defects found and fixed in S27** (details in ADR 0033): Playback returned 413 for events with about 100 devices; event-database backends were OOM-killed under concurrent report, archive and exports (all connections reset); the event worker was OOM-killed building a report or an archive for 100 devices. A one-off 11-minute stall of one event's database connections (1 of 3 history runs; not reproduced since) is recorded as an open issue.
+
+### S27 follow-up: free-tier scale, Playback vs ingestion, browser map (2026-12-02)
+
+**Labelled local** (same Docker Desktop VM as S27). Decisions: [ADR 0034](docs/adr/0034-tiers-reporting-interval-and-full-scale-fixes.md).
+
+```bash
+docker compose run --rm -v "$PWD/artifacts/bench:/bench" test node tests/performance/driver.ts fill /bench/free72   # full free-tier event + endpoint probe
+docker compose --profile e2e run --rm -e PERF=1 [-e PERF_OFFLINE=1] -e PERF_SETUP=/bench/free72/setup.json -e PERF_OUT=/bench/free72 \
+  -v "$PWD/artifacts/bench:/bench" e2e npx playwright test -c tests/e2e/playwright.config.ts map-perf                  # browser map
+sh scripts/bench.sh free10s           # new workloads: free10s, freehistory (PLAYBACK_USERS, STRESS_READERS)
+```
+
+**Full free-tier event.** The driver writes a complete free-tier dataset directly into a bench event's database: 100 devices × 72 h × one reading per 10 s = **2,592,000 readings**, shaped like ingested and processed rows (123-byte payloads, original text, positions), chronological across devices. Pushing that through the API would take hours at the event cap. Database size: **1.72 GB** (about 655 bytes per reading with indexes), within the 4 GiB quota with 2.4× headroom.
+
+| Endpoint on the full event (single request, warm) | Before | After |
+|---|---|---|
+| `GET /state` (every live snapshot) | 130–150 ms | 2–5 ms (accepted count kept in the API) |
+| `GET /history/summary` (opening Playback) | **500**, timed out at 5 s | 0.9–1.8 s |
+| `GET /history/tracks`, full range, maxPoints 3000 | 3.7–5.0 s, some 500s | 3.3–5.7 s, 15 s limit (no failures) |
+| `GET /inspector` (Setup tab) | **over 5 minutes** | 6–46 ms (event migration 0013) |
+| state at t, alerts, telemetry page, device series, capacity | 2–150 ms | unchanged |
+| Exports of the whole event | – | JSONL 821 MiB in 14 s, CSV 284 MiB in 17 s, GeoJSON 586 MiB in 9 s |
+
+**Ingestion while researchers use Playback** (full event; 100 devices at 10 s through Traefik; 5 live dashboards; 5 Playback users opening (summary + full-range tracks) and scrubbing every 2 s; 3 min):
+
+| Run | Stored / sent | Ingest p50 / p95 / p99 ms | Dashboard p50 / p95 ms | Playback reads p50 / p99 |
+|---|---|---|---|---|
+| Shared pool, before the fixes | 66 / 630 (564 failed after 60 s) | 60,000 (timeouts) | – | 5 s / 60 s |
+| After all fixes | **1,801 / 1,801** | **7.5 / 26 / 45** | 184 / 287 | 14 ms / 8.2 s (queued tracks) |
+| … plus 10 stress readers hitting every history endpoint every second | **1,201 / 1,201** | **11 / 48 / 114** | 208 / 296 | 7 ms / 6.6 s; 5 queue-full 503s |
+
+The S27 "large history" run (10 stress readers, 100k readings) had ingest p50 1,087 ms; this one has 25× the data and ingestion is unaffected. The event database sat at its 1-CPU limit during the stress run (p50 0.86 cores).
+
+**Browser map with 100 devices** (headless Chromium in the e2e container, software WebGL via SwiftShader: a pessimistic floor, not a user's GPU; Map tab of the full event; free-tier traffic):
+
+| Phase | OpenFreeMap basemap | Offline grid, before throttle | Offline grid, after throttle |
+|---|---|---|---|
+| Open to live map | 3.4–9.0 s | 13.4 s | 8.1 s |
+| Idle | 53–56 fps | 55 fps | 57 fps |
+| Pan/zoom, no updates | 12.6 fps | 31 fps | 21 fps |
+| Live updates at 10 readings/s | 12–30 fps | 19.7 fps, 2.5 s long tasks/min | **36.3 fps, 1.7 s long tasks/min** |
+| All 100 devices update at once | 46–49 fps | 57 fps | 55 fps |
+| Pan/zoom during updates | 4.3–4.7 fps | 13.1 fps | 13.9 fps |
+| JS heap start → end | 25 → 25 MiB | 17 → 17 MiB | 16 → 16 MiB |
+
+With the real basemap, software rendering of tiles dominates and varies from run to run (it depends on which tiles are fetched). The offline grid isolates Conspectus' own layers and UI. Live snapshots were about 3.5 per second before the throttle (at most one per second per event since this follow-up, ADR 0034). No memory growth across a 2.5-minute run.
+
+**Background jobs at full free-tier size: fixed** (owner-approved, [ADR 0035](docs/adr/0035-background-jobs-at-full-scale.md)). Earlier in this follow-up, analytics, the PDF report and the complete archive failed on the full event (30 s limit; event database OOM kills). The results after the fix are below.
+
+**Database stall (S27).** Not reproduced by the exact original sequence, by the same load, or by detaching and re-attaching the API from the event network (sockets fail immediately and the pool reconnects; requests 14–40 ms throughout). Safeguards are in place (ADR 0034).
+
+### Background jobs at full free-tier scale (2026-12-02)
+
+**Labelled local.** Dataset: the 2.59 M-reading free-tier event (`driver.ts fill`). Memory: cgroup `memory.stat` anonymous and current memory sampled every 0.2–0.25 s in the event database and worker containers. Per query: peak private memory measured as `VmHWM − RssFile − RssShmem` in a fresh backend.
+
+| Analytics query on 2.59 M readings | Time | Peak private memory |
+|---|---|---|
+| Per-device intervals and gaps (window + percentiles) | 4.1 s | ~28 MiB (127 MB sort spilled to disk) |
+| Positions: distance, derived speed | 6.3 s | 74 MiB |
+| Field statistics (GROUPING SETS percentiles) | 3.5 s | 28 MiB |
+| Outliers | 2.3 s | 27 MiB |
+| Battery, before (array_agg of every reading) | 8.6 s | 51 MiB |
+| Geofence time inside | 3.6 s | 46 MiB |
+| Overview, before (`count(DISTINCT)`) | 1.9 s | 62 MiB |
+| Coverage hull, before (one collection, or per device hashed or sorted) | – | **database OOM-killed** |
+| Worker migrations at startup, before (kept by the main connection for its lifetime) | – | **81 MiB, permanently** |
+
+| Job on the full event (alone) | Before | After |
+|---|---|---|
+| Analytics | failed (30 s limit, then OOM with longer limits) | **54 s**, DB anon max 144 MiB, no OOM |
+| PDF report | failed (worker restart, then call-stack overflow) | **63 s**, 16 pages, worker 190 → 113 MiB after the figure budget |
+| Complete archive | failed (OOM) | **391–401 s, 217 MiB**, DB anon max 128 MiB (was 186–205) |
+
+**All three requested together, with live free-tier ingestion for 15 minutes** (100 devices every 10 s through Traefik, 20 live dashboards; 3 heavy jobs run one at a time in the background):
+
+| | Result |
+|---|---|
+| Analytics / report / archive | done in 60 s / 120 s (60 s waiting) / 530 s; archive 217 MiB |
+| Archive parts | analytics 60 s, report 6 s (reuses analytics), JSONL 822 MiB in 87 s, CSV 284 MiB in 84 s, Parquet 129 MiB in 117 s, GeoJSON 530 MiB in 50 s |
+| OOM kills / worker restarts | 0 / 0; DB anon max 125 MiB, worker 113 MiB |
+| Ingestion | 9,001 / 9,001 stored; p50 5.4 ms, p95 17 ms, p99 37 ms, max 215 ms |
+| Dashboard update latency | p50 259 ms, p95 1.4 s, p99 12.5 s, max 15.9 s (processing lags while a heavy query holds the event database's single CPU) |
+
+Archive quota: 768 MiB (was 512). The full free-tier event's archive is 217 MiB (12.6% of its 1.72 GB database); an event filling its 4 GiB storage quota would need ~520 MiB at that ratio.
+
+Ordered export read of all 2.59 M rows: 27.3 s with 961 MB of temp files (sort) → 21.5 s with none (index `(measured_at, id)`, event migration 0014).
+
 ### M1 test inventory
 
 `docker compose run --rm test`: **171 tests in 32 files, all passing** (about 2 min locally). The TLS tests (MQTTS, HTTPS, WSS through Traefik) need `sh scripts/dev-certs.sh` first; CI runs it, and those tests are skipped (and reported) without the CA. The routing suite includes one deliberate 65 s idle wait.
@@ -105,7 +239,7 @@ Idle, after the metrics and monitoring tests: Prometheus about 67 MiB (limit 192
 | `unit/charts.test.ts` | SVG chart builders: ticks, number formatting, escaping, tooltips, empty states |
 | `integration/analytics.test.ts` | Analytics with hand-derived expectations: intervals, gaps, availability formula, loss (regular vs irregular), distance, derived speed, battery rate, field stats/histogram/trend, z-score and IQR outliers, geofence time with gap cap, alert breakdowns, spatial grid, preflight exclusion, single active run, JSON download, owner-only, validation |
 | `integration/reports.test.ts` | PDF reports: worker generation, single active job, inline/attachment headers, page-count range, decoded text for every section, data and honest labels (provisional, silent devices, time zone, no tokens), owner-only, file-name validation |
-| `integration/archive.test.ts` | Event archive: worker build, single job, download size and SHA-256, unzip, layout, manifest checksums and completeness, original payload key order, CSV quoting, Parquet read-back, Excel rows, GeoJSON, alerts, annotations, analytics, report, diagnostics, credential scan, 24 h expiry (410), delete, owner-only, GeoJSON export |
+| `integration/archive.test.ts` | Event archive: worker build, single job, download size and SHA-256, unzip, layout, manifest checksums and completeness, original payload key order, CSV quoting, Parquet read-back, no Excel (removed, SPEC §0.13), GeoJSON, alerts, annotations, analytics, report, diagnostics, credential scan, 24 h expiry (410), delete, owner-only, GeoJSON export |
 | `unit/lorawan.test.ts` | DevEUI normalization, Cayenne LPP reference vectors and round trip, TTN and ChirpStack mapping, retries, ignored events, invalid bodies |
 | `integration/lorawan.test.ts` | LoRaWAN webhooks: DevEUI registration, TTN and ChirpStack end to end, duplicates on retry, Cayenne LPP decoder, unknown DevEUI (202), schema rejection, 400s, token auth matrix, owner-only, event-host route, simulator as both servers |
 | `integration/collaborators.test.ts` | Roles: invitation email, shared listing with role, observer allow and deny matrix, administrator rights and limits, invite validation, role change and re-invite, revocation (404, live socket 4401), audit trail, strangers 404 |
@@ -127,3 +261,11 @@ Idle, after the metrics and monitoring tests: Prometheus about 67 MiB (limit 192
 - No alert is driven into a firing state by a test. Rules are checked for load health and valid expressions only.
 - Code expiry (10 min) isn't exercised in real time; it's enforced by the `expires_at > now()` query.
 - Recovery after an orchestrator crash mid-provision depends on lease expiry (3 min). The code path exists, but no automated test kills the orchestrator mid-run.
+
+## Visual review and accessibility (S26)
+
+```bash
+docker compose --profile e2e run --rm -e VISUAL=1 -v "$PWD/artifacts/visual:/app/test-results" e2e npx playwright test -c tests/e2e/playwright.config.ts visual
+```
+
+Seeds a realistic event, captures landing, dashboard and six event tabs at 1440×900, 834×1112 and 390×844 in light and dark themes (36 images plus status and demo), and runs axe (WCAG 2 A/AA) on five pages; serious or critical violations fail the test. Last result (2026-12-02): screenshots reviewed, no serious or critical violations. Selected screenshots are in `docs/screenshots/`.

@@ -1,4 +1,5 @@
 import { Aedes, type Client } from 'aedes';
+import { diagnoseToken, noteConnection } from './routes/onboarding.ts';
 import { createServer, type Server, type Socket } from 'node:net';
 import { normalizeIp } from './ipallow.ts';
 import { createServer as createTlsServer } from 'node:tls';
@@ -91,8 +92,13 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
           if (e instanceof HttpError) return done(authError(e.status === 409 || e.status === 403 ? 5 : 4, e.status === 403 ? 'not authorized from this network' : 'bad credentials'), null);
           throw e;
         }
-        const device = await authenticateDevice(ctx.eventDbs.get(ev), token);
-        if (!device) return done(authError(4, 'bad credentials'), null);
+        const device = await authenticateDevice(ctx.eventDbs.get(ev, 'ingest'), token);
+        if (!device) {
+          const why = await diagnoseToken(ctx.eventDbs.get(ev, 'ingest'), token);
+          void noteConnection(ctx, ev.id, why.deviceKey, 'mqtt', why.reason);
+          return done(authError(4, 'bad credentials'), null);
+        }
+        void noteConnection(ctx, ev.id, device.device_key, 'mqtt');
         const t = mqttTopics(slug, device.device_key);
         sessions.set(client, { eventId: ev.id, slug, ip, device, telemetry: t.telemetry, ack: t.ack });
         done(null, true);
@@ -120,7 +126,7 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
       (async (): Promise<IngestSummary> => {
         const ev = await resolveLiveEvent(ctx, s.slug, s.ip);
         if (ev.id !== s.eventId) throw new HttpError(409, 'event_changed');
-        const db = ctx.eventDbs.get(ev);
+        const db = ctx.eventDbs.get(ev, 'ingest');
         if (!(await deviceStillValid(db, s.device))) throw new HttpError(401, 'device_revoked');
         let body: unknown;
         let parsed = true;
@@ -145,6 +151,10 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
         (err) => {
           // No acknowledgement: the client disconnects and (QoS >= 1) redelivers after reconnecting.
           if (!(err instanceof HttpError)) log.warn({ code: err?.code }, 'mqtt ingest failed');
+          if (err instanceof HttpError && err.status === 429) {
+            broker.publish({ cmd: 'publish', topic: s.ack, qos: 0, dup: false, retain: false,
+              payload: Buffer.from(JSON.stringify({ error: 'rate_limited', message: err.message, retry_after_s: err.extra.retryAfterSeconds })) }, () => {});
+          }
           cb(err instanceof Error ? err : new Error(String(err)));
         },
       );
@@ -162,7 +172,7 @@ export async function startMqtt(ctx: Ctx, log: FastifyBaseLogger, trustsProxy: (
       if (!s) continue;
       try {
         const ev = await resolveLiveEvent(ctx, s.slug, s.ip);
-        if (ev.id !== s.eventId || !(await deviceStillValid(ctx.eventDbs.get(ev), s.device))) c.close();
+        if (ev.id !== s.eventId || !(await deviceStillValid(ctx.eventDbs.get(ev, 'ingest'), s.device))) c.close();
       } catch (e) {
         if (e instanceof HttpError) c.close();
       }

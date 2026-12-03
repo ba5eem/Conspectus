@@ -9,13 +9,15 @@ import { API } from '../helpers.ts';
 describe('web app (landing page + map bundle)', () => {
   it('serves the branded landing page shell and assets', async () => {
     const html = await (await fetch(`${API}/`)).text();
-    expect(html).toContain('<title>Conspectus</title>');
+    expect(html).toContain('<title>Conspectus: on-demand IoT monitoring and research infrastructure</title>');
+    expect(html).toContain('og:title');
     expect(html).toContain('favicon.svg');
     const scripts = [...html.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
     const styles = [...html.matchAll(/href="(\/assets\/[^"]+\.css)"/g)].map((m) => m[1]);
     expect(scripts.length).toBeGreaterThan(0);
     const js = (await Promise.all(scripts.map(async (s) => (await fetch(`${API}${s}`)).text()))).join('\n');
     expect(js).toContain('Observe. Analyze. Discover.');
+    expect(js).toContain('Your entire field operation. One unified view.');
     expect(js).toContain('https://tiles.openfreemap.org/styles/liberty');
     expect(js).toContain('maplibre');
     expect(js).toContain('device-detail');

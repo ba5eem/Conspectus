@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Readable } from 'node:stream';
 import { analyticsParamsSchema } from '#shared/analytics.ts';
-import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { HttpError, rateLimit, parseBody, type Ctx } from '../context.ts';
 import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
 
@@ -26,6 +26,8 @@ export function registerArchives(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/events/:id/archives', async (req, reply) => {
     const { user, ev, db } = await scope(req);
+    // Export and analytics workload limits (S25): bounded per event per hour, on top of one-at-a-time.
+    if (!(await rateLimit(ctx.redis, `rl:job:archives:${ev.id}`, 6, 3600))) throw new HttpError(429, 'rate_limited', 'too many archives requests for this event in the last hour', { retryAfterSeconds: 600 });
     const p = parseBody(analyticsParamsSchema, req.body ?? {});
     const [active] = await db.unsafe(`SELECT ${COLS} FROM archives WHERE status IN ('pending', 'running') ORDER BY id LIMIT 1`);
     if (active) { reply.code(200); return { archive: dto(active), note: 'an archive is already being built' }; }

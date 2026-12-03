@@ -1,0 +1,326 @@
+# Conspectus PRODUCTION stack (S29, ADR 0037, DigitalOcean: ADR 0038). Prepared and validated with `docker compose config`; NOT yet
+# deployed. Runbook: DEPLOYMENT.md. Images are built on the server from a tagged checkout; nothing is pushed
+# to a registry.
+#
+#   cp .env.production.example .env.production   # fill in on the server, chmod 600, never commit
+#   docker compose -f compose.production.yaml --env-file .env.production build
+#   docker compose -f compose.production.yaml --env-file .env.production up -d --wait
+#
+# Differences from the development compose.yaml: runtime image (production dependencies only), no Mailpit,
+# test, e2e, simulator or tools services, no loopback dev ports, production Traefik config (80/443/8883 with
+# a DNS-01 wildcard certificate), required secrets (startup fails if one is missing), pinned third-party
+# images, restart policies and resource limits on every service.
+name: conspectus
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://conspectus:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/conspectus
+  REDIS_URL: redis://redis:6379
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  # Only the staging override (internal Mailpit) turns this off; production mail always requires TLS.
+  SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-true}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL}
+  CONSPECTUS_MASTER_KEY: ${CONSPECTUS_MASTER_KEY:?set CONSPECTUS_MASTER_KEY}
+  PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:?set PLATFORM_ADMIN_EMAILS}
+  MAX_CONCURRENT_EVENTS: ${MAX_CONCURRENT_EVENTS:-2}
+  COMPOSE_PROJECT: conspectus
+  EVENT_DB_IMAGE: conspectus/postgis:${CONSPECTUS_VERSION:?set CONSPECTUS_VERSION}
+  EVENT_WORKER_IMAGE: conspectus/app:${CONSPECTUS_VERSION}
+  # Limits: the defaults are the production values (SPEC §4, ADR 0026, 0031, 0034). Override only deliberately.
+  BETA_MAX_LIVE_HOURS: ${BETA_MAX_LIVE_HOURS:-72}
+  BETA_MAX_DEVICES_PER_EVENT: ${BETA_MAX_DEVICES_PER_EVENT:-100}
+  BETA_EVENTS_PER_ACCOUNT: ${BETA_EVENTS_PER_ACCOUNT:-1}
+  EVENT_STORAGE_QUOTA_MB: ${EVENT_STORAGE_QUOTA_MB:-4096}
+  FREE_MIN_REPORT_INTERVAL_S: ${FREE_MIN_REPORT_INTERVAL_S:-10}
+  DEMO_MIN_REPORT_INTERVAL_S: ${DEMO_MIN_REPORT_INTERVAL_S:-10}
+  MAP_SATELLITE_TILES: ${MAP_SATELLITE_TILES:-}
+  MAP_SATELLITE_ATTRIBUTION: ${MAP_SATELLITE_ATTRIBUTION:-}
+  # Terrain is off unless a provider is configured (the dev default uses AWS Open Data tiles).
+  MAP_TERRAIN_TILES: ${MAP_TERRAIN_TILES:-}
+  MAP_TERRAIN_ENCODING: ${MAP_TERRAIN_ENCODING:-terrarium}
+  MAP_TERRAIN_ATTRIBUTION: ${MAP_TERRAIN_ATTRIBUTION:-}
+
+x-app: &app
+  image: conspectus/app:${CONSPECTUS_VERSION}
+  build: { context: ., target: runtime }
+  logging: *logging
+  environment: *app-env
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  networks: [control]
+  labels:
+    io.conspectus.managed: "true"
+
+services:
+  postgres:
+    image: conspectus/postgis:${CONSPECTUS_VERSION}
+    build: infrastructure/docker/postgis
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: conspectus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: conspectus
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=60", "-c", "work_mem=4MB"]
+    volumes: [control-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conspectus -d conspectus"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    security_opt: ["no-new-privileges:true"]
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+
+  redis:
+    image: valkey/valkey:8.1-alpine
+    restart: unless-stopped
+    # Start directly as the image's valkey user: with every capability dropped, the entrypoint can't switch users.
+    user: "999:1000"
+    logging: *logging
+    command: ["valkey-server", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+
+  migrate:
+    <<: *app
+    command: ["node", "apps/api/src/migrate.ts"]
+    restart: "no"
+    mem_limit: 128m
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ["node", "apps/api/src/main.ts"]
+    restart: unless-stopped
+    # No published ports: Traefik is the only entry (HTTP(S), MQTTS). Plain MQTT 1883 is not exposed.
+    environment:
+      <<: *app-env
+      TRUSTED_PROXY_HOSTS: traefik
+      MQTT_PROXY_PORT: "1884"
+    labels:
+      io.conspectus.managed: "true"
+      io.conspectus.role: api
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    cpus: 1.0
+    sysctls:
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 3
+      net.ipv4.tcp_retries2: 8
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  orchestrator:
+    <<: *app
+    # The only service with Docker socket access (ADR 0002, ADR 0036). uid 0 only to open the socket;
+    # every capability dropped, read-only root filesystem, no published ports.
+    user: "0:0"
+    command: ["node", "services/orchestrator/src/main.ts"]
+    restart: unless-stopped
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 192m
+    cpus: 0.5
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      api: { condition: service_healthy }
+
+  traefik:
+    image: traefik:v3.6.25
+    restart: unless-stopped
+    logging: *logging
+    user: "65534:65534"
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    ports: ["80:80", "443:443", "8883:8883"]
+    environment:
+      GOMEMLIMIT: 120MiB
+      TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      # DigitalOcean DNS for the DNS-01 wildcard challenge (DEPLOYMENT.md, SECRETS.md). Token with the "domain"
+      # scope only; set on the server with scripts/set-secret.sh. Without it Traefik serves its default certificate.
+      DO_AUTH_TOKEN: ${DO_AUTH_TOKEN:-}
+      # The apex and wildcard challenges share one TXT name; resolvers can cache the first value (TTL 30 s), so the
+      # 60 s default timeout is too short for the second (seen on the real server, S29b).
+      DO_PROPAGATION_TIMEOUT: "300"
+      DO_POLLING_INTERVAL: "10"
+    volumes:
+      - ./infrastructure/traefik/production/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./infrastructure/traefik/production/dynamic.yml:/etc/traefik/dynamic/production.yml:ro
+      # Owned by 65534 (Traefik's user), mode 700; acme.json inside is created with mode 600 (Ansible prepares it).
+      - ${LETSENCRYPT_DIR:-/var/lib/conspectus/letsencrypt}:/letsencrypt
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 160m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--configFile=/etc/traefik/traefik.yml"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      api: { condition: service_healthy }
+
+  prometheus:
+    # Optional monitoring (ADR 0025): add --profile monitoring. Loopback only; reach it over an SSH tunnel.
+    # UI on http://127.0.0.1:9090 (loopback only). Scrapes control-network endpoints only.
+    image: prom/prometheus:v3.16.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    logging: *logging
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-7d}
+      - --storage.tsdb.retention.size=512MB
+      - --web.listen-address=:9090
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./infrastructure/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+
+  grafana:
+    # Dashboards (ADR 0025): http://127.0.0.1:3030, user admin, password GRAFANA_ADMIN_PASSWORD.
+    image: grafana/grafana:13.2.7
+    profiles: [monitoring]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD (required even when the monitoring profile is off)}
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Alert rules live in Prometheus; Grafana's own alerting engine and Live are not needed.
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+      GF_LIVE_MAX_CONNECTIONS: "0"
+      # Soft heap target for the Go GC, below mem_limit (measured, ADR 0025).
+      GOMEMLIMIT: 200MiB
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/conspectus-overview.json
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3030/
+    ports: ["127.0.0.1:3030:3000"]
+    volumes:
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Go runtime threads plus healthcheck execs exceed 128 under load.
+    pids_limit: 256
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      prometheus: { condition: service_healthy }
+
+  backup:
+    # Control-plane backup (S29, docs/BACKUPS.md): pg_dump of the control database only. Research data in
+    # event databases is never backed up. Run on a timer:  sh scripts/backup.sh
+    image: conspectus/postgis:${CONSPECTUS_VERSION}
+    profiles: [backup]
+    restart: "no"
+    logging: *logging
+    user: "999:999"
+    environment:
+      PGHOST: postgres
+      PGUSER: conspectus
+      PGDATABASE: conspectus
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        f=/backups/control-$$(date -u +%Y%m%dT%H%M%SZ).dump
+        pg_dump --format=custom --no-owner --file="$$f.partial"
+        pg_restore --list "$$f.partial" > /dev/null
+        mv "$$f.partial" "$$f"
+        find /backups -name 'control-*.dump' -mtime +"$$BACKUP_KEEP_DAYS" -delete
+        ls -l /backups | tail -5
+    volumes: ["${BACKUP_DIR:-/var/backups/conspectus}:/backups"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+networks:
+  control:
+    name: conspectus_control
+    labels: { io.conspectus.managed: "true" }
+
+volumes:
+  control-db:
+    labels: { io.conspectus.managed: "true" }
+  prometheus-data:
+    labels: { io.conspectus.managed: "true" }
+  grafana-data:
+    labels: { io.conspectus.managed: "true" }

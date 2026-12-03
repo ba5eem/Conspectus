@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /**
  * Research analytics (ADR 0013). Uses preflight-window data (timestamps in the past) so every
@@ -34,6 +34,7 @@ describe('research analytics', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'analytics', slug: uniq('anl'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, {
       fields: [
         { name: 'lat', type: 'number' }, { name: 'lon', type: 'number' },

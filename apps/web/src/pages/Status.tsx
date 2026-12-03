@@ -12,7 +12,7 @@ export function StatusPage() {
   useEffect(() => { const f = () => api.get('/api/status').then((x) => { setS(x); setErr(false); }, () => setErr(true)); f(); const t = setInterval(f, 30_000); return () => clearInterval(t); }, []);
   return (
     <div className="shell">
-      <header className="topbar"><a href="/" className="brand"><Logo size={26} /> Conspectus</a><span className="muted small">System status</span></header>
+      <header className="topbar"><a href="/" className="brand"><Logo size={24} /> <span className="brand-word">Conspectus</span></a><span className="small topbar-note">System status</span></header>
       <main className="content status-page">
         {err && !s && <div className="card notice"><h2>Status unavailable</h2><p className="muted">The status service can't be reached, which usually means Conspectus itself is down.</p></div>}
         {s && (

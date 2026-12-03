@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { reservedPer10s } from '../capacity.ts';
 import { z } from 'zod';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
 import { isPlatformAdmin, platformSettingsSchema, statsToken } from '#shared/platform.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from '../context.ts';
 import { effectiveMaxConcurrent, getPlatformSettings, setPlatformSettings } from '../platform.ts';
 import { requireUser, type User } from './auth.ts';
+import { minIntervalFor } from '#shared/tiers.ts';
 
 /**
  * Platform administration (ADR 0019). Operators are listed in PLATFORM_ADMIN_EMAILS (configuration,
@@ -120,6 +122,19 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     return stats;
   });
 
+  /** Reservations and the waiting list (S25): schedule metadata only, never research data. */
+  app.get('/api/admin/reservations', async (req) => {
+    await requireAdmin(req);
+    const events = await ctx.sql`SELECT e.id, e.name, e.slug, e.state, e.starts_at, e.ends_at, e.provision_at, e.expires_at, e.expected_devices, e.expected_interval_seconds, u.email AS owner
+      FROM events e JOIN users u ON u.id = e.owner_id WHERE e.state IN ('scheduled', 'provisioning', 'preflight', 'active', 'post_event') AND NOT e.is_demo ORDER BY e.provision_at LIMIT 200`;
+    const waitlist = await ctx.sql`SELECT w.id, w.starts_at, w.ends_at, w.status, w.created_at, w.offer_expires_at, u.email FROM waitlist w JOIN users u ON u.id = w.user_id
+      WHERE w.status IN ('waiting', 'offered') ORDER BY w.created_at LIMIT 200`;
+    return {
+      reservations: events.map((e: any) => ({ id: e.id, name: e.name, slug: e.slug, state: e.state, owner: e.owner, startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at,
+        expectedDevices: e.expected_devices, reservedPer10s: reservedPer10s(e.expected_devices, e.expected_interval_seconds) })),
+      waitlist: waitlist.map((w: any) => ({ id: w.id, owner: w.email, startsAt: w.starts_at, endsAt: w.ends_at, status: w.status, createdAt: w.created_at, offerExpiresAt: w.offer_expires_at })),
+    };
+  });
   app.get('/api/admin/audit', async (req) => {
     await requireAdmin(req);
     const q = req.query as { action?: string; limit?: string };
@@ -146,10 +161,10 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     await requireAdmin(req);
     const q = String((req.query as { q?: string }).q ?? '').toLowerCase().slice(0, 100);
     const rows = await ctx.sql`
-      SELECT u.id, u.email, u.created_at, u.last_login_at, u.suspended_at, u.suspended_reason,
+      SELECT u.id, u.email, u.created_at, u.last_login_at, u.suspended_at, u.suspended_reason, u.event_quota,
              (SELECT count(*)::int FROM events e WHERE e.owner_id = u.id AND e.state <> 'destroyed') AS events
       FROM users u WHERE ${q} = '' OR u.email LIKE ${'%' + q.replace(/[%_\\]/g, '') + '%'} ORDER BY u.created_at DESC LIMIT 200`;
-    return { users: rows.map((u: any) => ({ id: u.id, email: u.email, createdAt: u.created_at, lastLoginAt: u.last_login_at, suspendedAt: u.suspended_at, suspendedReason: u.suspended_reason, events: u.events, platformAdmin: isPlatformAdmin(u.email) })) };
+    return { users: rows.map((u: any) => ({ id: u.id, email: u.email, createdAt: u.created_at, lastLoginAt: u.last_login_at, suspendedAt: u.suspended_at, suspendedReason: u.suspended_reason, events: u.events, eventQuota: u.event_quota, platformAdmin: isPlatformAdmin(u.email) })) };
   });
   const userId = (req: FastifyRequest) => { const { uid } = req.params as { uid: string }; if (!UUID_RE.test(uid)) throw new HttpError(404, 'not_found'); return uid; };
   app.post('/api/admin/users/:uid/suspend', async (req) => {
@@ -162,6 +177,15 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     const ended = await ctx.sql`DELETE FROM sessions WHERE user_id = ${u.id} RETURNING 1`;
     await audit(admin.email, 'admin.user_suspended', null, { email: u.email, reason, sessionsEnded: ended.length });
     return { ok: true, sessionsEnded: ended.length };
+  });
+  /** Per-account quota override (S20): overlapping provisioned events allowed; null = beta default. */
+  app.put('/api/admin/users/:uid/quota', async (req) => {
+    const admin = await requireAdmin(req);
+    const { eventQuota } = parseBody(z.object({ eventQuota: z.number().int().min(0).max(20).nullable() }), req.body);
+    const [u] = await ctx.sql`UPDATE users SET event_quota = ${eventQuota} WHERE id = ${userId(req)} RETURNING email`;
+    if (!u) throw new HttpError(404, 'not_found');
+    await audit(admin.email, 'admin.user_quota_changed', null, { email: u.email, eventQuota });
+    return { ok: true, eventQuota };
   });
   app.post('/api/admin/users/:uid/unsuspend', async (req) => {
     const admin = await requireAdmin(req);
@@ -181,6 +205,16 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     await audit(admin.email, 'admin.retry_provisioning', e.id, { slug: e.slug });
     await wake();
     return { ok: true };
+  });
+  /** Product tier of one event (ADR 0034). Only offered tiers; paid tiers are "coming soon" and can't be assigned. */
+  app.put('/api/admin/events/:id/tier', async (req) => {
+    const admin = await requireAdmin(req);
+    const { tier } = parseBody(z.object({ tier: z.enum(['free', 'internal']) }), req.body);
+    const [e] = await ctx.sql`UPDATE events e SET tier = ${tier} FROM events old WHERE e.id = old.id AND e.id = ${eventId(req)} AND NOT e.is_demo
+      AND e.state <> 'destroyed' RETURNING e.id, e.slug, old.tier AS before`;
+    if (!e) throw new HttpError(404, 'not_found', 'no such event (demo events always use the demo tier)');
+    await audit(admin.email, 'admin.event_tier_changed', e.id, { slug: e.slug, from: e.before, to: tier });
+    return { ok: true, tier, minReportIntervalSeconds: minIntervalFor(tier) };
   });
   app.post('/api/admin/events/:id/retry-destruction', async (req) => {
     const admin = await requireAdmin(req);

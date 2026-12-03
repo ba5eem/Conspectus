@@ -9,11 +9,15 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '#shared/config.ts';
 import { HttpError, type Ctx } from './context.ts';
+import { mailTransportOptions } from './mail.ts';
 import { EventDbs } from './eventdb.ts';
 import { registerAuth } from './routes/auth.ts';
 import { registerEvents } from './routes/events.ts';
 import { registerResearch } from './routes/research.ts';
 import { registerIngest } from './routes/ingest.ts';
+import { registerOnboarding } from './routes/onboarding.ts';
+import { registerSimulations, startSimulationRunner } from './simulations.ts';
+import { registerMapFeatures } from './routes/mapfeatures.ts';
 import { registerHistory } from './routes/history.ts';
 import { registerAnalytics } from './routes/analytics.ts';
 import { registerReports } from './routes/reports.ts';
@@ -29,8 +33,11 @@ import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { setIngestObserver } from './ingest-core.ts';
+import { setIngestLimiter, setPricingUrl, setIngestObserver } from './ingest-core.ts';
+import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
+import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
+import { mapProvidersFromEnv } from '#shared/mapproviders.ts';
 import { currentUser } from './routes/auth.ts';
 import { startMqtt, type MqttHandle } from './mqtt.ts';
 import { MAX_WS_FRAME, registerWsIngest } from './ws-ingest.ts';
@@ -46,7 +53,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     cfg,
     sql: postgres(cfg.databaseUrl, { max: 10, onnotice: () => {} }),
     redis: new Redis(cfg.redisUrl, { maxRetriesPerRequest: 2 }),
-    mailer: nodemailer.createTransport({ host: cfg.smtpHost, port: cfg.smtpPort, secure: false, ignoreTLS: cfg.nodeEnv !== 'production' }),
+    mailer: nodemailer.createTransport(mailTransportOptions(cfg)),
     eventDbs: new EventDbs(cfg.masterKey),
   };
 
@@ -71,6 +78,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.setErrorHandler((err: any, req, reply) => {
     if (err instanceof HttpError) {
+      if (typeof err.extra.retryAfterSeconds === 'number') reply.header('retry-after', String(err.extra.retryAfterSeconds));
       return reply.code(err.status).send({ error: err.code, message: err.message, ...err.extra });
     }
     if (UNAVAILABLE.has(err.code) || UNAVAILABLE.has(err.errno)) {
@@ -134,21 +142,55 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerMembers(app, ctx);
   registerPublic(app, ctx);
   registerAdmin(app, ctx, runtime);
+  // S25: tiered event allowance (reserved / opportunistic / protection) + storage quota; S20 per-device limit.
+  setIngestLimiter(tieredIngestLimiter(ctx, ctx.cfg.ingestLimits.perDevicePer10s));
+  setPricingUrl(`${ctx.cfg.publicBaseUrl}/pricing`);
+  ctx.eventDbs.log = (level, obj, msg) => app.log[level](obj, msg);
+  registerCapacity(app, ctx);
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);
   registerFeedback(app, ctx);
   registerDemo(app, ctx);
   let stopDemo: (() => void) | null = null;
   if (process.env.DEMO_DRIVER !== 'false') app.addHook('onReady', async () => { stopDemo = startDemoManager(ctx, app.log); });
+  let stopWaitlist: (() => void) | null = null;
+  if (process.env.WAITLIST_MATCHER !== 'false') app.addHook('onReady', async () => { stopWaitlist = startWaitlistMatcher(ctx, app.log); });
+  let stopSim: (() => void) | null = null;
+  if (process.env.SIM_RUNNER !== 'false') app.addHook('onReady', async () => { stopSim = startSimulationRunner(ctx, app.log); });
   let stopSampler: (() => void) | null = null;
   if (process.env.STATUS_SAMPLER !== 'false') app.addHook('onReady', async () => { stopSampler = startStatusSampler(ctx, app.log); });
 
   /** Public operator flags for banners (no internals). */
+  // Public key for verifying signed deletion receipts (S20).
+  app.get('/api/receipts/public-key', async (_req, reply) => {
+    const k = receiptKey(ctx.cfg.masterKey);
+    reply.header('cache-control', 'public, max-age=3600');
+    return { alg: 'Ed25519', keyId: k.keyId, publicKeyPem: k.publicKeyPem };
+  });
+  app.post('/api/receipts/verify', async (req) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') throw new HttpError(400, 'invalid_receipt');
+    return { valid: verifyReceipt(body, receiptKey(ctx.cfg.masterKey).publicKeyPem) };
+  });
+  // Search engines (SPEC §22): public pages only; generated so URLs are absolute for this deployment.
+  app.get('/robots.txt', async (_req, reply) => {
+    reply.type('text/plain').header('cache-control', 'public, max-age=3600');
+    return `User-agent: *\nAllow: /$\nAllow: /status\nAllow: /pricing\nAllow: /demo$\nDisallow: /app\nDisallow: /admin\nDisallow: /api/\nDisallow: /p/\nDisallow: /login\nSitemap: ${ctx.cfg.publicBaseUrl}/sitemap.xml\n`;
+  });
+  app.get('/sitemap.xml', async (_req, reply) => {
+    reply.type('application/xml').header('cache-control', 'public, max-age=3600');
+    const urls = ['/', '/pricing', '/demo', '/status'].map((p) => `  <url><loc>${ctx.cfg.publicBaseUrl}${p === '/' ? '/' : p}</loc></url>`).join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  });
+  const mapProviders = mapProvidersFromEnv();
   app.get('/api/platform', async () => {
     const s = await getPlatformSettings(ctx);
-    return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused };
+    return { maintenance: s.maintenance.enabled ? s.maintenance : { enabled: false, message: '' }, registrationsPaused: s.registrationsPaused, eventCreationPaused: s.eventCreationPaused, map: mapProviders };
   });
   registerIngest(app, ctx);
+  registerOnboarding(app, ctx);
+  registerSimulations(app, ctx);
+  registerMapFeatures(app, ctx);
   const wsIngest = registerWsIngest(app, ctx);
   const live = registerLive(app, ctx);
 
@@ -158,16 +200,19 @@ export async function buildApp(): Promise<FastifyInstance> {
       root: webDist, wildcard: false, cacheControl: false, // explicit headers below
       setHeaders(res, path) {
         // Service worker and manifest must always be revalidated; hashed assets are immutable (ADR 0024).
-        if (path.endsWith('sw.js') || path.endsWith('.webmanifest') || path.endsWith('index.html') || path.endsWith('offline.html')) res.setHeader('cache-control', 'no-cache');
-        else if (path.includes('/assets/')) res.setHeader('cache-control', 'public, max-age=31536000, immutable');
-        if (path.endsWith('.webmanifest')) res.setHeader('content-type', 'application/manifest+json');
-        if (path.endsWith('sw.js')) res.setHeader('service-worker-allowed', '/');
+        if (path.endsWith('sw.js') || path.endsWith('.webmanifest') || path.endsWith('index.html') || path.endsWith('offline.html')) res.header('cache-control', 'no-cache');
+        else if (path.includes('/assets/')) res.header('cache-control', 'public, max-age=31536000, immutable');
+        if (path.endsWith('.webmanifest')) res.header('content-type', 'application/manifest+json');
+        if (path.endsWith('sw.js')) res.header('service-worker-allowed', '/');
       },
     });
   }
   // SPA fallback for client-side routes; JSON 404 for the API.
   app.setNotFoundHandler((req, reply) => {
-    if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) return reply.sendFile('index.html');
+    if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) {
+      if (/^\/(app|admin|login|p\/|demo\/)/.test(req.url)) reply.header('x-robots-tag', 'noindex, nofollow'); // dashboards are never indexed
+      return reply.sendFile('index.html');
+    }
     return reply.code(404).send({ error: 'not_found' });
   });
 
@@ -184,6 +229,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     metricsServer?.close();
     stopSampler?.();
     stopDemo?.();
+    stopSim?.();
+    stopWaitlist?.();
     stopTemplates?.();
     if (mqtt) await mqtt.close();
     await ctx.eventDbs.closeAll();

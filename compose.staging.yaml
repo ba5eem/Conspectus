@@ -1,0 +1,26 @@
+# Staging override for the real server until production SMTP credentials exist (S29b). Adds an internal Mailpit
+# (web UI on the server's loopback only: ssh -L 8025:127.0.0.1:8025 …) and points the API's mail at it.
+#   docker compose -f compose.production.yaml -f compose.staging.yaml --env-file .env.production up -d --wait
+# Remove this file from the command once SMTP_HOST/SMTP_USER/SMTP_PASSWORD are set for a real provider.
+x-staging-mail: &staging-mail
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_SECURE: "false"
+  SMTP_REQUIRE_TLS: "false"
+services:
+  mailpit:
+    image: axllent/mailpit:v1.21
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    ports: ["127.0.0.1:8025:8025"]
+    environment: { MP_MAX_MESSAGES: "500" }
+    mem_limit: 64m
+    read_only: true
+    tmpfs: [/data]
+    security_opt: ["no-new-privileges:true"]
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+  api:
+    environment: *staging-mail
+  orchestrator:
+    environment: *staging-mail

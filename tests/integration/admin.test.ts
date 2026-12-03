@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MAILPIT, client, destroyAll, dockerExec, ingest, login, requestCode, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { MAILPIT, client, destroyAll, dockerExec, grantEventQuota, ingest, login, requestCode, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Platform administration (ADR 0019): operator-only, payload-free, predefined and audited operations. */
 const ADMIN = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
@@ -16,6 +16,7 @@ describe('platform administration', () => {
     await admin.put('/api/admin/settings', { registrationsPaused: false, eventCreationPaused: false, maintenance: { enabled: false, message: '' }, maxConcurrentEvents: null, eventsPerOwner: 0 });
     const r = await owner.post('/api/events', { name: 'Admin visible', slug: uniq('adm'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(owner, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await owner.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'secret_reading', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon' } });
     const d = (await owner.post(`/api/events/${ev.id}/devices`, { deviceId: 'adm-1' })).body.device;
     expect((await ingest(ev.slug, d.token, { messages: Array.from({ length: 5 }, (_, i) => ({ message_id: `a${i}`, timestamp: new Date().toISOString(), lat: 10.3, lon: 123.9, secret_reading: 4242.4242 })) })).body.accepted).toBe(5);
@@ -38,7 +39,7 @@ describe('platform administration', () => {
     const e = o.events.find((x: any) => x.id === ev.id);
     expect(e).toMatchObject({ slug: ev.slug, owner: 'admin-test-owner@example.test', live: { devices: 1, messages: 5 } });
     expect(e.live.db_bytes).toBeGreaterThan(1_000_000);
-    expect(o.byState.active + (o.byState.preflight ?? 0)).toBeGreaterThanOrEqual(1);
+    expect((o.byState.active ?? 0) + (o.byState.preflight ?? 0)).toBeGreaterThanOrEqual(1);
     expect(o.capacity.max).toBe(2);
     expect(o.ingestion.perMinute).toHaveLength(60);
     expect(o.ingestion.perMinute.reduce((a: number, m: any) => a + m.accepted, 0)).toBeGreaterThanOrEqual(5);
@@ -73,8 +74,11 @@ describe('platform administration', () => {
     const quota = await owner.post('/api/events', { name: 'x', slug: uniq('quo'), startsAt: new Date(Date.now() + 86400_000), endsAt: new Date(Date.now() + 90000_000) });
     expect(quota.body.error).toBe('quota_exceeded');
     await admin.put('/api/admin/settings', { eventsPerOwner: 0, maxConcurrentEvents: 1 });
-    const cap = await owner.post('/api/events', { name: 'x', slug: uniq('cap'), startsAt: new Date(Date.now() + 60_000), endsAt: new Date(Date.now() + 600_000) });
+    const capOwner = client(await login('admin-test-cap@example.test')); // owner already holds an event (one per account, S20)
+    await destroyAll(capOwner);
+    const cap = await capOwner.post('/api/events', { name: 'x', slug: uniq('cap'), startsAt: new Date(Date.now() + 60_000), endsAt: new Date(Date.now() + 600_000) });
     expect(cap.status).toBe(409);
+    expect(cap.body.error).toBe('capacity_unavailable');
     expect(cap.body.max).toBe(1);
     expect((await owner.get('/api/events')).body.capacity.maxConcurrentEvents).toBe(1);
     const reset = await admin.put('/api/admin/settings', { maxConcurrentEvents: null });
@@ -150,6 +154,7 @@ describe('platform administration', () => {
 
   it('retry failed provisioning, retry destruction and operator removal with a reason', async () => {
     const pg = (q: string) => dockerExec('conspectus-postgres-1', ['psql', '-U', 'conspectus', '-d', 'conspectus', '-tAc', q]);
+    await grantEventQuota('admin-test-owner@example.test'); // owner already holds an event (one per account by default)
     const r = await owner.post('/api/events', { name: 'Will fail', slug: uniq('fail'), startsAt: new Date(Date.now() + 86400_000), endsAt: new Date(Date.now() + 90000_000) });
     const failId = r.body.event.id;
     await pg(`UPDATE events SET state = 'failed', last_error = 'simulated provisioning failure' WHERE id = '${failId}'`);

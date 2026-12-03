@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { extractSemantics, type TelemetrySchema } from '#shared/telemetry.ts';
+import { applyOutcome, compareNumber, conditionHolds, isDelayed, rulesFor } from './rules.ts';
 
 type Tx = TransactionSql;
 const schemaCache = new Map<number, TelemetrySchema>();
@@ -50,42 +51,70 @@ async function processRow(tx: Tx, row: any): Promise<{ lat: number | null; lon: 
       geom = COALESCE(EXCLUDED.geom, device_state.geom), values = EXCLUDED.values,
       message_count = device_state.message_count + 1`;
 
+  const delayed = isDelayed(row.measured_at, row.received_at, row.expected_interval_seconds);
+  const inside = new Map<string, { inside: boolean; since: Date }>();
   if (lat !== null && lon !== null) {
     const fences = await tx`
-      SELECT g.id, g.name, ST_Contains(g.geom, ST_SetSRID(ST_MakePoint(${lon}::float8, ${lat}::float8), 4326)) AS inside, m.inside AS prev
+      SELECT g.id, g.name, ST_Contains(g.geom, ST_SetSRID(ST_MakePoint(${lon}::float8, ${lat}::float8), 4326)) AS inside, m.inside AS prev, m.since
       FROM geofences g LEFT JOIN geofence_membership m ON m.geofence_id = g.id AND m.device_id = ${row.device_id}
       WHERE g.active`;
     for (const f of fences) {
       const changed = f.prev === null ? f.inside : f.prev !== f.inside;
+      const since = changed || !f.since ? row.measured_at : f.since;
+      inside.set(f.id, { inside: f.inside, since });
       if (changed) {
         const kind = f.inside ? 'geofence_enter' : 'geofence_exit';
-        await tx`INSERT INTO alerts (kind, device_id, geofence_id, measured_at, message)
-          VALUES (${kind}, ${row.device_id}, ${f.id}, ${row.measured_at}, ${`${row.device_key} ${f.inside ? 'entered' : 'exited'} ${f.name}`})`;
+        // Crossings are point events: open until acknowledged; from delayed data they are history only.
+        await tx`INSERT INTO alerts (kind, device_id, geofence_id, measured_at, received_at, message, severity, historical, status, resolved_at, resolution)
+          VALUES (${kind}, ${row.device_id}, ${f.id}, ${row.measured_at}, ${row.received_at}, ${`${row.device_key} ${f.inside ? 'entered' : 'exited'} ${f.name}`},
+            'info', ${delayed}, ${delayed ? 'resolved' : 'open'}, ${delayed ? new Date() : null}, ${delayed ? 'historical' : null})`;
       }
-      await tx`INSERT INTO geofence_membership (geofence_id, device_id, inside, measured_at)
-        VALUES (${f.id}, ${row.device_id}, ${f.inside}, ${row.measured_at})
-        ON CONFLICT (geofence_id, device_id) DO UPDATE SET inside = EXCLUDED.inside, measured_at = EXCLUDED.measured_at`;
+      await tx`INSERT INTO geofence_membership (geofence_id, device_id, inside, measured_at, since)
+        VALUES (${f.id}, ${row.device_id}, ${f.inside}, ${row.measured_at}, ${since})
+        ON CONFLICT (geofence_id, device_id) DO UPDATE SET inside = EXCLUDED.inside, measured_at = EXCLUDED.measured_at, since = EXCLUDED.since`;
     }
   }
 
-  const rules = await tx`
-    SELECT r.id, r.name, r.field, r.op, r.threshold, s.firing AS prev
-    FROM alert_rules r LEFT JOIN alert_rule_state s ON s.rule_id = r.id AND s.device_id = ${row.device_id}
-    WHERE r.active
-      AND (r.target_device_id IS NULL OR r.target_device_id = ${row.device_id})
-      AND (r.target_group_id IS NULL OR EXISTS (SELECT 1 FROM device_group_members m WHERE m.group_id = r.target_group_id AND m.device_id = ${row.device_id}))`;
-  for (const r of rules) {
-    const v = payload[r.field];
-    if (typeof v !== 'number') continue;
-    const firing = compare(r.op, v, r.threshold);
-    if (firing && !r.prev) {
-      await tx`INSERT INTO alerts (kind, device_id, rule_id, measured_at, value, message)
-        VALUES ('threshold', ${row.device_id}, ${r.id}, ${row.measured_at}, ${v},
-          ${`${row.device_key}: ${r.field} = ${v} (${r.op} ${r.threshold}, rule "${r.name}")`})`;
+  for (const r of await rulesFor(tx, row.device_id)) {
+    const v = r.field ? payload[r.field] : undefined;
+    let outcome: { condition: boolean; message: string; value?: number | null; otherDeviceId?: string | null } | null = null;
+    switch (r.kind) {
+      case 'threshold':
+        if (typeof v === 'number' && r.threshold !== null) {
+          outcome = { condition: compareNumber(r.op, v, r.threshold), value: v, message: `${row.device_key}: ${r.field} = ${v} (${r.op} ${r.threshold}, rule "${r.name}")` };
+        }
+        break;
+      case 'condition': {
+        const holds = conditionHolds(r.op, v, r.value_text);
+        if (holds !== null) outcome = { condition: holds, value: typeof v === 'number' ? v : null, message: `${row.device_key}: ${r.field} = ${JSON.stringify(v)} (${r.op}${r.value_text !== null ? ` ${r.value_text}` : ''}, rule "${r.name}")` };
+        break;
+      }
+      case 'dwell': {
+        if (!r.geofence_id || lat === null || lon === null) break;
+        const m = inside.get(r.geofence_id);
+        if (!m) break;
+        const secs = (row.measured_at.getTime() - m.since.getTime()) / 1000;
+        outcome = { condition: m.inside && secs >= (r.duration_seconds ?? 0), value: Math.round(secs), message: `${row.device_key} has been inside the zone for ${Math.round(secs)} s (rule "${r.name}", limit ${r.duration_seconds} s)` };
+        break;
+      }
+      case 'proximity': {
+        // Compares with other devices' latest positions, so delayed data is skipped (it would compare
+        // an old position with current ones). Uses the geography GiST index, not all-pairs scans.
+        if (delayed || lat === null || lon === null || !r.distance_m) break;
+        const [near] = await tx`
+          SELECT s.device_id, d.device_key, ST_Distance(s.geom::geography, ST_SetSRID(ST_MakePoint(${lon}::float8, ${lat}::float8), 4326)::geography) AS dist
+          FROM device_state s JOIN devices d ON d.id = s.device_id
+          WHERE s.device_id <> ${row.device_id} AND d.revoked_at IS NULL AND s.geom IS NOT NULL
+            AND ST_DWithin(s.geom::geography, ST_SetSRID(ST_MakePoint(${lon}::float8, ${lat}::float8), 4326)::geography, ${r.distance_m})
+            AND (${r.other_group_id}::uuid IS NULL OR EXISTS (SELECT 1 FROM device_group_members gm WHERE gm.group_id = ${r.other_group_id} AND gm.device_id = s.device_id))
+          ORDER BY dist LIMIT 1`;
+        outcome = near
+          ? { condition: true, value: Math.round(near.dist * 10) / 10, otherDeviceId: near.device_id, message: `${row.device_key} is ${Math.round(near.dist)} m from ${near.device_key} (rule "${r.name}", within ${r.distance_m} m)` }
+          : { condition: false, message: '' };
+        break;
+      }
     }
-    await tx`INSERT INTO alert_rule_state (rule_id, device_id, firing, measured_at)
-      VALUES (${r.id}, ${row.device_id}, ${firing}, ${row.measured_at})
-      ON CONFLICT (rule_id, device_id) DO UPDATE SET firing = EXCLUDED.firing, measured_at = EXCLUDED.measured_at`;
+    if (outcome) await applyOutcome(tx, r, row.device_id, outcome, row.measured_at, row.received_at, delayed);
   }
   return measured;
 }
@@ -95,7 +124,7 @@ export async function processBatch(sql: Sql, limit = 200): Promise<number> {
   return sql.begin(async (tx) => {
     const rows = await tx`
       SELECT r.id, r.device_id, r.measured_at, r.received_at, r.schema_version, r.payload,
-             d.device_key, d.manual_lat, d.manual_lon
+             d.device_key, d.manual_lat, d.manual_lon, d.expected_interval_seconds
       FROM telemetry_raw r JOIN devices d ON d.id = r.device_id
       WHERE r.processed_at IS NULL
       ORDER BY r.id LIMIT ${limit}

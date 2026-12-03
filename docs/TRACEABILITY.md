@@ -123,7 +123,7 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 
 | # | Requirement | Implementation | Test | Status |
 |---|---|---|---|---|
-| 1 | §17 archive layout and formats | `event-worker/src/archive.ts`, `xlsx.ts` | archive.test "documented layout…", "every message in each telemetry format" | ✅ |
+| 1 | §17 archive layout and formats | `event-worker/src/archive.ts` (Excel removed, ADR 0035) | archive.test "documented layout…", "every message in each telemetry format" | ✅ |
 | 2 | Original payloads; no credentials | migration `0006` `payload_text`, `ingest-core.ts`, `exportrows.ts` | archive.test key-order check; credential scan of every file | ✅ |
 | 3 | Manifest with checksums and completeness | manifest entry | archive.test recomputes every SHA-256 and size | ✅ |
 | 4 | Streaming, bounded memory, beside ingestion | separate worker pool, cursors, chunk sink | `scripts/measure-archive.ts` (50k/120k, peak 86/94 MiB) | ✅ |
@@ -214,3 +214,85 @@ Status: ✅ done and tested · 🟡 in progress · ⬜ not started. Tests are un
 | 2 | Save an event's setup as a template | `routes/templates.ts`, `blueprint.ts` `snapshotBlueprint` | templates.test "saves an event as a template…" | ✅ |
 | 3 | Create an event from a template | `POST /api/events` `templateId`, applier after provisioning | templates.test; e2e template picker | ✅ |
 | 4 | Privacy and validation | owner-only templates, 404 for others | templates.test "templates are private…" | ✅ |
+
+## S20: Beta limits and lifecycle gaps
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| 3-day live, 100 active devices, one overlapping event per account (server-side) | `routes/events.ts`, `routes/research.ts`, config `beta` | `integration/beta-limits.test.ts` | ✅ |
+| Operator per-account quota override | `PUT /api/admin/users/:uid/quota`, control migration 0009 | beta-limits.test | ✅ |
+| Per-device and per-event message rate limits (REST 429, WS error frame, MQTT ack-topic error) | `ingest-core.ts` `redisIngestLimiter` | beta-limits.test (REST, WS) | ✅ (MQTT path covered by code review only) |
+| Preflight test-data clearing | `POST /api/events/:id/preflight/clear` | beta-limits.test | ✅ |
+| Signed, independently verifiable receipts | `packages/shared/src/receipt.ts`, `/api/receipts/*`, docs/deletion-receipts.md | beta-limits.test, `unit/rules.test.ts` | ✅ |
+| Crash recovery mid-provisioning and mid-destruction; nothing recreated after destruction | `lease_owner`, `releaseOwnLeases()` | beta-limits.test | ✅ |
+| Limits and lifecycle countdown in the UI | `Dashboard.tsx`, `Countdown` | browser check in S26 | 🟢 |
+
+## S21: Alert engine
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Threshold, condition, offline, dwell, proximity rules | `event-worker/src/rules.ts`, `processor.ts`, event migration 0009 | `integration/alerts.test.ts` | ✅ |
+| Severity, persistence, cooldown | `applyOutcome` | alerts.test | ✅ |
+| Acknowledge, resolve, current/historical views | `routes/research.ts` | alerts.test | ✅ |
+| Enable/disable | `PATCH /rules/:rid` | alerts.test | ✅ |
+| Delayed data never raises current alerts | `isDelayed`, historical flag | alerts.test, `unit/rules.test.ts` | ✅ |
+| Expected reporting interval → online status | `onlineWindowMs` | alerts.test, unit | ✅ |
+| Rule UI for all kinds | `AlertsTab` | browser check in S26 | 🟢 |
+
+## S22: Device onboarding and SDKs
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Enrollment tokens (limit, expiry, group, revoke, abuse limits) | `routes/onboarding.ts`, event migration 0010 | `integration/onboarding.test.ts` | ✅ |
+| QR provisioning without long-lived tokens | `provisioning-codes`, `Connect.tsx` (qrcode) | onboarding.test | ✅ (QR rendering checked in S26) |
+| Connectivity ping and diagnostics | `/api/v1/ping`, `noteConnection`, `/connectivity` | onboarding.test | ✅ |
+| Per-event connection instructions and OpenAPI + contract test | `Connect.tsx`, `packages/shared/src/openapi.ts` | onboarding.test | ✅ |
+| Python SDK (REST, MQTT, SQLite buffer) | `sdk/python` | `docker compose --profile sdk run --rm sdk-python` (7) | ✅ |
+| JavaScript SDK (REST, WS, MQTT, file/localStorage buffer) | `sdk/javascript` | `integration/sdk-js.test.ts` (5) | ✅ |
+| Examples (cURL, MQTT, ESP32, Arduino, Raspberry Pi, payloads) | `examples/` | `integration/examples.test.ts` (3); firmware not hardware-validated | ✅ / ⚠️ hardware |
+
+## S23: Simulator and setup screens
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Deterministic scenarios (5 kinds, faults, seeds), shared CLI and platform | `services/simulator/src/scenarios.ts`, CLI `--scenario` | `unit/scenarios.test.ts`, simulations.test (CLI) | ✅ |
+| Dashboard simulator through the genuine pipeline, flagged, under quotas | `apps/api/src/simulations.ts`, event migration 0011, `SimulateTab` | `integration/simulations.test.ts`, Playwright simulator flow | ✅ |
+| Live inspector | `/inspector`, `InspectorPanel` | `integration/setup.test.ts` | ✅ |
+| Creation wizard with capacity check, schema preset, access | `Wizard.tsx`, `/events/capacity-check`, `schema` on create | setup.test, Playwright wizard | ✅ |
+| Schema editor (all options, presets, history) | `SchemaTab`, `/schema/versions` | setup.test | ✅ |
+| Device panel history, trail, alerts, warnings, visualization | `DeviceHistory`, `FieldValue`, `/devices/:id/series` | setup.test | ✅ |
+| Overview and Groups tabs | `OverviewTab`, `GroupsTab` | Playwright simulator flow | ✅ |
+| Template location consent (server) and two new built-ins | `routes/templates.ts`, `templates.ts` | templates.test, setup.test | ✅ |
+
+## S24: Map tools
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Basemaps (streets/light/dark, satellite when configured), terrain/3D, fallback | `MapView.tsx`, `packages/shared/src/mapproviders.ts` | `unit/geo.test.ts` (providers), Playwright map tools (screenshots) | ✅ (satellite ⛔ key) |
+| Clustering, icons/colours, altitude labels and 3D columns | `MapView.tsx`, `PATCH /devices/:id`, event migration 0012 | mapfeatures.test, Playwright | ✅ |
+| Measure distance/area; polygon, circle, rectangle; markers; routes | `MapTools.tsx`, `packages/shared/src/geo.ts` | unit/geo.test, Playwright | ✅ |
+| GeoJSON/KML import as overlays or geofences, validated | `parseImport`, `routes/mapfeatures.ts` | unit/geo.test, mapfeatures.test (adversarial) | ✅ |
+| Layers, fit, value filter, Geofences tab | `MapToolbar`, `MapTab`, `GeofencesTab` | Playwright | ✅ |
+
+## S25: Capacity and scheduling
+
+| Requirement | Implementation | Test | Status |
+|---|---|---|---|
+| Reserved / opportunistic / protection tiers, storage quota | `apps/api/src/capacity.ts` (`tieredIngestLimiter`) | `integration/capacity.test.ts`, beta-limits.test | ✅ (protection thresholds not exercised by a test: they need a 50k backlog) |
+| Calendar, alternatives, cancel, confirmation | `/api/capacity/calendar`, events.ts | capacity.test | ✅ |
+| Waiting list (offers by email) | control migration 0010, `startWaitlistMatcher` | capacity.test | ✅ |
+| Reservation abuse limits | `checkReservationAbuse` | capacity.test | ✅ |
+| Operator reservations view | `/api/admin/reservations`, Admin Reservations | browser check in S26 | 🟢 |
+| Job workload limits | analytics/reports/archives routes | code review | 🟢 |
+
+## S26: Design and usability
+
+| Deliverable | Implementation | Validation | Status |
+|---|---|---|---|
+| Visual identity, tokens, typography, colours | `styles.css` tokens, IBM Plex, Logo | screenshots reviewed (ADR 0032) | ✅ (owner's subjective review pending) |
+| Commercial landing page + SEO | `Landing.tsx`, meta, robots/sitemap, noindex | `integration/web.test.ts`, Playwright landing | ✅ |
+| Map-first dashboard | event shell, lifecycle strip, viewport map | screenshots 3 sizes × 2 themes | ✅ |
+| Light and dark themes | `theme.tsx`, tokens, basemap follows theme | screenshots | ✅ |
+| Responsive desktop/tablet/mobile | media rules | screenshots | ✅ |
+| Onboarding and configuration UX | wizard (errors after attempt), connect panel, calendar placement | Playwright wizard | ✅ |
+| Accessible controls | ARIA tablist + keys, skip link, focus, contrast | axe on 5 pages: 0 serious/critical | ✅ |

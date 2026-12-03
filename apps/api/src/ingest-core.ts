@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { sha256 } from '#shared/crypto.ts';
 import { validateMessage } from '#shared/telemetry.ts';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
+import { minIntervalFor, refuseDenseInBatch, spacingToleranceSeconds, tierOf } from '#shared/tiers.ts';
 import { HttpError, type Ctx } from './context.ts';
 import { ipAllowed } from './ipallow.ts';
 
@@ -13,7 +14,7 @@ export const MAX_BATCH = 500;
 const REJECTED_KEEP = 1000;
 
 export type MessageStatus = 'accepted' | 'duplicate' | 'rejected';
-export interface MessageResult { message_id: string | null; status: MessageStatus; errors?: string[] }
+export interface MessageResult { message_id: string | null; status: MessageStatus; errors?: string[]; code?: string }
 export interface IngestSummary { accepted: number; duplicates: number; rejected: number; results: MessageResult[] }
 export interface DeviceIdentity { id: string; device_key: string; token_hash: string }
 
@@ -50,21 +51,137 @@ export function unpackMessages(body: unknown): unknown[] {
   return [];
 }
 
+/** Deepest JSON nesting a message may have (S28). Deeper payloads are refused and stored without their body. */
+export const MAX_PAYLOAD_DEPTH = 32;
+
+/** True when `v` nests arrays/objects more than `max` levels deep. Iterative, so hostile input can't overflow the stack. */
+export function nestedDeeperThan(v: unknown, max: number): boolean {
+  const stack: [unknown, number][] = [[v, 0]];
+  while (stack.length) {
+    const [x, d] = stack.pop()!;
+    if (x === null || typeof x !== 'object') continue;
+    if (d >= max) return true;
+    for (const child of Array.isArray(x) ? x : Object.values(x)) if (child !== null && typeof child === 'object') stack.push([child, d + 1]);
+  }
+  return false;
+}
+
 export async function storeRejected(db: Sql, deviceId: string | null, rows: { errors: string[]; payload: unknown }[]): Promise<void> {
   if (!rows.length) return;
+  // Envelope errors from every protocol land here with the raw body: never store a hostile nesting depth.
+  rows = rows.map((r) => (nestedDeeperThan(r.payload, MAX_PAYLOAD_DEPTH) ? { errors: r.errors, payload: { omitted: `payload is nested more than ${MAX_PAYLOAD_DEPTH} levels deep` } } : r));
   await db`INSERT INTO telemetry_rejected (device_id, errors, payload)
     SELECT ${deviceId}::uuid, errors, payload FROM jsonb_to_recordset(${db.json(rows as any)}) AS x(errors jsonb, payload jsonb)`;
   await db`DELETE FROM telemetry_rejected WHERE id <= (SELECT max(id) - ${REJECTED_KEEP} FROM telemetry_rejected)`;
 }
 
 /** Optional observer for ingestion counts (set by the app for the admin dashboard, ADR 0019). */
-export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo';
+export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo' | 'sim';
 export interface IngestCounts { accepted: number; rejected: number; duplicates: number; protocol: IngestProtocol }
 let onIngest: ((c: IngestCounts) => void) | null = null;
 /** Counts only (admin dashboard, ADR 0019; Prometheus, ADR 0025): never payloads or device identities. */
 export function setIngestObserver(fn: (c: IngestCounts) => void): void { onIngest = fn; }
 
+/**
+ * Basic ingestion protection (S20): throws HttpError 429 (with retryAfterSeconds) before anything is
+ * stored when a device or event exceeds its message allowance. Set by the app; not applied to the demo.
+ */
+export type IngestLimiter = (ev: any, db: Sql, device: DeviceIdentity, count: number) => Promise<void>;
+let limiter: IngestLimiter | null = null;
+export function setIngestLimiter(fn: IngestLimiter | null): void { limiter = fn; }
+
+/** Fixed 10 s windows in Redis; a refused batch is refunded so it doesn't count against a retry. */
+export function redisIngestLimiter(redis: Ctx['redis'], limits: { perDevicePer10s: number; perEventPer10s: number }): IngestLimiter {
+  return async (ev, _db, device, count) => {
+    const win = Math.floor(Date.now() / 10_000);
+    const devKey = `rl:ing:d:${ev.id}:${device.id}:${win}`;
+    const evKey = `rl:ing:e:${ev.id}:${win}`;
+    const res = await redis.multi().incrby(devKey, count).expire(devKey, 20).incrby(evKey, count).expire(evKey, 20).exec();
+    const dev = Number(res?.[0]?.[1] ?? 0);
+    const evn = Number(res?.[2]?.[1] ?? 0);
+    const over = dev > limits.perDevicePer10s ? 'device' : evn > limits.perEventPer10s ? 'event' : null;
+    if (!over) return;
+    await redis.multi().decrby(devKey, count).decrby(evKey, count).exec();
+    const retryAfterSeconds = Math.max(1, Math.ceil((10_000 - (Date.now() % 10_000)) / 1000));
+    const max = over === 'device' ? limits.perDevicePer10s : limits.perEventPer10s;
+    throw new HttpError(429, 'rate_limited',
+      `${over === 'device' ? 'this device' : 'this event'} may send at most ${max} messages per 10 seconds; nothing in this request was stored, retry after ${retryAfterSeconds} s`,
+      { scope: over, limitPer10s: max, retryAfterSeconds });
+  };
+}
+
+/**
+ * Accepted-reading count per event, kept in memory (S27 follow-up): /state and every live snapshot need it, and
+ * an exact count(*) over a full free-tier event (2.6 M rows) costs ~150 ms of the event database's single CPU.
+ * Every insert goes through this module, so the count is incremented after each commit and re-read from the
+ * database at most every 30 s (single API process; ADR 0034). Deletions call forgetAccepted().
+ */
+const acceptedCache = new Map<string, { n: number; at: number }>();
+const ACCEPTED_TTL_MS = 30_000;
+function noteAccepted(eventId: string, n: number): void {
+  const c = acceptedCache.get(eventId);
+  if (c && n) c.n += n;
+}
+export function forgetAccepted(eventId: string): void { acceptedCache.delete(eventId); }
+export async function acceptedCount(eventId: string, db: Sql): Promise<number> {
+  const c = acceptedCache.get(eventId);
+  if (c && Date.now() - c.at < ACCEPTED_TTL_MS) return c.n;
+  const [{ n }] = await db`SELECT count(*)::int AS n FROM telemetry_raw`;
+  acceptedCache.set(eventId, { n, at: Date.now() });
+  return n;
+}
+
+/** Public pricing page, linked from tier-limit refusals. */
+let pricingUrl = '/pricing';
+export function setPricingUrl(url: string): void { pricingUrl = url; }
+export const getPricingUrl = () => pricingUrl;
+
+/**
+ * Tier minimum reporting interval (S27 follow-up, ADR 0034), by MEASUREMENT time: a reading is refused when
+ * the same device already has a reading (stored, or earlier in this batch) less than 90% of the interval away.
+ * Arrival rate doesn't matter, so buffered and batch uploads of properly spaced readings always pass.
+ * Mutates the arrays: refused readings move from `toInsert` to rejected results.
+ */
+async function refuseTooFrequent(ev: any, db: Sql, device: DeviceIdentity, toInsert: { idx: number; row: Record<string, unknown> }[],
+  results: MessageResult[], rejectedRows: { errors: string[]; payload: unknown }[]): Promise<void> {
+  const min = minIntervalFor(ev.tier);
+  if (min <= 0 || !toInsert.length) return;
+  const tolMs = spacingToleranceSeconds(min) * 1000;
+  const items = toInsert.map((t) => ({ idx: t.idx, t: Date.parse(t.row.measured_at as string), id: t.row.message_id as string }));
+  const refused = refuseDenseInBatch(items, tolMs);
+  const rest = items.filter((x) => !refused.has(x.idx));
+  if (rest.length) {
+    // One range read on (device_id, measured_at) over the batch's time span, compared here. (A per-reading EXISTS
+    // let the planner fetch every reading of the device: 5 s per request on a full free-tier event.)
+    const lo = Math.min(...rest.map((x) => x.t)) - tolMs;
+    const hi = Math.max(...rest.map((x) => x.t)) + tolMs;
+    const stored = await db`
+      SELECT measured_at, message_id FROM telemetry_raw
+      WHERE device_id = ${device.id} AND measured_at > ${new Date(lo)} AND measured_at < ${new Date(hi)}`;
+    const times = stored.map((r: any) => ({ t: new Date(r.measured_at).getTime(), id: r.message_id as string })).sort((a, b) => a.t - b.t);
+    for (const x of rest) {
+      // binary search for the first stored reading later than x.t - tol
+      let a = 0, b = times.length;
+      while (a < b) { const m = (a + b) >> 1; if (times[m].t <= x.t - tolMs) a = m + 1; else b = m; }
+      for (let k = a; k < times.length && times[k].t < x.t + tolMs; k++) {
+        if (times[k].id !== x.id) { refused.add(x.idx); break; }
+      }
+    }
+  }
+  if (!refused.size) return;
+  const tier = tierOf(ev.tier);
+  const msg = `reading is less than ${min} s after another reading from this device; the ${tier.label.toLowerCase()} allows one reading per device every ${min} s (by measurement time). Faster reporting: ${pricingUrl}`;
+  for (let k = toInsert.length - 1; k >= 0; k--) {
+    const t = toInsert[k];
+    if (!refused.has(t.idx)) continue;
+    toInsert.splice(k, 1);
+    results[t.idx] = { message_id: t.row.message_id as string, status: 'rejected', errors: [msg], code: 'reporting_interval' };
+    rejectedRows.push({ errors: [msg], payload: t.row.payload });
+  }
+}
+
 export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest'): Promise<IngestSummary> {
+  if (limiter && protocol !== 'demo' && messages.length > 0) await limiter(ev, db, device, messages.length);
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
   const now = new Date();
   const results: MessageResult[] = [];
@@ -72,6 +189,13 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   const rejectedRows: { errors: string[]; payload: unknown }[] = [];
 
   messages.forEach((msg, idx) => {
+    if (nestedDeeperThan(msg, MAX_PAYLOAD_DEPTH)) {
+      const errors = [`payload is nested more than ${MAX_PAYLOAD_DEPTH} levels deep`];
+      const id = msg && typeof msg === 'object' && typeof (msg as any).message_id === 'string' ? (msg as any).message_id.slice(0, 200) : null;
+      results.push({ message_id: id, status: 'rejected', errors });
+      rejectedRows.push({ errors, payload: { omitted: errors[0] } });
+      return;
+    }
     const v = validateMessage(schemaRow?.definition ?? null, msg, now);
     const errors = [...v.errors];
     if (v.deviceKey !== undefined && v.deviceKey !== device.device_key) errors.push('device_id does not match the authenticated device');
@@ -96,6 +220,8 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
     });
   });
 
+  await refuseTooFrequent(ev, db, device, toInsert, results, rejectedRows);
+
   await db.begin(async (tx) => {
     if (toInsert.length) {
       const inserted = await tx`
@@ -116,6 +242,7 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   });
 
   const count = (s: MessageStatus) => results.filter((r) => r.status === s).length;
+  noteAccepted(ev.id, count('accepted'));
   onIngest?.({ accepted: count('accepted'), rejected: count('rejected'), duplicates: count('duplicate'), protocol });
   return { accepted: count('accepted'), duplicates: count('duplicate'), rejected: count('rejected'), results };
 }

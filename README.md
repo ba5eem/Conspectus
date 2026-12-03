@@ -6,7 +6,7 @@ Temporary, isolated common operating pictures for IoT field research. Each resea
 
 > Status: under active development. See [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
 
-![Live operating picture](docs/screenshots/event-map.jpg)
+![Live operating picture](docs/screenshots/desktop-dark-event-map-map.jpg)
 
 ## Requirements
 

@@ -150,3 +150,27 @@ export async function dockerExec(name: string, cmd: string[]): Promise<{ output:
   const info = await exec.inspect();
   return { output: Buffer.concat(chunks).toString('utf8'), exitCode: info.ExitCode ?? -1 };
 }
+
+const ADMIN_EMAIL = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
+/**
+ * Raises an account's overlapping-event quota through the operator API (SPEC §21). For tests that
+ * need two live events under one account (cross-event isolation); the free-beta default is 1.
+ */
+export async function grantEventQuota(email: string, eventQuota: number | null = 3): Promise<void> {
+  const admin = client(await login(ADMIN_EMAIL));
+  const users = (await admin.get(`/api/admin/users?q=${encodeURIComponent(email)}`)).body.users;
+  const u = users.find((x: any) => x.email === email);
+  if (!u) throw new Error(`no user ${email}`);
+  const r = await admin.put(`/api/admin/users/${u.id}/quota`, { eventQuota });
+  if (r.status !== 200) throw new Error(`quota change failed: ${r.status}`);
+}
+
+/**
+ * Moves an event to the operator-only `internal` tier (no minimum reporting interval, ADR 0034), for tests whose
+ * data is denser than the free tier's one reading per device every 10 s.
+ */
+export async function useInternalTier(eventId: string): Promise<void> {
+  const admin = client(await login(ADMIN_EMAIL));
+  const r = await admin.put(`/api/admin/events/${eventId}/tier`, { tier: 'internal' });
+  if (r.status !== 200) throw new Error(`tier change failed: ${r.status} ${JSON.stringify(r.body)}`);
+}

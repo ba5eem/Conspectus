@@ -26,6 +26,7 @@ const lifecycle = new Lifecycle(sql, redis, new EventInfra(docker, cfg.composePr
 await sub.subscribe(WAKE_CHANNEL);
 sub.on('message', () => lifecycle.kick());
 const timer = setInterval(() => lifecycle.kick(), cfg.orchestratorIntervalMs);
+await lifecycle.releaseOwnLeases().catch((e) => log(`lease recovery failed: ${(e as Error).message}`));
 lifecycle.kick();
 
 registerDockerMetrics(docker);

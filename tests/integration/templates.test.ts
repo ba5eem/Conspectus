@@ -10,10 +10,10 @@ describe('event templates', () => {
   beforeAll(async () => { c = client(await login('templates@example.test')); await destroyAll(c); });
   afterAll(async () => { await destroyAll(c); });
 
-  it('lists four built-in starter templates', async () => {
+  it('lists the built-in starter templates (four from the demo scenarios, plus GPS tracking and weather stations since S23)', async () => {
     const t = (await c.get('/api/templates')).body.templates;
     const builtIn = t.filter((x: any) => x.builtIn);
-    expect(builtIn.map((x: any) => x.id)).toEqual(['builtin-drones', 'builtin-environment', 'builtin-robots', 'builtin-search-rescue']);
+    expect(builtIn.map((x: any) => x.id)).toEqual(['builtin-drones', 'builtin-environment', 'builtin-robots', 'builtin-search-rescue', 'builtin-gps-tracking', 'builtin-weather-station']);
     expect(builtIn[0].contents).toMatchObject({ geofences: 1, rules: 1, groups: 0 });
     expect(builtIn[0].contents.fields).toBeGreaterThan(3);
   });
@@ -43,7 +43,12 @@ describe('event templates', () => {
     await c.post(`/api/events/${a.id}/geofences`, { name: 'Camp', coordinates: [[2.5, 1.5], [2.51, 1.5], [2.51, 1.51], [2.5, 1.51]] });
     await c.post(`/api/events/${a.id}/rules`, { name: 'North hot', field: 'temp', op: '>', threshold: 40, groupId: g.id });
     await c.post(`/api/events/${a.id}/rules`, { name: 'n1 only', field: 'temp', op: '<', threshold: 0, deviceId: 'n1' }); // device rules aren't templated
-    const saved = await c.post(`/api/events/${a.id}/save-template`, { name: 'Northern survey', description: 'Reusable setup' });
+    // Locations need explicit consent (SPEC §18): refused without it, stripped when not requested.
+    expect((await c.post(`/api/events/${a.id}/save-template`, { name: 'x', includeLocations: true })).status).toBe(400);
+    const noLoc = await c.post(`/api/events/${a.id}/save-template`, { name: 'No locations' });
+    expect(noLoc.body.template.contents).toMatchObject({ geofences: 0, mapCenter: null });
+    await c.del(`/api/templates/${noLoc.body.template.id}`);
+    const saved = await c.post(`/api/events/${a.id}/save-template`, { name: 'Northern survey', description: 'Reusable setup', includeLocations: true, locationConsent: true });
     expect(saved.status).toBe(201);
     expect(saved.body.template.contents).toMatchObject({ fields: 3, groups: 1, geofences: 1, rules: 1, timezone: 'Europe/Berlin', mapCenter: { lat: 1.5, lon: 2.5, zoom: 9 } });
     expect((await c.post(`/api/events/${a.id}/save-template`, { name: '' })).status).toBe(400);

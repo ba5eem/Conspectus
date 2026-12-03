@@ -1,0 +1,6 @@
+{ "accepted": 2, "duplicates": 1, "rejected": 1, "results": [
+  { "message_id": "buoy-07-1001", "status": "duplicate" },
+  { "message_id": "buoy-07-1002", "status": "accepted" },
+  { "message_id": "buoy-07-1003", "status": "accepted" },
+  { "message_id": "buoy-07-1004", "status": "rejected", "errors": ["temperature: 99 above maximum 60"] }
+] }

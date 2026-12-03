@@ -29,6 +29,10 @@ sh scripts/dev-certs.sh                    # dev CA + wildcard cert for https :8
 docker compose --profile e2e run --rm e2e              # browser tests (Playwright; large image, on demand)
 docker compose --profile sim run --rm simulator --help   # device simulator
 docker compose --profile monitoring up -d              # Prometheus :9090 and Grafana :3030 (loopback; on demand)
+sh scripts/security-scan.sh [deps|image|lint]          # npm audit, Trivy image scan + SBOM, lint (results in artifacts/security/)
+sh scripts/infra-validate.sh                           # Terraform validate, Ansible syntax check, production compose invariants (offline)
+docker compose -f compose.yaml -f tests/compose.runtime.yaml run --rm test   # suite against the production runtime image
+sh scripts/bench.sh [workload ...]                     # k6 benchmark suite (profile bench, ~45 min; results in artifacts/bench/)
 docker compose run --rm test node scripts/demo-lifecycle.ts up|down <id>   # lifecycle demo
 docker compose down                        # stop (keeps volumes)
 scripts/cleanup.sh                         # remove ALL Conspectus containers, networks, volumes (labelled only)
@@ -37,7 +41,8 @@ scripts/cleanup.sh                         # remove ALL Conspectus containers, n
 ## Code layout
 
 - `apps/api`: Fastify control-plane API, REST/WebSocket ingestion, embedded MQTT broker (`mqtt.ts`), live push (`live.ts`), host routing (`hosts.ts`), shared `ingest-core.ts`, serves the built web app
-- `infrastructure/traefik`: reverse proxy config (dev, plus an unvalidated production example)
+- `infrastructure/traefik`: reverse proxy config (dev, plus the production config used by `compose.production.yaml`)
+- `infrastructure/terraform`, `infrastructure/ansible`: Azure infrastructure (plan-only) and host preparation; runbook in DEPLOYMENT.md
 - `infrastructure/monitoring`: Prometheus config and alert rules, Grafana provisioning and dashboard (profile `monitoring`)
 - `apps/web`: Vite + React SPA (landing page, dashboard, map)
 - `services/orchestrator`: lifecycle loop, Docker provisioning and teardown, reconciliation

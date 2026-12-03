@@ -3,7 +3,7 @@
 Status: accepted (2026-12-01)
 
 ## Context
-§17 asks for a complete downloadable archive with no vendor lock-in: raw JSON Lines, CSV, Excel, GeoJSON, Parquet and PDF, plus configuration, schema history, devices, groups, geofences, alerts, annotations, analytics, charts and a manifest with checksums. The archive must:
+§17 asks for a complete downloadable archive with no vendor lock-in: raw JSON Lines, CSV, Excel (since removed, ADR 0035), GeoJSON, Parquet and PDF, plus configuration, schema history, devices, groups, geofences, alerts, annotations, analytics, charts and a manifest with checksums. The archive must:
 - preserve original payloads and keep rejected payloads separately identified
 - exclude credentials
 - be generated without loading whole datasets into memory
@@ -23,7 +23,7 @@ Status: accepted (2026-12-01)
 - **Formats:**
   - JSONL: an envelope plus the **payload exactly as received**.
   - CSV: the same columns as the individual export.
-  - **Excel:** a minimal streaming SpreadsheetML writer (`xlsx.ts`) with inline strings and ISO timestamps, capped at Excel's row limit (noted in the manifest if hit).
+  - ~~**Excel:** a minimal streaming SpreadsheetML writer (`xlsx.ts`)~~ removed by the owner (SPEC §0.13, ADR 0035); CSV opens in spreadsheet tools.
   - **Parquet:** `hyparquet-writer` (MIT), flushed after every row group into the stream, with typed columns including `value_<field>` for numeric schema fields and `payload_json`.
   - GeoJSON for positions and geofences; JSON for alerts, annotations, analytics and configuration; the PDF report; SVG charts.
   - `diagnostics/rejected-payloads.jsonl` is separate from accepted data.
@@ -34,7 +34,7 @@ Status: accepted (2026-12-01)
   - The newest 2 finished archives are kept, and the owner can delete earlier.
   - Size quota: `ARCHIVE_MAX_MB`, default 512. Exceeding it fails the job and frees its chunks.
   - A worker restart fails an interrupted job. Destroying the event removes its DB, and with it every archive.
-- **Individual exports:** JSONL (now with original payloads), CSV, and new streamed GeoJSON stay as direct API downloads. Excel and Parquet are archive-only.
+- **Individual exports:** JSONL (now with original payloads), CSV, and new streamed GeoJSON stay as direct API downloads. Parquet is archive-only (Excel was removed, ADR 0035).
 
 ## Consequences
 - An archive temporarily stores about its zip size again in the event DB volume (compressed; 8 MiB for 120k messages in the measurement). The quota bounds it.

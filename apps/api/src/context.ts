@@ -1,7 +1,7 @@
 import type { Sql } from 'postgres';
 import type { Redis } from 'ioredis';
 import type { Transporter } from 'nodemailer';
-import type { ZodType } from 'zod';
+import type { z } from 'zod';
 import type { Config } from '#shared/config.ts';
 import type { EventDbs } from './eventdb.ts';
 
@@ -27,7 +27,7 @@ export class HttpError extends Error {
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function parseBody<T>(schema: ZodType<T, any, any>, body: unknown): T {
+export function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.output<S> {
   const r = schema.safeParse(body);
   if (!r.success) {
     throw new HttpError(400, 'validation_failed', 'request body is invalid', {

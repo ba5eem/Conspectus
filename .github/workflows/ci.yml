@@ -20,6 +20,27 @@ jobs:
       - name: gitleaks
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --redact -v
 
+  security:
+    # Dependency audit, runtime image scan + SBOM, Dockerfile/shell/compose lint (ADR 0036). Report-only for now.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Security scan (report only)
+        run: STRICT=0 sh scripts/security-scan.sh all
+      - name: Deployment code (Terraform validate, Ansible syntax, production compose invariants; offline)
+        run: sh scripts/infra-validate.sh
+
+  production-smoke:
+    # Local boot of compose.production.yaml with throwaway values: TLS, redirects, headers, MQTTS, exposure,
+    # backup and restore drill (ADR 0037). Nothing is deployed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Production smoke test
+        run: sh scripts/production-smoke.sh
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -33,6 +54,10 @@ jobs:
         run: docker compose run --rm --no-deps test npm run typecheck
       - name: Test suite (unit + integration + lifecycle)
         run: docker compose run --rm test
+      - name: Test suite against the production runtime image
+        run: |
+          docker compose -f compose.yaml -f tests/compose.runtime.yaml up -d --wait
+          docker compose -f compose.yaml -f tests/compose.runtime.yaml run --rm test
       - name: Browser tests (Playwright, e2e profile)
         run: docker compose --profile e2e run --rm e2e
       - name: Monitoring profile smoke test (Prometheus, Grafana)

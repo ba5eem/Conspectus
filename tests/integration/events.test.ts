@@ -25,8 +25,12 @@ describe('event scheduling and admission control', () => {
   it('admits at most MAX_CONCURRENT_EVENTS (2) overlapping events', async () => {
     const t = Date.now() + 40 * day;
     const body = (slug: string, start: number) => ({ name: slug, slug, timezone: 'Asia/Manila', startsAt: iso(start), endsAt: iso(start + 2 * day), preflightDays: 1 });
+    // Overlapping events come from different accounts: one account may hold one at a time (S20, SPEC §4).
+    const c2 = client(await login('scheduler-2@example.test'));
+    const c3 = client(await login('scheduler-3@example.test'));
+    await destroyAll(c2); await destroyAll(c3);
     const a = await c.post('/api/events', body(uniq('cap-a'), t));
-    const b = await c.post('/api/events', body(uniq('cap-b'), t + day));
+    const b = await c2.post('/api/events', body(uniq('cap-b'), t + day));
     expect(a.status).toBe(201);
     expect(b.status).toBe(201);
     expect(a.body.event.state).toBe('scheduled');
@@ -34,7 +38,7 @@ describe('event scheduling and admission control', () => {
     expect(new Date(a.body.event.provisionAt).getTime()).toBe(t - day);
     expect(new Date(a.body.event.expiresAt).getTime()).toBe(t + 4 * day);
 
-    const third = await c.post('/api/events', body(uniq('cap-c'), t + 2 * day));
+    const third = await c3.post('/api/events', body(uniq('cap-c'), t + 2 * day));
     expect(third.status).toBe(409);
     expect(third.body.error).toBe('capacity_unavailable');
 
@@ -43,7 +47,7 @@ describe('event scheduling and admission control', () => {
     expect(later.status).toBe(201);
 
     // Duplicate live slug is refused.
-    const dup = await c.post('/api/events', body(a.body.event.slug, t + 60 * day));
+    const dup = await c.post('/api/events', body(a.body.event.slug, t + 30 * day)); // within the 90-day booking horizon (S25)
     expect(dup.body.error).toBe('slug_taken');
 
     // Destroying a scheduled (never provisioned) event frees capacity and issues a receipt.
@@ -53,8 +57,8 @@ describe('event scheduling and admission control', () => {
     const got = await c.get(`/api/events/${a.body.event.id}`);
     expect(got.body.event.deletionReceipt.wasProvisioned).toBe(false);
     expect(got.body.event.deletionReceipt.trigger).toBe('owner_request');
-    expect((await c.post('/api/events', body(uniq('cap-e'), t + 2 * day))).status).toBe(201);
+    expect((await c3.post('/api/events', body(uniq('cap-e'), t + 2 * day))).status).toBe(201);
 
-    await destroyAll(c);
+    await destroyAll(c); await destroyAll(c2); await destroyAll(c3);
   });
 });

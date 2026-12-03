@@ -1,4 +1,5 @@
 import type { Sql } from 'postgres';
+import { receiptKey, signReceipt } from '#shared/receipt.ts';
 import type { Redis } from 'ioredis';
 import { randomToken, encrypt, decrypt } from '#shared/crypto.ts';
 import { eventResourceNames } from '#shared/names.ts';
@@ -8,6 +9,8 @@ import type { EventInfra } from './infra.ts';
 
 const MAX_PROVISION_ATTEMPTS = 3;
 const LEASE = "interval '3 minutes'";
+/** Stable across a container restart (same hostname), so a crashed run's leases can be released at start. */
+export const RUNNER_ID = (process.env.HOSTNAME ?? 'orchestrator').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) || 'orchestrator';
 
 export class Lifecycle {
   sql: Sql;
@@ -21,6 +24,18 @@ export class Lifecycle {
 
   constructor(sql: Sql, redis: Redis, infra: EventInfra, cfg: Config, log: (msg: string) => void) {
     this.sql = sql; this.redis = redis; this.infra = infra; this.cfg = cfg; this.log = log;
+  }
+
+  /**
+   * Crash recovery (S20): leases held by this runner's previous process can't be in progress any more,
+   * so release them now; provisioning and destruction are idempotent and simply run again.
+   */
+  async releaseOwnLeases(): Promise<number> {
+    const rows = await this.sql`UPDATE events SET lease_until = NULL
+      WHERE lease_owner = ${RUNNER_ID} AND lease_until IS NOT NULL AND state IN ('provisioning','destroying') RETURNING id, slug, state`;
+    for (const r of rows) this.log(`recovery: released interrupted ${r.state} lease for ${r.slug}`);
+    if (rows.length) await this.audit('orchestrator.recovered_leases', null, { events: rows.map((r) => r.id) });
+    return rows.length;
   }
 
   /** Run a tick now, coalescing concurrent requests. */
@@ -64,7 +79,7 @@ export class Lifecycle {
   /** Claim one provisioning/destroying event whose lease is free (survives crashes and duplicate runners). */
   async claim(): Promise<any | null> {
     const [row] = await this.sql.unsafe(`
-      UPDATE events SET lease_until = now() + ${LEASE}, attempts = attempts + 1
+      UPDATE events SET lease_until = now() + ${LEASE}, attempts = attempts + 1, lease_owner = '${RUNNER_ID}'
       WHERE id = (
         SELECT id FROM events
         WHERE state IN ('provisioning','destroying') AND (lease_until IS NULL OR lease_until < now())
@@ -84,9 +99,10 @@ export class Lifecycle {
         await this.sql`UPDATE events SET db_password_enc = ${encrypt(this.cfg.masterKey, password)} WHERE id = ${ev.id} AND state = 'provisioning'`;
       }
       const names = eventResourceNames(ev.short_id);
+      const phases: Record<string, number> = { credentials: Date.now() - started };
       const resources = await this.infra.provision({
         eventId: ev.id, names, dbPassword: password, dbImage: this.cfg.eventDbImage, workerImage: this.cfg.eventWorkerImage,
-      });
+      }, phases);
       const ms = Date.now() - started;
       const done = await this.sql`
         UPDATE events SET
@@ -97,8 +113,8 @@ export class Lifecycle {
       if (done.length) {
         provisionSeconds.observe({}, ms / 1000);
         lifecycleOps.inc({ operation: 'provision', outcome: 'success' });
-        this.log(`provisioned ${ev.slug} (${ev.short_id}) in ${ms} ms`);
-        await this.audit('event.provisioned', ev.id, { ms, resources });
+        this.log(`provisioned ${ev.slug} (${ev.short_id}) in ${ms} ms ${JSON.stringify(phases)}`);
+        await this.audit('event.provisioned', ev.id, { ms, phases, resources });
       }
     } catch (e) {
       const msg = (e as Error).message;
@@ -133,7 +149,8 @@ export class Lifecycle {
       if (!allVerified) throw new Error(`unverified removals: ${steps.filter((s) => !s.verified).map((s) => s.resource).join(', ')}`);
 
       const ms = Date.now() - started;
-      const receipt = {
+      const unsigned = {
+        receiptVersion: 2,
         eventId: ev.id, slug: ev.slug, name: ev.name,
         trigger: ev.destroy_requested_at ? 'owner_request' : 'automatic_expiry',
         wasProvisioned: ev.provisioned_at !== null,
@@ -153,7 +170,10 @@ export class Lifecycle {
           'Docker volume removal deletes the files; it is not a forensic or cryptographic wipe of the underlying disk.',
           'Container logs for event services were removed with the containers; research payloads are never written to logs.',
         ],
+        verification: 'Verify the signature with the public key at /api/receipts/public-key (docs/deletion-receipts.md).',
       };
+      // Signed (S20) so the owner can verify it independently of the platform database.
+      const receipt = signReceipt(unsigned, receiptKey(this.cfg.masterKey));
       await this.sql.begin(async (tx) => {
         await tx`INSERT INTO deletion_receipts (event_id, owner_id, receipt) VALUES (${ev.id}, ${ev.owner_id}, ${tx.json(receipt as any)})
           ON CONFLICT (event_id) DO UPDATE SET receipt = EXCLUDED.receipt, issued_at = now()`;

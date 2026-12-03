@@ -3,9 +3,18 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.log
 coverage/
 .DS_Store
 artifacts/
 infrastructure/dev-certs/
 test-results-local/
+
+# Terraform (S29): state and variables stay local
+infrastructure/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infrastructure/terraform/terraform.tfvars
+infrastructure/ansible/inventory.ini

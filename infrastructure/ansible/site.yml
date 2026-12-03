@@ -1,0 +1,241 @@
+# Prepares an EXISTING Ubuntu 24.04 VM for Conspectus (S29, ADR 0037; DigitalOcean Droplet, ADR 0038): deploy
+# user, swap, updates, Docker, firewall, SSH hardening, host directories, Docker log limits and the backup timer.
+# First run on a new Droplet connects as root (-e ansible_user=root); it creates the deploy user with root's
+# authorized keys and passwordless sudo, then disables root login. Later runs use the deploy user. It does not deploy the
+# application (DEPLOYMENT.md does that with docker compose). Never run without the owner's authorization:
+#   ansible-playbook site.yml --check --diff     # dry run first
+#   ansible-playbook site.yml
+- name: Prepare the Conspectus host
+  hosts: conspectus
+  become: true
+  vars:
+    deploy_user: conspectus
+    swap_size_mb: 2048
+    app_dir: /opt/conspectus
+    backup_dir: /var/backups/conspectus
+    letsencrypt_dir: /var/lib/conspectus/letsencrypt
+    backup_keep_days: 14
+    public_tcp_ports: ["80", "443", "8883"]
+
+  tasks:
+    # --- Deploy user (keys copied from root's authorized_keys on a fresh Droplet) ---------------------------
+    - name: Deploy user
+      ansible.builtin.user:
+        name: "{{ deploy_user }}"
+        shell: /bin/bash
+        groups: [sudo]
+        append: true
+
+    - name: Deploy user's SSH directory
+      ansible.builtin.file:
+        path: "/home/{{ deploy_user }}/.ssh"
+        state: directory
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: "0700"
+
+    - name: Deploy user's authorized keys (from root's, first run only)
+      ansible.builtin.copy:
+        src: /root/.ssh/authorized_keys
+        dest: "/home/{{ deploy_user }}/.ssh/authorized_keys"
+        remote_src: true
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: "0600"
+        force: false
+
+    - name: Passwordless sudo for the deploy user (key-only login)
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-conspectus
+        mode: "0440"
+        content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        validate: /usr/sbin/visudo -cf %s
+
+    # --- Swap (2 GiB RAM host: protects against short spikes, e.g. image builds) -----------------------------
+    - name: Swap file
+      ansible.builtin.command: >-
+        sh -c 'fallocate -l {{ swap_size_mb }}M /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile'
+      args:
+        creates: /swapfile
+
+    - name: Swap on boot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+
+    - name: Prefer RAM over swap
+      ansible.posix.sysctl:
+        name: vm.swappiness
+        value: "10"
+        sysctl_file: /etc/sysctl.d/90-conspectus.conf
+
+    - name: Update the package cache and upgrade packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        cache_valid_time: 3600
+
+    - name: Install base packages
+      ansible.builtin.apt:
+        name: [ca-certificates, curl, gnupg, ufw, unattended-upgrades, apt-listchanges, git]
+        state: present
+
+    - name: Enable unattended security upgrades
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+          APT::Periodic::AutocleanInterval "7";
+
+    # --- Docker Engine from Docker's apt repository --------------------------------------------------------
+    - name: Add Docker's apt repository (signed by Docker's key)
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: [deb]
+        uris: https://download.docker.com/linux/ubuntu
+        suites: ["{{ ansible_distribution_release }}"]
+        components: [stable]
+        architectures: ["{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"]
+        signed_by: https://download.docker.com/linux/ubuntu/gpg
+        state: present
+
+    - name: Install Docker Engine and the Compose plugin
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+        state: present
+        update_cache: true
+
+    - name: Configure the Docker daemon (log rotation, live restore, no inter-container ICC on the default bridge)
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: "0644"
+        content: |
+          {
+            "log-driver": "json-file",
+            "log-opts": { "max-size": "10m", "max-file": "3" },
+            "live-restore": true,
+            "icc": false,
+            "userland-proxy": false
+          }
+      notify: Restart Docker
+
+    - name: Deploy user may use Docker (root-equivalent; the deploy user is the operator)
+      ansible.builtin.user:
+        name: "{{ deploy_user }}"
+        groups: [docker]
+        append: true
+
+    - name: Start Docker on boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    # --- Firewall (defence in depth behind the Azure NSG) ----------------------------------------------------
+    # Note: Docker publishes ports through its own iptables chains, which bypass ufw. The NSG is the primary
+    # firewall; only Traefik publishes ports (checked by scripts/check-production-compose.ts).
+    - name: Default deny incoming
+      community.general.ufw:
+        direction: incoming
+        policy: deny
+
+    # SSH: keys only (below) and rate-limited. With "any" (home connections change address) the limit applies
+    # to everyone; list specific CIDRs to restrict further (and mirror them in the DigitalOcean Cloud Firewall).
+    - name: Allow SSH (rate-limited)
+      community.general.ufw:
+        rule: limit
+        port: "22"
+        proto: tcp
+        from_ip: "{{ item }}"
+      loop: "{{ ssh_allowed_cidrs }}"
+
+    - name: Allow Traefik's public ports
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: "{{ public_tcp_ports }}"
+
+    - name: Enable ufw
+      community.general.ufw:
+        state: enabled
+
+    # --- SSH hardening ---------------------------------------------------------------------------------------
+    - name: Harden sshd (keys only, no root login)
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-conspectus.conf
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          PubkeyAuthentication yes
+          X11Forwarding no
+          AllowAgentForwarding no
+          MaxAuthTries 3
+          LoginGraceTime 30
+      notify: Restart sshd
+
+    # --- Host directories for compose.production.yaml --------------------------------------------------------
+    - name: Application directory
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ deploy_user }}"
+        mode: "0750"
+
+    - name: ACME storage, owned by Traefik's user (65534)
+      ansible.builtin.file:
+        path: "{{ letsencrypt_dir }}"
+        state: directory
+        owner: "65534"
+        group: "65534"
+        mode: "0700"
+
+    - name: Backup directory, owned by the postgres user of the PostGIS image (999)
+      ansible.builtin.file:
+        path: "{{ backup_dir }}"
+        state: directory
+        owner: "999"
+        group: "999"
+        mode: "0700"
+
+    # --- Control-plane backup timer (docs/BACKUPS.md) ---------------------------------------------------------
+    - name: Backup service unit
+      ansible.builtin.template:
+        src: templates/conspectus-backup.service.j2
+        dest: /etc/systemd/system/conspectus-backup.service
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Backup timer unit
+      ansible.builtin.copy:
+        src: templates/conspectus-backup.timer
+        dest: /etc/systemd/system/conspectus-backup.timer
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Enable the backup timer
+      ansible.builtin.systemd:
+        name: conspectus-backup.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: Restart Docker
+      ansible.builtin.service:
+        name: docker
+        state: restarted
+
+    - name: Restart sshd
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

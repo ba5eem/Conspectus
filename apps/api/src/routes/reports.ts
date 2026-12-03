@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { analyticsParamsSchema } from '#shared/analytics.ts';
-import { HttpError, parseBody, type Ctx } from '../context.ts';
+import { HttpError, rateLimit, parseBody, type Ctx } from '../context.ts';
 import { loadEventFor, needFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
 
@@ -19,6 +19,8 @@ export function registerReports(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/events/:id/reports', async (req, reply) => {
     const { user, ev, db } = await scope(req);
+    // Export and analytics workload limits (S25): bounded per event per hour, on top of one-at-a-time.
+    if (!(await rateLimit(ctx.redis, `rl:job:reports:${ev.id}`, 12, 3600))) throw new HttpError(429, 'rate_limited', 'too many reports requests for this event in the last hour', { retryAfterSeconds: 600 });
     const p = parseBody(analyticsParamsSchema, req.body ?? {});
     const [active] = await db`SELECT id, status, requested_by, requested_at, started_at, finished_at, bytes, pages, error, params FROM reports WHERE status IN ('pending', 'running') ORDER BY id LIMIT 1`;
     if (active) { reply.code(200); return { report: dto(active), note: 'a report is already being generated' }; }

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parquetReadObjects } from 'hyparquet';
-import { client, destroyAll, dockerExec, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, dockerExec, ingest, login, resourceNamesFor, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Complete event archive (ADR 0015, spec §17). */
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -27,6 +27,7 @@ describe('event archive', () => {
     await destroyAll(c);
     const r = await c.post('/api/events', { name: 'Archive test', slug: uniq('arc'), timezone: 'Europe/Berlin', startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600 });
     ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await useInternalTier(ev.id); // dense test data (ADR 0034)
     await c.put(`/api/events/${ev.id}/schema`, {
       fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number', unit: '°C', max: 60 }, { name: 'note', type: 'string' }],
       mapping: { latitude: 'lat', longitude: 'lon' },
@@ -77,14 +78,14 @@ describe('event archive', () => {
     const root = join(dir, 'x');
     const files = walk(root).map((f) => relative(root, f)).sort();
     for (const f of ['README.md', 'manifest.json', 'report.pdf', 'event-config.json', 'telemetry-schema.json', 'schema-history.json', 'devices.csv', 'device-groups.json',
-      'telemetry/raw-messages.jsonl', 'telemetry/telemetry.csv', 'telemetry/telemetry.parquet', 'telemetry/telemetry.xlsx', 'telemetry/locations.geojson',
+      'telemetry/raw-messages.jsonl', 'telemetry/telemetry.csv', 'telemetry/telemetry.parquet', 'telemetry/locations.geojson',
       'geofences.geojson', 'alerts.json', 'annotations.json', 'analytics.json', 'charts/movement.svg', 'charts/availability.svg', 'charts/temp-trend.svg',
       'diagnostics/rejected-payloads.jsonl']) expect(files, f).toContain(f);
     const m = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
     expect(m).toMatchObject({ format: 'conspectus-event-archive', formatVersion: 1, event: { slug: ev.slug, timezone: 'Europe/Berlin' } });
     expect(m.contents).toMatchObject({ telemetryMessages: 32, preflightTestMessages: 32, measuredPositions: 31, devices: 2, annotations: 1, geofences: 1, rejectedPayloadsRetained: 1 });
     expect(m.completeness.complete).toBe(true);
-    expect(m.completeness.telemetryRowsExported).toEqual({ jsonl: 32, csv: 32, parquet: 32, xlsx: 32, geojsonPositions: 31 });
+    expect(m.completeness.telemetryRowsExported).toEqual({ jsonl: 32, csv: 32, parquet: 32, geojsonPositions: 31 });
     expect(m.excluded.join(' ')).toMatch(/Device tokens/);
     expect(m.files.map((f: any) => f.path).sort()).toEqual(files.filter((f) => f !== 'manifest.json'));
     for (const f of m.files) {
@@ -115,11 +116,7 @@ describe('event archive', () => {
     expect(new Date(odd.measured_at).toISOString()).toBe(original.timestamp);
     expect(rows.find((r) => r.message_id === 'no-pos')).toMatchObject({ position_lat: null, value_temp: 22 });
 
-    execFileSync('unzip', ['-q', '-o', join(root, 'telemetry/telemetry.xlsx'), '-d', join(dir, 'xlsx')]);
-    const sheet = readFileSync(join(dir, 'xlsx/xl/worksheets/sheet1.xml'), 'utf8');
-    expect((sheet.match(/<row>/g) ?? []).length).toBe(33);
-    expect(sheet).toContain('<c><v>21.5</v></c>');
-    expect(readFileSync(join(dir, 'xlsx/xl/workbook.xml'), 'utf8')).toContain('name="Devices"');
+    expect(existsSync(join(root, 'telemetry/telemetry.xlsx'))).toBe(false); // Excel removed (owner decision, ADR 0035)
 
     const geo = JSON.parse(readFileSync(join(root, 'telemetry/locations.geojson'), 'utf8'));
     expect(geo.features).toHaveLength(31);

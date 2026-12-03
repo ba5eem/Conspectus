@@ -1,4 +1,4 @@
-# Traefik dynamic configuration, PRODUCTION EXAMPLE (not validated against a real server yet).
+# Traefik dynamic configuration, production (compose.production.yaml).
 http:
   routers:
     app-https:
@@ -6,7 +6,13 @@ http:
       rule: "Host(`conspectus.cyclebyte.dev`) || HostRegexp(`^[a-z0-9-]+\\.conspectus\\.cyclebyte\\.dev$`)"
       middlewares: [secure-headers]
       service: api
-      tls: { certResolver: letsencrypt }
+      tls:
+        certResolver: letsencrypt
+        # Explicit: a router-level tls block replaces the entrypoint defaults, and Traefik can't derive names
+        # from HostRegexp, so without this only the apex is requested (found on the real server, S29b).
+        domains:
+          - main: conspectus.cyclebyte.dev
+            sans: ["*.conspectus.cyclebyte.dev"]
   middlewares:
     secure-headers:
       headers:
@@ -27,7 +33,13 @@ tcp:
       entryPoints: [mqtts]
       rule: "HostSNI(`conspectus.cyclebyte.dev`) || HostSNIRegexp(`^[a-z0-9-]+\\.conspectus\\.cyclebyte\\.dev$`)"
       service: mqtt
-      tls: { certResolver: letsencrypt }
+      tls:
+        certResolver: letsencrypt
+        # Explicit: a router-level tls block replaces the entrypoint defaults, and Traefik can't derive names
+        # from HostRegexp, so without this only the apex is requested (found on the real server, S29b).
+        domains:
+          - main: conspectus.cyclebyte.dev
+            sans: ["*.conspectus.cyclebyte.dev"]
   services:
     mqtt:
       loadBalancer:

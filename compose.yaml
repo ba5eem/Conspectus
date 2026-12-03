@@ -21,6 +21,28 @@ x-app-env: &app-env
   EVENT_DB_IMAGE: conspectus/postgis:dev
   EVENT_WORKER_IMAGE: conspectus/app:dev
   ORCHESTRATOR_INTERVAL_MS: ${ORCHESTRATOR_INTERVAL_MS:-2000}
+  # Free-beta limits and basic ingestion protection (SPEC §4, ADR 0026).
+  BETA_MAX_LIVE_HOURS: ${BETA_MAX_LIVE_HOURS:-72}
+  BETA_MAX_DEVICES_PER_EVENT: ${BETA_MAX_DEVICES_PER_EVENT:-100}
+  BETA_EVENTS_PER_ACCOUNT: ${BETA_EVENTS_PER_ACCOUNT:-1}
+  INGEST_DEVICE_MSGS_PER_10S: ${INGEST_DEVICE_MSGS_PER_10S:-300}
+  INGEST_EVENT_MSGS_PER_10S: ${INGEST_EVENT_MSGS_PER_10S:-3000}
+  # Product tiers (ADR 0034): minimum seconds between readings of one device, by measurement time.
+  FREE_MIN_REPORT_INTERVAL_S: ${FREE_MIN_REPORT_INTERVAL_S:-10}
+  DEMO_MIN_REPORT_INTERVAL_S: ${DEMO_MIN_REPORT_INTERVAL_S:-10}
+  # Capacity management (S25, ADR 0031)
+  EVENT_STORAGE_QUOTA_MB: ${EVENT_STORAGE_QUOTA_MB:-4096}
+  RESERVATION_MAX_DAYS_AHEAD: ${RESERVATION_MAX_DAYS_AHEAD:-90}
+  RESERVATION_MAX_FUTURE: ${RESERVATION_MAX_FUTURE:-3}
+  RESERVATION_MAX_CANCELLATIONS_30D: ${RESERVATION_MAX_CANCELLATIONS_30D:-5}
+  WAITLIST_INTERVAL_MS: ${WAITLIST_INTERVAL_MS:-10000}
+  # Map providers (S24, docs/map-providers.md). Streets: OpenFreeMap by default. Satellite and terrain are
+  # unavailable unless configured. Dev default terrain: AWS Open Data terrain tiles (no key; attribution required).
+  MAP_SATELLITE_TILES: ${MAP_SATELLITE_TILES:-}
+  MAP_SATELLITE_ATTRIBUTION: ${MAP_SATELLITE_ATTRIBUTION:-}
+  MAP_TERRAIN_TILES: "${MAP_TERRAIN_TILES-https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png}"
+  MAP_TERRAIN_ENCODING: ${MAP_TERRAIN_ENCODING:-terrarium}
+  MAP_TERRAIN_ATTRIBUTION: "${MAP_TERRAIN_ATTRIBUTION-Terrain Tiles (AWS Open Data; Mapzen and contributors - SRTM, GMTED, ETOPO1, others)}"
   # Dev only: every test logs in from one container IP. Production default is 30 per 15 min.
   AUTH_LIMIT_PER_IP: ${AUTH_LIMIT_PER_IP:-1000}
   # Platform operators (ADR 0019): comma-separated emails. Dev default only; set your own in .env.
@@ -112,6 +134,12 @@ services:
       timeout: 3s
       retries: 30
     mem_limit: 256m
+    # Detect silently dead database connections in about a minute, not ~11 (TCP defaults: 75 s × 9 keepalive
+    # probes, 15 retransmissions). Namespaced to this container (S27 follow-up, ADR 0034).
+    sysctls:
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 3
+      net.ipv4.tcp_retries2: 8
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -134,7 +162,9 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
-    mem_limit: 96m
+    # 96m was too tight: Traefik idled at ~80 MiB and its health check timed out under GC pressure (S20).
+    mem_limit: 160m
+    environment: { GOMEMLIMIT: 120MiB }
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--configFile=/etc/traefik/traefik.yml"]
       interval: 3s
@@ -291,6 +321,37 @@ services:
     labels: { io.conspectus.managed: "true" }
     depends_on:
       prometheus: { condition: service_healthy }
+
+  sdk-python:
+    # Python SDK integration tests against the running stack (S22): docker compose --profile sdk run --rm sdk-python
+    build: { context: ./sdk/python }
+    image: conspectus/sdk-python-test:dev
+    profiles: [sdk]
+    environment: { API_URL: "http://api:3000", MAILPIT_URL: "http://mailpit:8025", MQTT_HOST: api }
+    networks: [control]
+    labels: { io.conspectus.managed: "true" }
+    depends_on:
+      api: { condition: service_healthy }
+      orchestrator: { condition: service_healthy }
+
+  k6:
+    # Benchmark load generator (S27, ADR 0033), on demand only:  sh scripts/bench.sh [workload ...]
+    # Capped at one CPU so the load generator can't starve the stack it measures.
+    image: grafana/k6:2.4.0
+    profiles: [bench]
+    volumes: ["./tests/performance:/scripts:ro", "./artifacts/bench:/bench"]
+    networks: [control]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    labels: { io.conspectus.managed: "true", io.conspectus.role: bench }
+    depends_on:
+      traefik: { condition: service_healthy }
 
   tools:
     # Dependency management: docker compose run --rm tools npm install <pkg>

@@ -1,0 +1,14 @@
+{
+  "name": "@conspectus/sdk",
+  "version": "0.1.0",
+  "description": "Device SDK for Conspectus: buffered, retrying, idempotent telemetry upload over HTTPS, WebSocket or MQTT",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.js" } },
+  "files": ["src", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "peerDependencies": { "mqtt": "^5" },
+  "peerDependenciesMeta": { "mqtt": { "optional": true } },
+  "license": "Apache-2.0"
+}

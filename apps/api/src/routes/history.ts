@@ -13,7 +13,47 @@ import { requireUser } from './auth.ts';
 const DEVICE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const MAX_POINTS_PER_DEVICE = 10_000;
 const MAX_POINTS_TOTAL = 60_000;
+
+/**
+ * Per-device sample size for /history/tracks: what was asked for, but never more than the total budget
+ * allows across `deviceCount` devices. Sampling keeps the first and last point as well (+2 per device).
+ */
+export function trackPointBudget(requested: number, deviceCount: number): number {
+  return Math.max(10, Math.min(requested, Math.floor(MAX_POINTS_TOTAL / Math.max(1, deviceCount)) - 2));
+}
 const QUERY_TIMEOUT = '5s';
+/** Opening Playback samples every position of the range: about 3–5 s on a full free-tier event (2.6 M readings). */
+const TRACKS_TIMEOUT = '15s';
+
+/**
+ * Heavy Playback queries (summary, tracks) scan the event's whole history. At most one runs per event at a time
+ * and identical concurrent requests share its result (S27 follow-up, ADR 0034): five researchers opening Playback
+ * on a full free-tier event used to run ten 2 GB scans at once, the event database became disk-bound and device
+ * ingestion timed out. Beyond HEAVY_QUEUE_MAX waiting requests, answer 503 so clients retry.
+ */
+const HEAVY_QUEUE_MAX = 10;
+const heavyTail = new Map<string, Promise<unknown>>();
+const heavyWaiting = new Map<string, number>();
+const heavyInFlight = new Map<string, Promise<unknown>>();
+export function heavyQuery<T>(eventId: string, key: string, fn: () => Promise<T>): Promise<T> {
+  const shared = heavyInFlight.get(`${eventId}|${key}`);
+  if (shared) return shared as Promise<T>;
+  const waiting = heavyWaiting.get(eventId) ?? 0;
+  if (waiting >= HEAVY_QUEUE_MAX) {
+    return Promise.reject(new HttpError(503, 'history_busy', 'Playback queries for this event are queued; retry in a few seconds', { retryAfterSeconds: 5 }));
+  }
+  heavyWaiting.set(eventId, waiting + 1);
+  const prev = heavyTail.get(eventId) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(() => fn());
+  const settled = run.then(() => {}, () => {}).finally(() => {
+    heavyWaiting.set(eventId, (heavyWaiting.get(eventId) ?? 1) - 1);
+    heavyInFlight.delete(`${eventId}|${key}`);
+    if (heavyTail.get(eventId) === settled) { heavyTail.delete(eventId); heavyWaiting.delete(eventId); }
+  });
+  heavyTail.set(eventId, settled);
+  heavyInFlight.set(`${eventId}|${key}`, run);
+  return run;
+}
 
 function parseTime(v: unknown, name: string): Date | undefined {
   if (v === undefined || v === '') return undefined;
@@ -30,9 +70,9 @@ function parseDevices(v: unknown): string[] | null {
 }
 
 /** Runs read-only playback queries with a timeout, inside one transaction. */
-async function bounded<T>(db: Sql, fn: (tx: any) => Promise<T>): Promise<T> {
+async function bounded<T>(db: Sql, fn: (tx: any) => Promise<T>, timeout = QUERY_TIMEOUT): Promise<T> {
   return db.begin('READ ONLY', async (tx) => {
-    await tx.unsafe(`SET LOCAL statement_timeout = '${QUERY_TIMEOUT}'`);
+    await tx.unsafe(`SET LOCAL statement_timeout = '${timeout}'`);
     return fn(tx);
   }) as Promise<T>;
 }
@@ -57,18 +97,24 @@ export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
     const { ev, db } = await scope(req);
     const q = req.query as { includeTest?: string };
     const includeTest = q.includeTest === 'true';
-    return bounded(db, async (tx) => {
+    return heavyQuery(ev.id, `summary:${includeTest}`, () => bounded(db, async (tx) => {
+      // One aggregate pass, plus each device's median interval from its latest 500 readings (index scan). A window
+      // function over every reading exceeded the 5 s limit on a full free-tier event (2.6 M readings), so Playback
+      // couldn't open (S27 follow-up). The median only sets the gap threshold (3× the typical interval).
       const rows = await tx`
-        WITH m AS (
-          SELECT device_id, measured_at, lat,
-                 extract(epoch FROM measured_at - lag(measured_at) OVER (PARTITION BY device_id ORDER BY measured_at)) AS gap
-          FROM telemetry_raw WHERE (${includeTest}::boolean OR NOT is_test)
+        WITH agg AS (
+          SELECT device_id, count(*)::int AS messages, count(lat)::int AS positions, min(measured_at) AS first, max(measured_at) AS last
+          FROM telemetry_raw WHERE (${includeTest}::boolean OR NOT is_test) GROUP BY device_id
         )
-        SELECT d.device_key, d.name, count(m.measured_at)::int AS messages, count(m.lat)::int AS positions,
-               min(m.measured_at) AS first, max(m.measured_at) AS last,
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY m.gap) AS median_interval
-        FROM devices d LEFT JOIN m ON m.device_id = d.id
-        GROUP BY d.device_key, d.name ORDER BY d.device_key`;
+        SELECT d.device_key, d.name, coalesce(a.messages, 0) AS messages, coalesce(a.positions, 0) AS positions, a.first, a.last, mi.median_interval
+        FROM devices d LEFT JOIN agg a ON a.device_id = d.id
+        LEFT JOIN LATERAL (
+          SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY gap) AS median_interval
+          FROM (SELECT extract(epoch FROM measured_at - lag(measured_at) OVER (ORDER BY measured_at)) AS gap
+                FROM (SELECT r.measured_at FROM telemetry_raw r WHERE r.device_id = d.id AND (${includeTest}::boolean OR NOT r.is_test)
+                      ORDER BY r.measured_at DESC LIMIT 500) latest) g
+        ) mi ON a.device_id IS NOT NULL
+        ORDER BY d.device_key`;
       const withData = rows.filter((r: any) => r.first);
       const first = withData.length ? new Date(Math.min(...withData.map((r: any) => new Date(r.first).getTime()))) : null;
       const last = withData.length ? new Date(Math.max(...withData.map((r: any) => new Date(r.last).getTime()))) : null;
@@ -84,20 +130,27 @@ export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
           medianIntervalSeconds: r.median_interval === null ? null : Number(r.median_interval),
         })),
       };
-    });
+    }));
   });
 
   /** Measured positions per device, ordered by measurement time, evenly sampled above maxPoints. */
   app.get('/api/events/:id/history/tracks', async (req) => {
-    const { db } = await scope(req);
+    const { ev, db } = await scope(req);
     const q = req.query as Record<string, string | undefined>;
     const from = parseTime(q.from, 'from') ?? new Date(0);
     const to = parseTime(q.to, 'to') ?? new Date('9999-01-01T00:00:00Z');
     if (from > to) throw new HttpError(400, 'invalid_range', 'from must be before to');
     const devices = parseDevices(q.devices);
     const includeTest = q.includeTest === 'true';
-    const maxPoints = Math.min(Math.max(Number(q.maxPoints ?? 2000) || 2000, 10), MAX_POINTS_PER_DEVICE);
-    return bounded(db, async (tx) => {
+    const requested = Math.min(Math.max(Number(q.maxPoints ?? 2000) || 2000, 10), MAX_POINTS_PER_DEVICE);
+    const key = `tracks:${from.toISOString()}:${to.toISOString()}:${includeTest}:${requested}:${devices?.join(',') ?? '*'}`;
+    return heavyQuery(ev.id, key, () => bounded(db, async (tx) => {
+      // Sample per device so the total always fits MAX_POINTS_TOTAL. Before S27 a 100-device event asked
+      // for 3000 points each, ran the whole query and then answered 413 (found by the benchmark suite).
+      const [{ n: deviceCount }] = devices === null
+        ? await tx`SELECT count(*)::int AS n FROM devices`
+        : [{ n: devices.length }];
+      const maxPoints = trackPointBudget(requested, deviceCount);
       const rows = await tx`
         WITH pts AS (
           SELECT d.device_key, r.measured_at, r.lat, r.lon,
@@ -120,7 +173,7 @@ export function registerHistory(app: FastifyInstance, ctx: Ctx): void {
       });
       if (total > MAX_POINTS_TOTAL) throw new HttpError(413, 'too_many_points', `narrow the time range, devices or maxPoints (would return ${total} points)`);
       return { from: from.toISOString(), to: to.toISOString(), maxPoints, sampled: out.some((d: any) => d.sampled), devices: out };
-    });
+    }, TRACKS_TIMEOUT));
   });
 
   /** State at time t: each device's last message at or before t (full payload) and its next message. */

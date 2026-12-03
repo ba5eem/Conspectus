@@ -1,9 +1,54 @@
 import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import type { MapProviders } from '#shared/mapproviders.ts';
 
+/**
+ * MapLibre map used by every map in the app. The original props (devices, geofences, draft drawing,
+ * playback trails, heat, fitBounds) are unchanged; S24 adds base-style switching (streets, light,
+ * dark, satellite when configured), a plain-grid fallback when tiles fail, clustering, per-device
+ * icons and colours, altitude columns in 3D, terrain, extra feature layers (markers, waypoints,
+ * imported overlays), layer visibility and access to the map instance for tools.
+ */
 export const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const empty: maplibregl.GeoJSONSourceSpecification['data'] = { type: 'FeatureCollection', features: [] };
+export const ICONS = ['circle', 'triangle', 'square', 'diamond', 'star'] as const;
+
+/** Basemap of last resort: works with no network access to tile providers. */
+const FALLBACK_STYLE: maplibregl.StyleSpecification = {
+  version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf', sources: {},
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e9edf2' } }],
+};
+function graticule(): any {
+  const f: any[] = [];
+  for (let lon = -180; lon <= 180; lon += 1) f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[lon, -85], [lon, 85]] }, properties: { major: lon % 10 === 0 } });
+  for (let lat = -80; lat <= 80; lat += 1) f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[-180, lat], [180, lat]] }, properties: { major: lat % 10 === 0 } });
+  return { type: 'FeatureCollection', features: f };
+}
+
+/** SDF shape masks so one image per shape can take any colour (icon-color). */
+function shapeImage(kind: (typeof ICONS)[number]): ImageData {
+  const n = 32, c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.beginPath();
+  if (kind === 'circle') g.arc(16, 16, 11, 0, Math.PI * 2);
+  if (kind === 'square') g.rect(6, 6, 20, 20);
+  if (kind === 'triangle') { g.moveTo(16, 4); g.lineTo(28, 27); g.lineTo(4, 27); g.closePath(); }
+  if (kind === 'diamond') { g.moveTo(16, 3); g.lineTo(29, 16); g.lineTo(16, 29); g.lineTo(3, 16); g.closePath(); }
+  if (kind === 'star') for (let i = 0; i < 10; i++) { const r = i % 2 ? 6 : 13, a = (i * Math.PI) / 5 - Math.PI / 2; const x = 16 + r * Math.cos(a), y = 16 + r * Math.sin(a); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.fill();
+  return g.getImageData(0, 0, n, n);
+}
+
+/** Small square around a point (metres) for altitude columns. */
+function square(lon: number, lat: number, m: number): [number, number][] {
+  const dLat = m / 111_320, dLon = m / (111_320 * Math.cos((lat * Math.PI) / 180));
+  return [[lon - dLon, lat - dLat], [lon + dLon, lat - dLat], [lon + dLon, lat + dLat], [lon - dLon, lat + dLat], [lon - dLon, lat - dLat]];
+}
+
+export interface MapLayers { devices?: boolean; labels?: boolean; geofences?: boolean; features?: boolean; trails?: boolean }
 
 interface Props {
   center: { lat: number; lon: number; zoom: number };
@@ -21,97 +66,229 @@ interface Props {
   heat?: [number, number, number][];
   /** [west, south, east, north]: fit the view once loaded. */
   fitBounds?: [number, number, number, number];
+  // ---- S24 ----
+  providers?: MapProviders | null;
+  baseStyle?: string;            // 'streets' | 'light' | 'dark' | 'satellite'
+  cluster?: boolean;
+  altitude3d?: boolean;          // columns from the ground to each device's altitude
+  terrain?: boolean;             // 3D terrain (when an elevation provider is configured)
+  features?: any[];              // map features: markers, waypoint routes, imported overlays (GeoJSON Features)
+  layers?: MapLayers;
+  onMap?: (m: maplibregl.Map | null) => void;
+  onBasemapStatus?: (s: 'ok' | 'fallback') => void;
+  /** Fit to device positions once, when they first appear (live maps). */
+  autoFit?: boolean;
 }
 
 export function MapView(p: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(0); // increments on every (re)installed style
   const cb = useRef(p);
   cb.current = p;
+  const fitted = useRef(false);
+  const styleKey = useRef<string>('');
 
+  const styleFor = (id?: string): string | maplibregl.StyleSpecification => {
+    const prov = cb.current.providers;
+    if (id === 'satellite' && prov?.satellite.available) {
+      return { version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+        sources: { sat: { type: 'raster', tiles: [prov.satellite.tiles!], tileSize: 256, maxzoom: prov.satellite.maxzoom, attribution: prov.satellite.attribution } },
+        layers: [{ id: 'sat', type: 'raster', source: 'sat' }] };
+    }
+    return prov?.styles.find((s) => s.id === id)?.url ?? prov?.styles[0]?.url ?? MAP_STYLE;
+  };
+
+  /** Our sources and layers, re-added after every style change (setStyle drops them). */
+  function install(m: maplibregl.Map) {
+    const P = cb.current;
+    // Labels readable on the basemap: light text on dark and satellite styles.
+    const darkBase = P.baseStyle === 'satellite' || !!P.providers?.styles.find((st) => st.id === P.baseStyle)?.dark;
+    const ink = darkBase ? '#e6edf7' : '#0f172a', halo = darkBase ? '#0b1220' : '#ffffff';
+    for (const k of ICONS) if (!m.hasImage(`shape-${k}`)) m.addImage(`shape-${k}`, shapeImage(k), { sdf: true });
+    const fallback = !!(m as any).__cxFallback;
+    if (fallback) {
+      m.addSource('graticule', { type: 'geojson', data: graticule() });
+      m.addLayer({ id: 'graticule', type: 'line', source: 'graticule', paint: { 'line-color': '#b8c2cf', 'line-width': ['case', ['get', 'major'], 1, 0.4] } });
+    }
+    m.addSource('fences', { type: 'geojson', data: empty });
+    m.addSource('features', { type: 'geojson', data: empty });
+    m.addSource('draft', { type: 'geojson', data: empty });
+    m.addSource('devices', { type: 'geojson', data: empty, cluster: !!P.cluster, clusterRadius: 40, clusterMaxZoom: 16 });
+    m.addSource('stems', { type: 'geojson', data: empty });
+    m.addSource('trails', { type: 'geojson', data: empty });
+    m.addSource('heat', { type: 'geojson', data: empty });
+    m.addLayer({ id: 'heat', type: 'heatmap', source: 'heat', paint: {
+      'heatmap-weight': ['interpolate', ['linear'], ['get', 'w'], 0, 0, 1, 1], 'heatmap-radius': 22, 'heatmap-opacity': 0.75,
+      'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(42,120,214,0)', 0.3, '#9ec5f0', 0.6, '#2a78d6', 1, '#0d3a75'],
+    } });
+    m.addLayer({ id: 'fences-fill', type: 'fill', source: 'fences', paint: { 'fill-color': '#2dd4bf', 'fill-opacity': ['case', ['get', 'active'], 0.12, 0.04] } });
+    m.addLayer({ id: 'fences-line', type: 'line', source: 'fences', paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-dasharray': [2, 1] } });
+    m.addLayer({ id: 'features-fill', type: 'fill', source: 'features', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': ['coalesce', ['get', 'color'], '#6250d6'], 'fill-opacity': 0.12 } });
+    m.addLayer({ id: 'features-line', type: 'line', source: 'features', filter: ['in', '$type', 'LineString', 'Polygon'],
+      paint: { 'line-color': ['coalesce', ['get', 'color'], '#6250d6'], 'line-width': ['case', ['==', ['get', 'kind'], 'waypoints'], 3, 1.5], 'line-dasharray': ['case', ['==', ['get', 'kind'], 'waypoints'], ['literal', [1, 0]], ['literal', [3, 2]]] } });
+    m.addLayer({ id: 'features-point', type: 'symbol', source: 'features', filter: ['==', '$type', 'Point'],
+      layout: { 'icon-image': ['concat', 'shape-', ['coalesce', ['get', 'icon'], 'diamond']], 'icon-size': 0.55, 'icon-allow-overlap': true,
+        'text-field': ['coalesce', ['get', 'name'], ''], 'text-size': 11, 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'], 'text-optional': true },
+      paint: { 'icon-color': ['coalesce', ['get', 'color'], '#6250d6'], 'icon-halo-color': '#ffffff', 'icon-halo-width': 1.5, 'text-color': darkBase ? '#ddd6fe' : '#1e1b4b', 'text-halo-color': halo, 'text-halo-width': 1.5 } });
+    m.addLayer({ id: 'draft-fill', type: 'fill', source: 'draft', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': '#f59e0b', 'fill-opacity': 0.12 } });
+    m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', filter: ['in', '$type', 'LineString', 'Polygon'], paint: { 'line-color': '#f59e0b', 'line-width': 2 } });
+    m.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 4, 'circle-color': '#f59e0b' } });
+    m.addLayer({ id: 'stems', type: 'fill-extrusion', source: 'stems', paint: {
+      'fill-extrusion-color': ['coalesce', ['get', 'color'], '#2a78d6'], 'fill-extrusion-height': ['get', 'alt'], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': 0.8 } });
+    m.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': P.variant === 'playback' ? '#d97706' : '#2a78d6', 'line-width': ['case', ['get', 'selected'], 4, 2.5], 'line-opacity': 0.75 } });
+    // Clusters (when enabled): count bubbles; clicking zooms in.
+    m.addLayer({ id: 'clusters', type: 'circle', source: 'devices', filter: ['has', 'point_count'],
+      paint: { 'circle-color': '#0f766e', 'circle-opacity': 0.85, 'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 30, 24], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+    m.addLayer({ id: 'cluster-count', type: 'symbol', source: 'devices', filter: ['has', 'point_count'],
+      layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': '#fff' } });
+    const unclustered: any = ['!', ['has', 'point_count']];
+    m.addLayer({ id: 'devices-halo', type: 'circle', source: 'devices', filter: unclustered, paint: {
+      'circle-radius': ['case', ['get', 'selected'], 16, 11],
+      'circle-color': ['case', ['get', 'playback'], '#f59e0b', ['get', 'online'], '#2dd4bf', '#94a3b8'],
+      'circle-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.08, 0.25] } });
+    const colorExpr: any = ['case', ['get', 'playback'], ['case', ['==', ['get', 'status'], 'measured'], '#d97706', '#fde68a'],
+      ['!=', ['get', 'color'], ''], ['get', 'color'], ['==', ['get', 'source'], 'manual'], '#a78bfa', ['get', 'online'], '#14b8a6', '#94a3b8'];
+    m.addLayer({ id: 'devices', type: 'symbol', source: 'devices', filter: unclustered,
+      layout: { 'icon-image': ['concat', 'shape-', ['get', 'icon']], 'icon-size': ['case', ['get', 'selected'], 0.62, 0.5], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-color': colorExpr, 'icon-halo-color': '#0b1220', 'icon-halo-width': 1.4,
+        'icon-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1] } });
+    m.addLayer({ id: 'devices-label', type: 'symbol', source: 'devices', filter: unclustered,
+      layout: { 'text-field': ['case', ['has', 'alt'], ['concat', ['get', 'deviceId'], ' · ', ['to-string', ['get', 'alt']], ' m'], ['get', 'deviceId']],
+        'text-size': 11, 'text-offset': [0, 1.4], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'], 'text-optional': true },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.5 } });
+    applyTerrain(m);
+  }
+
+  const OUR_LAYERS = ['graticule', 'heat', 'fences-fill', 'fences-line', 'features-fill', 'features-line', 'features-point', 'draft-fill', 'draft-line', 'draft-pts',
+    'stems', 'trails', 'clusters', 'cluster-count', 'devices-halo', 'devices', 'devices-label', 'hillshade'];
+  const OUR_SOURCES = ['graticule', 'fences', 'features', 'draft', 'devices', 'stems', 'trails', 'heat', 'dem'];
+  function uninstall(m: maplibregl.Map) {
+    try { m.setTerrain(null); } catch { /* none */ }
+    for (const id of OUR_LAYERS) if (m.getLayer(id)) m.removeLayer(id);
+    for (const id of OUR_SOURCES) if (m.getSource(id)) m.removeSource(id);
+  }
+
+  function applyTerrain(m: maplibregl.Map) {
+    const prov = cb.current.providers;
+    const want = !!cb.current.terrain && !!prov?.terrain.available;
+    try {
+      if (want) {
+        if (!m.getSource('dem')) m.addSource('dem', { type: 'raster-dem', tiles: [prov!.terrain.tiles!], tileSize: 256, encoding: prov!.terrain.encoding, maxzoom: prov!.terrain.maxzoom, attribution: prov!.terrain.attribution });
+        if (!m.getLayer('hillshade')) m.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': 0.35 } }, 'fences-fill');
+        m.setTerrain({ source: 'dem', exaggeration: 1.3 });
+      } else {
+        m.setTerrain(null);
+        if (m.getLayer('hillshade')) m.removeLayer('hillshade');
+      }
+    } catch { /* style not ready: retried on the next change */ }
+  }
+
+  // Create the map once.
   useEffect(() => {
-    const m = new maplibregl.Map({ container: el.current!, style: MAP_STYLE, center: [p.center.lon, p.center.lat], zoom: p.center.zoom, attributionControl: { compact: true } });
-    m.addControl(new maplibregl.NavigationControl(), 'top-right');
+    const initial = styleFor(p.baseStyle);
+    const m = new maplibregl.Map({ container: el.current!, style: initial, center: [p.center.lon, p.center.lat], zoom: p.center.zoom, attributionControl: { compact: true }, maxPitch: 75 });
+    styleKey.current = JSON.stringify(initial);
+    m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({}), 'bottom-left');
-    m.on('load', () => {
-      m.addSource('fences', { type: 'geojson', data: empty });
-      m.addSource('draft', { type: 'geojson', data: empty });
-      m.addSource('devices', { type: 'geojson', data: empty });
-      m.addSource('trails', { type: 'geojson', data: empty });
-      m.addSource('heat', { type: 'geojson', data: empty });
-      m.addLayer({ id: 'heat', type: 'heatmap', source: 'heat', paint: {
-        'heatmap-weight': ['interpolate', ['linear'], ['get', 'w'], 0, 0, 1, 1], 'heatmap-radius': 22, 'heatmap-opacity': 0.75,
-        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(42,120,214,0)', 0.3, '#9ec5f0', 0.6, '#2a78d6', 1, '#0d3a75'],
-      } });
-      m.addLayer({ id: 'fences-fill', type: 'fill', source: 'fences', paint: { 'fill-color': '#2dd4bf', 'fill-opacity': 0.12 } });
-      m.addLayer({ id: 'fences-line', type: 'line', source: 'fences', paint: { 'line-color': '#14b8a6', 'line-width': 2, 'line-dasharray': [2, 1] } });
-      m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#f59e0b', 'line-width': 2 } });
-      m.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 4, 'circle-color': '#f59e0b' } });
-      m.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#d97706', 'line-width': ['case', ['get', 'selected'], 4, 2.5], 'line-opacity': 0.75 } });
-      m.addLayer({
-        id: 'devices-halo', type: 'circle', source: 'devices',
-        paint: {
-          'circle-radius': ['case', ['get', 'selected'], 16, 11],
-          'circle-color': ['case', ['get', 'playback'], '#f59e0b', ['get', 'online'], '#2dd4bf', '#94a3b8'],
-          'circle-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.08, 0.25],
-        },
-      });
-      m.addLayer({
-        id: 'devices', type: 'circle', source: 'devices',
-        paint: {
-          'circle-radius': 6, 'circle-stroke-width': 2, 'circle-stroke-color': '#0b1220',
-          'circle-color': ['case', ['get', 'playback'], ['case', ['==', ['get', 'status'], 'measured'], '#d97706', '#fde68a'],
-            ['!=', ['get', 'color'], ''], ['get', 'color'],
-            ['==', ['get', 'source'], 'manual'], '#a78bfa', ['get', 'online'], '#14b8a6', '#94a3b8'],
-          'circle-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1],
-          'circle-stroke-opacity': ['case', ['==', ['get', 'status'], 'stale'], 0.4, 1],
-        },
-      });
-      m.addLayer({
-        id: 'devices-label', type: 'symbol', source: 'devices',
-        layout: { 'text-field': ['get', 'deviceId'], 'text-size': 11, 'text-offset': [0, 1.4], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'] },
-        paint: { 'text-color': '#0f172a', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 },
-      });
-      m.on('click', 'devices', (e) => { const id = e.features?.[0]?.properties?.deviceId; if (id && !cb.current.drawing) cb.current.onSelect(id); });
-      m.on('mouseenter', 'devices', () => { m.getCanvas().style.cursor = 'pointer'; });
-      m.on('mouseleave', 'devices', () => { m.getCanvas().style.cursor = ''; });
-      setLoaded(true);
+    let firstStyle = true;
+    m.on('style.load', () => { install(m); setLoaded((n) => n + 1); if (firstStyle) { firstStyle = false; cb.current.onBasemapStatus?.((m as any).__cxFallback ? 'fallback' : 'ok'); } });
+    // Basemap failure (style or tiles unreachable): switch to the offline grid once, keep all data layers.
+    let failures = 0;
+    m.on('error', (e: any) => {
+      const fromBasemap = !e.sourceId || !['fences', 'features', 'draft', 'devices', 'stems', 'trails', 'heat', 'dem', 'graticule'].includes(e.sourceId);
+      if (!fromBasemap || (m as any).__cxFallback) return;
+      if (++failures >= (m.isStyleLoaded() ? 3 : 1)) {
+        (m as any).__cxFallback = true;
+        m.setStyle(FALLBACK_STYLE);
+        cb.current.onBasemapStatus?.('fallback');
+      }
     });
+    m.on('click', 'devices', (e) => { const id = e.features?.[0]?.properties?.deviceId; if (id && !cb.current.drawing) cb.current.onSelect(id); });
+    m.on('click', 'clusters', async (e) => {
+      const f = e.features?.[0]; if (!f) return;
+      const zoom = await (m.getSource('devices') as maplibregl.GeoJSONSource).getClusterExpansionZoom(f.properties!.cluster_id);
+      m.easeTo({ center: (f.geometry as any).coordinates, zoom });
+    });
+    for (const l of ['devices', 'clusters']) {
+      m.on('mouseenter', l, () => { if (!cb.current.drawing) m.getCanvas().style.cursor = 'pointer'; });
+      m.on('mouseleave', l, () => { if (!cb.current.drawing) m.getCanvas().style.cursor = ''; });
+    }
     m.on('click', (e) => { if (cb.current.drawing) cb.current.onDraftPoint([e.lngLat.lng, e.lngLat.lat]); });
     map.current = m;
-    return () => m.remove();
+    p.onMap?.(m);
+    return () => { map.current = null; p.onMap?.(null); m.remove(); };
   }, []);
 
+  // Base style changes (a new style drops our layers; 'style.load' reinstalls them).
   useEffect(() => {
-    if (!loaded || !map.current) return;
-    (map.current.getSource('devices') as maplibregl.GeoJSONSource).setData({
-      type: 'FeatureCollection',
-      features: p.devices.filter((d) => d.position).map((d) => ({
-        type: 'Feature', geometry: { type: 'Point', coordinates: [d.position.lon, d.position.lat] },
-        properties: { deviceId: d.deviceId, online: d.online, source: d.position.source, selected: d.deviceId === p.selected,
-          playback: p.variant === 'playback', status: d.status ?? 'measured', color: d.color ?? '' },
-      })),
-    });
-  }, [loaded, p.devices, p.selected, p.variant]);
+    const m = map.current;
+    // Compare the resolved style, not the key: providers may arrive after the map was created.
+    const style = styleFor(p.baseStyle ?? 'streets');
+    const key = JSON.stringify(style);
+    if (!m || key === styleKey.current) return;
+    styleKey.current = key;
+    (m as any).__cxFallback = false;
+    m.setStyle(style);
+  }, [p.baseStyle, p.providers]);
+
+  // Clustering needs a new source.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !loaded) return;
+    const src: any = m.getSource('devices');
+    if (!src || !!src._options?.cluster === !!p.cluster) return;
+    uninstall(m); install(m); setLoaded((n) => n + 1); // the cluster option is fixed per source
+  }, [p.cluster]);
+
+  useEffect(() => { const m = map.current; if (m && loaded) applyTerrain(m); }, [p.terrain, loaded, p.providers]);
+  useEffect(() => { const m = map.current; if (m && loaded && (p.altitude3d || p.terrain) && m.getPitch() < 30) m.easeTo({ pitch: 55, duration: 600 }); }, [p.altitude3d, p.terrain]);
 
   useEffect(() => {
-    if (!loaded || !map.current) return;
+    const m = map.current;
+    if (!loaded || !m) return;
+    const pts = p.devices.filter((d) => d.position);
+    const altField = (d: any) => (typeof d.altitude === 'number' ? d.altitude : undefined);
+    (m.getSource('devices') as maplibregl.GeoJSONSource)?.setData({
+      type: 'FeatureCollection',
+      features: pts.map((d) => ({
+        type: 'Feature', geometry: { type: 'Point', coordinates: [d.position.lon, d.position.lat] },
+        properties: { deviceId: d.deviceId, online: d.online, source: d.position.source, selected: d.deviceId === p.selected,
+          playback: p.variant === 'playback', status: d.status ?? 'measured', color: d.color ?? '', icon: ICONS.includes(d.icon) ? d.icon : 'circle',
+          ...(altField(d) !== undefined ? { alt: Math.round(altField(d)!) } : {}) },
+      })),
+    });
+    (m.getSource('stems') as maplibregl.GeoJSONSource)?.setData({
+      type: 'FeatureCollection',
+      features: p.altitude3d ? pts.filter((d) => altField(d) !== undefined).map((d) => ({
+        type: 'Feature', geometry: { type: 'Polygon', coordinates: [square(d.position.lon, d.position.lat, 2.5)] }, properties: { alt: Math.max(0.5, altField(d)!), color: d.color || '#2a78d6' },
+      })) : [],
+    });
+    if (p.autoFit && !fitted.current && pts.length) {
+      fitted.current = true;
+      fitTo(m, pts.map((d) => [d.position.lon, d.position.lat]));
+    }
+  }, [loaded, p.devices, p.selected, p.variant, p.altitude3d]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!loaded || !m) return;
     const max = Math.max(1, ...(p.heat ?? []).map((c) => c[2]));
-    (map.current.getSource('heat') as maplibregl.GeoJSONSource).setData({
+    (m.getSource('heat') as maplibregl.GeoJSONSource)?.setData({
       type: 'FeatureCollection',
       features: (p.heat ?? []).map(([lat, lon, n]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { w: n / max } })),
     });
     if (p.fitBounds) {
       const [w, s, e, n] = p.fitBounds;
-      map.current.fitBounds([[w, s], [e, n]], { padding: 30, maxZoom: 17, duration: 0 });
+      m.fitBounds([[w, s], [e, n]], { padding: 30, maxZoom: 17, duration: 0 });
     }
   }, [loaded, p.heat, p.fitBounds]);
 
   useEffect(() => {
-    if (!loaded || !map.current) return;
-    (map.current.getSource('trails') as maplibregl.GeoJSONSource).setData({
+    const m = map.current;
+    if (!loaded || !m) return;
+    (m.getSource('trails') as maplibregl.GeoJSONSource)?.setData({
       type: 'FeatureCollection',
       features: (p.trails ?? []).filter((t) => t.coords.length > 1).map((t) => ({
         type: 'Feature', geometry: { type: 'LineString', coordinates: t.coords }, properties: { deviceId: t.deviceId, selected: t.deviceId === p.selected },
@@ -120,19 +297,49 @@ export function MapView(p: Props) {
   }, [loaded, p.trails, p.selected]);
 
   useEffect(() => {
-    if (!loaded || !map.current) return;
-    (map.current.getSource('fences') as maplibregl.GeoJSONSource).setData({
-      type: 'FeatureCollection', features: p.geofences.map((g) => ({ type: 'Feature', geometry: g.geometry, properties: { name: g.name } })),
+    const m = map.current;
+    if (!loaded || !m) return;
+    (m.getSource('fences') as maplibregl.GeoJSONSource)?.setData({
+      type: 'FeatureCollection', features: p.geofences.map((g) => ({ type: 'Feature', geometry: g.geometry, properties: { name: g.name, active: g.active !== false } })),
     });
   }, [loaded, p.geofences]);
 
   useEffect(() => {
-    if (!loaded || !map.current) return;
+    const m = map.current;
+    if (!loaded || !m) return;
+    (m.getSource('features') as maplibregl.GeoJSONSource)?.setData({ type: 'FeatureCollection', features: p.features ?? [] });
+  }, [loaded, p.features]);
+
+  // Draft drawing (polygon points by default; tools may pass any GeoJSON via the map instance instead).
+  useEffect(() => {
+    const m = map.current;
+    if (!loaded || !m) return;
     const pts = p.draft.map((c) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: c }, properties: {} }));
     const line = p.draft.length > 1 ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: [...p.draft, p.draft[0]] }, properties: {} }] : [];
-    (map.current.getSource('draft') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: [...pts, ...line] });
-    map.current.getCanvas().style.cursor = p.drawing ? 'crosshair' : '';
+    if (!(m as any).__cxToolDraft) (m.getSource('draft') as maplibregl.GeoJSONSource)?.setData({ type: 'FeatureCollection', features: [...pts, ...line] });
+    m.getCanvas().style.cursor = p.drawing ? 'crosshair' : '';
   }, [loaded, p.draft, p.drawing]);
 
+  // Layer visibility.
+  useEffect(() => {
+    const m = map.current;
+    if (!loaded || !m) return;
+    const L = { devices: true, labels: true, geofences: true, features: true, trails: true, ...(p.layers ?? {}) };
+    const vis = (on: boolean) => (on ? 'visible' : 'none');
+    const set = (ids: string[], on: boolean) => ids.forEach((id) => m.getLayer(id) && m.setLayoutProperty(id, 'visibility', vis(on)));
+    set(['devices', 'devices-halo', 'clusters', 'cluster-count', 'stems'], L.devices);
+    set(['devices-label'], L.devices && L.labels);
+    set(['fences-fill', 'fences-line'], L.geofences);
+    set(['features-fill', 'features-line', 'features-point'], L.features);
+    set(['trails'], L.trails);
+  }, [loaded, p.layers]);
+
   return <div ref={el} className="map" data-testid="map" />;
+}
+
+/** Fit the view to coordinates (padding for side panels). */
+export function fitTo(m: maplibregl.Map, coords: [number, number][]) {
+  if (!coords.length) return;
+  const b = coords.reduce((acc, c) => acc.extend(c as any), new maplibregl.LngLatBounds(coords[0] as any, coords[0] as any));
+  m.fitBounds(b, { padding: 60, maxZoom: 16, duration: 500 });
 }

@@ -1,7 +1,8 @@
 # Progress
 
-**Current milestone:** S18 Prometheus and Grafana complete. Waiting for the owner to choose what's next (k6 suite, Terraform, Ansible, production deployment).
-**Next task:** none until the owner picks. See `docs/HANDOFF-S18-MONITORING.md`.
+**Current milestone:** S29 Azure deployment preparation complete (merged into local `main`; not pushed per SPEC §0.12).
+**Next task:** waiting for the owner before S30 (owner asked to stop after S29).
+**Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
 
@@ -126,3 +127,92 @@ None.
 - `monitoring` profile: Prometheus v3.16 (7 d / 512 MB, 8 alert rules) and Grafana 13.2 (provisioned datasource and overview dashboard, no anonymous access). ADR 0025.
 - Found and fixed while building it: Grafana `-slim` lacks the Prometheus plugin; Grafana 13 drops panels after expanded rows; Grafana hit its 128 PID / 256 MiB limits (now 256 PIDs, 320 MiB, `GOMEMLIMIT=200MiB`); first-increment invisibility for `rate()` (zero-initialised series).
 - Tests: 180 Vitest passed (4 monitoring tests skip in the default run), monitoring smoke test 4/4, 11/11 Playwright. Monitoring adds about 300 MiB when running.
+
+### 2026-12-02: S19 requirements gap analysis (branch s19-requirements-audit, not pushed)
+- Compared the original spec with code, tests, ROADMAP, PROGRESS and ADRs; no code changed, no tests re-run.
+- Defects found: 31-day live window (beta: 3), no 100-device cap, unlimited events per account by default, no ingestion rate limit, rule enable/disable not exposed, late data can raise current alerts.
+- Proposed milestones S20–S31 in `docs/GAP-ANALYSIS.md`.
+
+### 2026-12-02: S20 beta limits and lifecycle gaps (local commit)
+- Server-side free-beta limits: 72 h live, 100 active devices (locked count), one overlapping event per account (later reservations allowed), operator per-account quota override. Basic message rate limits (300 per device / 3000 per event per 10 s) in `ingest-core` for every protocol. Preflight test-data clearing. Ed25519-signed deletion receipts with a public key and a verification guide. Orchestrator lease owner: a restarted orchestrator releases its own interrupted leases (recovery in seconds instead of 3 min). Countdown and limits in the UI. ADR 0026.
+- Found and fixed: Traefik at its 96 MiB limit had a failing health check (blocked `run test`); now 160 MiB with GOMEMLIMIT.
+- Tests updated where one account held two overlapping events (now a second account, or the quota override).
+- Full suite before the test fixes: 159 passed, 1 failed + 3 suites failed (all the per-account limit, fixed). Targeted reruns after fixes: all affected files pass (see S21 entry).
+
+### 2026-12-02: S21 alert engine (local commit)
+- Rule kinds threshold, condition, offline, dwell, proximity; severity; persistence; cooldown; acknowledge/resolve; enable/disable; historical alerts from delayed data; per-device expected intervals and online windows. Backward compatible with kind-less threshold rules. ADR 0027.
+- Tests: alerts.test 11/11 on first run; rules unit 6/6; reruns of beta-limits, mqtt, websocket, lorawan, admin, groups, lifecycle, history, analytics, archive, live, public, demo, templates and unit suites all green (161 tests). Browser (Playwright) suite not yet rerun: scheduled with S23/S26 UI work.
+
+### 2026-12-02: S22 device onboarding and SDKs (local commit)
+- Enrollment tokens and QR provisioning codes, `/api/v1/ping`, per-device diagnostics (incl. rotated tokens), refused-connection log, per-event OpenAPI with a contract test, Connect panel (snippets, tokens, QR, failures), Diagnose button. Python SDK (stdlib, SQLite, optional MQTT) and JavaScript SDK (HTTP/WS/MQTT, file/localStorage). Examples: cURL, mosquitto (both executed by tests), ESP32, Arduino, Raspberry Pi (not hardware-validated), payloads. Device guide `docs/integrations/devices.md`. ADR 0028.
+- Found and fixed: SDK batches larger than the per-device allowance could never succeed (now shrink to `limitPer10s`); diagnostics couldn't tell a rotated token from an unknown one (previous hash kept for diagnostics only).
+- Tests: onboarding 6/6, sdk-js 5/5, examples 3/3, Python SDK 7/7.
+- Note: `npm audit` reports 12 advisories in the dependency tree (5 moderate, 5 high, 2 critical): triage in S28.
+
+### 2026-12-02: S23 simulator and setup screens (local commits)
+- Deterministic scenario generator shared by the CLI (`--scenario`, `--seed`) and a dashboard simulator (API runner, event-DB state, flagged devices, quotas apply, pause/resume/stop deliver buffered data). Live inspector, 6-step creation wizard with capacity check, schema form editor with presets and history, device panel history/trail/alerts/warnings/visualization, Overview and Groups tabs, GPS-tracking and weather-station templates, server-enforced template location consent (was missing). ADR 0029.
+- Tests: simulations 4/4, setup 5/5, scenarios unit 4/4, templates updated (six built-ins, consent), Playwright 12/12 (new wizard test, template test updated for the wizard). New Playwright simulator test written; runs with the S26 visual pass.
+
+### 2026-12-02: S24 map tools (local commit)
+- MapView rebuilt on the same props: base styles (OpenFreeMap streets/light/dark; satellite when configured), offline-grid fallback, clustering, SDF device icons and colours, altitude labels and 3D columns, terrain (keyless AWS terrain tiles in dev). Map toolbar: layers, fit, distance/area, polygon/circle/rectangle geofences, markers, routes, GeoJSON/KML import (browser parse + API validation). Geofences tab (rename, disable), value filter, `map_features`, device PATCH. ADR 0030, docs/map-providers.md.
+- Found and fixed in browser tests: leaving the Map tab crashed the page (toolbar cleanup touched the removed map); toolbar labels inherited the column layout; labels were unreadable on the dark basemap.
+- Tests: geo unit 8/8, mapfeatures 5/5, Playwright map-tools and live-map flows pass; screenshots reviewed (2D dark basemap; 3D terrain and altitude).
+
+### 2026-12-02: S25 capacity and scheduling (local commit)
+- Tiered ingestion allowance (reserved from expected devices × rate; opportunistic while environments are free; protection on backlog/disk; 503 pause), per-event storage quota (507), calendar, alternatives on refusal, confirmation/cancellation emails, `POST /cancel`, waiting list (offers by email, no holds), reservation abuse limits (90-day horizon, 3 future, 5 cancellations/30 d), per-event job limits, operator reservations view. ADR 0031.
+- Found and fixed: cancelled never-provisioned reservations kept holding capacity until destroyed; the limiter fetched orchestrator stats on the ingestion path (latency spike; live-push test 1755 ms > 1500 ms), now refreshed in the background.
+- Full suite before the latency fix: 247 passed, 1 failed (that latency test), 4 skipped (monitoring). After the fix the affected files (live, capacity, web, events, beta-limits) pass. Tests updated for deliberate changes: 90-day horizon, page title, per-run accounts.
+
+### 2026-12-02: S26 design and usability (local commit)
+- Design tokens, IBM Plex Sans/Mono (self-hosted), light/dark themes with a toggle (basemap follows), dark instrument-bar header, lifecycle strip, accessible tablist, skip link, new landing page with all spec sections and a product figure, SEO metadata, generated robots.txt/sitemap, noindex on private routes. Visual harness + axe (`tests/e2e/visual.spec.ts`). ADR 0032.
+- Passes: 1 full + 2 corrective (owner limit). Fixed from screenshots: phone COP not stacking, header overflow, tablet form over-stacking, wizard errors before input, greyed calendar, dashboard balance, alert severity/time zone in the map panel, severity sorting, allowance layout, dark gauge; basemap not following the selected style when provider config arrived late (functional bug). Axe: 8 → 0 serious/critical.
+- Tests: Playwright 14/14 functional (tab locators updated to role "tab" for the new tablist; admin section buttons unchanged), visual 7/7 with 0 serious/critical axe violations; integration web/capacity/live re-run green after S26 server changes.
+- Test hygiene: the visual harness now destroys its event; interrupted runs can leave live events that fill the two-environment capacity.
+
+### 2026-12-02: S27 benchmarks (local commits, branch s27-benchmarks merged into main)
+- k6 2.4.0 profile `bench`, `tests/performance/{load.js,driver.ts}`, `scripts/bench.sh`: 9 workloads (100 devices at 5 s and 1 s, 20 dashboards, two events, demo alongside, bursts, WebSocket reconnect storm, 100k-message history with playback readers, report + archive + analytics + downloads) and provisioning trials under CPU, ingestion, I/O and memory load. Results in TESTING.md, labelled local. ADR 0033.
+- Provisioning root cause: disk I/O contention (fsync-bound initdb: 24–53 s with two writers). Fixed polling latency and serial worker start: 4.9 s → 1.5–3.7 s.
+- Defects found and fixed: Playback 413 for ~100-device events; event DB backend OOM-killed under concurrent jobs and exports (whole-table hull → per-device hulls, parallel workers off, DB 256 MiB); worker OOM-killed by a report or archive for 100 devices (report waits for archive, worker 256 MiB).
+- Capacity defaults justified (ADR 0033); 4 GiB storage quota ≈ 4M messages (100 devices: ~11 h at 1 s, ~2.3 days at 5 s).
+- Tests: full suite 250 passed, 1 failed (admin overview test assumed `active`; now accepts preflight, rerun green with history/analytics/reports/archive/lifecycle 41/41), 4 skipped (monitoring); Playwright 14 passed, 7 skipped (visual, opt-in); unit 67/67 incl. the new track budget test.
+- Open: one unreproduced 11-minute stall of an event's DB connections in the API (1 of 3 history smoke runs); history reads saturate the event DB's single CPU under 10 continuous readers.
+
+### 2026-12-02: S27 follow-up (local commits, branch s27-followup merged into main)
+- Product tiers (control migration 0011, `packages/shared/src/tiers.ts`): free and demo limited to one reading per device every 10 s by measurement time (9 s tolerance), configurable; professional/enterprise "coming soon" without limits; operator-only internal tier and admin endpoint. Interval validation with pricing links (events, devices, CSV, simulations); defaults 10 s (wizard, simulator, ESP32, demo feed). Public `/pricing` page. Reserved rate = live × 3 (min 100). ADR 0034.
+- Full free-tier event measured (2.59 M readings, 1.72 GB, fits 4 GiB quota). Fixed: Playback summary timed out (500); inspector/diagnostics >5 min (event migration 0013); Playback starving ingestion (separate ingest/read pools, one heavy history query per event, cached accepted count); my own first interval check (EXISTS, 5 s/request) caught by the benchmark; live snapshots throttled to 1/s (browser 20 → 36 fps).
+- Stall: not reproduced (sequence, load, network churn). Safeguards: keepalive 15 s + API sysctls, pool watchdog with logging, metrics and recycling.
+- Browser map benchmark (`tests/e2e/map-perf.spec.ts`, PERF=1): 100 devices, stable heap, numbers in TESTING.md.
+- Tests: full suite 254 passed, 4 skipped (monitoring); Playwright 14 passed, 8 skipped (visual + map-perf opt-in). Test updates for deliberate changes: dense-data tests run on the internal tier; 5 s intervals → 10 s; reserved-rate expectations.
+- Open: analytics, report and archive fail at full free-tier size (DB memory; scope check offered); worker crashes on a postgres.js 3.4.10 teardown bug when its DB connection is reset (4.x upgrade belongs to S28).
+
+### 2026-12-02: background jobs at full free-tier scale; Excel removed (owner-approved scope check)
+- Analytics, PDF reports and the complete archive now work on the 2.59 M-reading free-tier event with live ingestion running: 60 s / 60 s / 530 s, archive 217 MiB, no OOM, ingestion p99 37 ms. ADR 0035.
+- Root causes (measured): worker migrations left an 81 MiB backend for the worker's lifetime; in-database convex hull of every position (OOM by itself); two heavy backends at once; 150k-point report figure (worker 190 MiB, call-stack overflow); array_agg/DISTINCT; full sorts for ordered exports; jobs blocking processing.
+- Fixes: short-lived connections for migrations and each heavy job; one heavy job at a time in the background; streaming exact hull; index lookups for battery; figure point budget; event migration 0014 (measured_at, id) for sort-free exports; archive quota 768 MiB from measurement. Memory limits, CPU limits and query limits unchanged.
+- Native Excel removed (SPEC §0.13): writer, archive file, manifest field, UI and spec mentions. Pricing page restored to full research functionality.
+- Tests: full suite 257 passed, 4 skipped (monitoring); unit 73/73 (new: hull, 200k-point chart, figure budget); Playwright 14 passed, 8 skipped (opt-in).
+- Open: dashboard updates can lag up to ~16 s while a heavy query holds the event database CPU (ingestion unaffected).
+
+### 2026-12-03: S28 security hardening (branch s28-security-hardening, merged into local main)
+- Dependency triage: all 12 advisories fixed by upgrades (`@fastify/static` 11, `nodemailer` 10, `zod` 4, `dockerode` 5, `postgres` 4 — also fixes the 3.4.10 teardown crash —, `vitest` 5, `@playwright/test` 1.65.2 with matching e2e base). `npm audit`: 0.
+- `runtime` Docker target: production dependencies only, npm/npx/corepack removed, `apk upgrade`. Trivy: 24 HIGH/CRITICAL on the first scan → 0. CycloneDX SBOM. `scripts/security-scan.sh` (npm audit, Trivy image + repo config/secrets, hadolint, shellcheck, compose config), CI `security` job report-only.
+- Threat model `docs/THREAT-MODEL.md` (assets, actors, boundaries, STRIDE per surface, crypto-erasure, logs, caches, operator vs host-admin visibility, accepted risks). ADR 0036 incl. the socket-proxy decision (generic proxy rejected; validating proxy / authz plugin / rootless Docker recorded as options).
+- Adversarial suite `tests/integration/adversarial.test.ts` (7): proto pollution, malformed/deep/hostile JSON, SQL/markup strings, oversized bodies/batches/WS frames, XXE, CSV formulas, invalid geometry imports, log hygiene. Unit `security.test.ts` (chart SVG escaping, nesting guard).
+- Defects found and fixed: deeply nested JSON crashed ingestion with a 500 (stack overflow storing the rejected payload) → refused above 32 levels on every protocol; CSV formula neutralization exempted `-2+3`.
+- Template location consent: already enforced server-side since S23 (templates.test).
+- Tests: full suite 269 passed, 4 skipped (monitoring); Playwright 14 passed, 8 skipped (opt-in); typecheck clean.
+- Interruptions: Docker Desktop died mid-e2e (host load ~30); the leftover events were destroyed via the admin API. A later map-tools e2e failure was the app's disk protection (Docker VM below 5% free during the e2e image build), not a code defect; removed dangling Conspectus images and the Trivy cache volume (6.7 GB free now).
+
+## Disk (2026-12-03)
+
+Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (untouched). Conspectus: app 625 MB, postgis 702 MB, e2e 3.07 GB. Below 5% free the app pauses ingestion by design, which breaks tests — keep an eye on it.
+
+### 2026-12-03: S29 Azure deployment preparation (branch s29-azure-deployment, merged into local main)
+- `compose.production.yaml`: runtime image built on the VM (`CONSPECTUS_VERSION`), no dev services, only Traefik publishes 80/443/8883, required secrets (`${VAR:?}`), restart policies, memory/CPU/PID limits, log rotation, pinned images, optional monitoring (loopback) and a `backup` job. `scripts/check-production-compose.ts` enforces this (dev compose: 33 violations, as intended).
+- `.env.production.example`, docs/SECRETS.md (generation, rotation, leak/loss impact). SMTP TLS + auth for production (`apps/api/src/mail.ts`, unit test).
+- Terraform (Azure: RG, VNet, NSG, static IP, B2s Ubuntu 24.04 VM with managed identity, DNS zone + apex/wildcard, DNS Zone Contributor on the zone): fmt + validate pass; never planned or applied. Ansible (updates, unattended upgrades, Docker from its apt repo, ufw, SSH hardening, host directories, backup timer): syntax check passes. `scripts/infra-validate.sh`.
+- Backups: control plane only, daily pg_dump verified before keeping, 14-day retention, restore drill into a network-less container; docs/BACKUPS.md incl. the reconcile-removes-unknown-stacks warning for older restores.
+- DEPLOYMENT.md rewritten as a runbook: infrastructure, DNS delegation, VM prep, first deploy, smoke test, upgrade/rollback, troubleshooting, costs, launch checklist, owner-only requirements. ADR 0037.
+- Validation: full suite on the production runtime image (`tests/compose.runtime.yaml`, migrate/API/orchestrator/event workers): 271 passed, 4 skipped. Local production boot (`scripts/production-smoke.sh`): 13 checks (redirect, TLS, HSTS/headers, web app, status, event-host isolation, sniStrict, TLS 1.1 refused, MQTTS, exposure, non-root/read-only, no npm, dev key refused) + backup + restore drill, all pass. CI jobs added (infra validation, production smoke, runtime-image suite); not run on GitHub (no pushes).
+- Found and fixed by the boot test: Valkey couldn't start with all capabilities dropped (entrypoint switches users) → runs directly as uid 999.
+- Not validated (owner): Azure resources, DNS delegation, Let's Encrypt issuance, SMTP delivery, VM performance.

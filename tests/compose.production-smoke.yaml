@@ -1,0 +1,7 @@
+# Local production boot only (scripts/production-smoke.sh): a throwaway self-signed certificate for the production
+# host names stands in for the Let's Encrypt wildcard, because sniStrict refuses handshakes without a matching cert.
+services:
+  traefik:
+    volumes:
+      - ${SMOKE_DIR:?}/tls.yml:/etc/traefik/dynamic/smoke-tls.yml:ro
+      - ${SMOKE_DIR:?}/certs:/smoke-certs:ro

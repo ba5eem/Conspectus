@@ -63,7 +63,9 @@ try {
   check('threshold rule created', (await api('POST', `/api/events/${eventId}/rules`, { name: 'Hot', field: 'temperature', op: '>', threshold: 40 })).status === 201);
 
   const host = `https://${slug}.${DOMAIN}`;
-  const ts = (offsetS: number) => new Date(Date.now() - 60_000 + offsetS * 1000).toISOString();
+  // Readings are accepted from the event's start (no preflight here), so stamp them just after it.
+  const startMs = new Date(live.startsAt ?? created.body.event.startsAt).getTime();
+  const ts = (offsetS: number) => new Date(startMs + 1000 + offsetS * 1000).toISOString();
 
   // REST on the event host: outside, then inside + hot (geofence enter + threshold), 10 s apart (free tier).
   const rt = Date.now();
@@ -74,7 +76,7 @@ try {
     ] }) });
   const restBody: any = await rest.json();
   results.restMs = Date.now() - rt;
-  check('REST ingestion over HTTPS (event host)', rest.status === 200 && restBody.accepted === 2, `${rest.status}, accepted ${restBody.accepted}, ${results.restMs} ms`);
+  check('REST ingestion over HTTPS (event host)', rest.status === 200 && restBody.accepted === 2, `${rest.status}, accepted ${restBody.accepted}, ${results.restMs} ms${restBody.accepted === 2 ? '' : ` ${JSON.stringify(restBody.results ?? restBody).slice(0, 300)}`}`);
   const dup = await fetch(`${host}/api/v1/telemetry`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tokens['rest-1']}` }, body: JSON.stringify({ message_id: 'r2', timestamp: ts(10), lat: center.lat, lon: center.lon, temperature: 45 }) });
   check('duplicate reported, not stored twice', ((await dup.json()) as any).duplicates === 1);
 

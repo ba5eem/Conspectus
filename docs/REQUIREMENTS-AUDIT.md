@@ -48,11 +48,11 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §0.4 | One public monorepo, Apache-2.0, NOTICE, third-party inventory, gitleaks; SDK/simulator/examples as extractable folders; no extra GitHub repos | 🟡 | LICENSE, NOTICE, THIRD_PARTY_LICENSES.md, gitleaks in CI exist. Simulator is self-contained. No `sdk/` or `examples/` folders yet. Preparing the five §25 packages as local folders (no new GitHub repos) is compatible with §0.4. | S22, S30 |
 | §0.5 | Branch per feature, PR, squash-merge on green | ✅ | git history (#1–#21) | — |
 | §0.6 | Domains, reserved slugs, local `conspectus.localhost` | ✅ | `RESERVED_SLUGS` in `packages/shared/src/config.ts`; `tests/unit/hosts.test.ts`, `integration/routing.test.ts` | — |
-| §0.7 | Terraform plan-only, Ansible for an existing VM, never applied | ⬜ | No `infrastructure/terraform` or `infrastructure/ansible` | S29 |
+| §0.7 | Terraform plan-only, Ansible for an existing VM, never applied | ✅ | `infrastructure/terraform` (fmt + validate), `infrastructure/ansible` (syntax check), `scripts/infra-validate.sh`; never planned or applied (ADR 0037) | S29 |
 | §0.8 | Economical usage, small commits | ✅ | process | — |
 | §0.9 | No gstack; Playwright in Docker for visual review | ✅ | `tests/e2e`, `e2e` profile | — |
 | §0.10 | Ask for keys only when needed; satellite/terrain shown as unavailable until configured | 🟡 | No satellite/terrain layers exist at all yet, so nothing is shown as unavailable | S24 |
-| §0.11 | Azure hosting (VM, Azure DNS, DNS-01, Terraform for Azure) | 🟡 | Traefik production example uses Azure DNS (`infrastructure/traefik/production/`); no Terraform, Ansible or production compose | S29 |
+| §0.11 | Azure hosting (VM, Azure DNS, DNS-01, Terraform for Azure) | ✅ | Terraform (VM, NSG, DNS zone, managed identity with DNS Zone Contributor), production Traefik with azuredns, runbook DEPLOYMENT.md; real Azure needs the owner (⛔ 3.9) | S29 |
 
 ## §2 Docker-only architecture and §7 infrastructure
 
@@ -62,7 +62,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §2 | No host Node/npm/Postgres/Redis etc. | ✅ | AGENTS.md; CI runs only Docker. A root `node_modules/` exists on the host from the `tools` volume mount (git-ignored, produced by a container, not a host install) | — |
 | §2 | Multi-stage Dockerfiles, slim images, non-root, health checks | ✅ | `Dockerfile` (multi-stage, node:24-slim, non-root), compose healthchecks | — |
 | §2 | Local dev: one command up, logs, test, down, cleanup | ✅ | AGENTS.md commands; `integration/health.test.ts` | — |
-| §2 | Production compose file | ⬜ | No `compose.production.yaml` | S29 |
+| §2 | Production compose file | ✅ | `compose.production.yaml`, invariants in `scripts/check-production-compose.ts`, local boot `scripts/production-smoke.sh` | S29 |
 | §2 | Event environments as containers with labels, limits, networks, volumes | ✅ | `services/orchestrator/src/infra.ts`, `specs.ts`; lifecycle test checks labels and removal | — |
 | §2 | Docker socket only in orchestrator; no user-controlled images/mounts/commands | ✅ | `compose.yaml` (socket in `orchestrator` and `test` only); image allowlist in config; `unit/specs.test.ts` | — |
 | §2 | Cleanup safety: labelled resources only, never global prune | ✅ | `scripts/cleanup.sh`, orchestrator reconcile filters by label | — |
@@ -109,7 +109,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §8 | Reconciliation of orphaned resources | ✅ | `reconcile()`; lifecycle.test | — |
 | §8 | Deletion receipt that reflects completed operations | ✅ | `deletion_receipts`; lifecycle.test | — |
 | §8 | Independently verifiable receipt | ✅ | Ed25519-signed receipts (`packages/shared/src/receipt.ts`), `/api/receipts/public-key`, docs/deletion-receipts.md; `tests/integration/beta-limits.test.ts` verifies offline and detects tampering (S20) | — |
-| §8 | Address logs, backups, snapshots, caches, keys; no forensic claims | 🟡 | Receipt lists retained items; SECURITY.md brief; no backup policy doc (no backups exist yet) | S28, S29 |
+| §8 | Address logs, backups, snapshots, caches, keys; no forensic claims | ✅ | THREAT-MODEL §5, docs/BACKUPS.md (control plane only; snapshot caveat), docs/SECRETS.md | S28, S29 |
 | §8 | Event-specific encryption / crypto-erasure evaluated | ✅ | Evaluated (THREAT-MODEL §5, ADR 0036): not used; volume removal + credential deletion, disk encryption at rest on Azure; per-event keys recorded as a later option | S28 |
 | §8 | Manual early destruction with confirmation | ✅ | `POST /destroy` with slug confirmation; lifecycle.test | — |
 | §8 | Stale jobs or delayed messages cannot recreate destroyed environments | ✅ | `tests/integration/beta-limits.test.ts`: delayed telemetry refused and an orchestrator restart recreates nothing after destruction (S20) | — |
@@ -437,7 +437,7 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | §26 | Adversarial: abusive enrollment, invalid map imports, unauthorized admin ops | ✅ | Enrollment abuse (S22); invalid/oversized/self-intersecting imports (mapfeatures.test, unit/geo.test) (S24, ADR 0030) | — |
 | §26 | Unauthorized requests cannot create containers | ✅ | No API path reaches Docker; specs.test | — |
 | §26 | Docker acceptance: clean start, health, migrations, discovery, persistence, isolation, cleanup | ✅ | health.test, lifecycle.test | — |
-| §26 | Production configuration validation | ⬜ | No production compose to validate | S29 |
+| §26 | Production configuration validation | ✅ | Invariant checker, local production boot (13 checks + backup + restore drill), full suite on the runtime image (271 passed) | S29 |
 | §26 | Image build reproducibility; resource limit enforcement; network exposure | ✅ | Locked deps (`npm ci`); limits asserted in specs.test; production exposure, limits and restart policies asserted by scripts/check-production-compose.ts | S28, S29 |
 | §26 | Tests that need a clean host/real server documented | 🟡 | TESTING.md partial | S31 |
 | §26 | k6 workloads (100 dev @1 s and @5 s, concurrent events, viewers, large history, reports/exports, bursts, reconnect storms) | ✅ | All recorded, labelled local (TESTING.md S27), plus demo traffic alongside | — |
@@ -451,29 +451,29 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §27 | Local compose | ✅ | `compose.yaml` | — |
-| §27 | Production compose | ⬜ | — | S29 |
+| §27 | Production compose | ✅ | `compose.production.yaml` (ADR 0037) | S29 |
 | §27 | Multi-stage Dockerfiles | ✅ | `Dockerfile` | — |
-| §27 | Env templates | 🟡 | `.env.example` (dev); no production template | S29 |
+| §27 | Env templates | ✅ | `.env.example` (dev), `.env.production.example` (placeholders; required vars fail compose if missing) | S29 |
 | §27 | Containerized migrations/init | ✅ | `migrate` service | — |
-| §27 | Reverse proxy config; wildcard TLS instructions | 🟡 | Traefik production example (Azure DNS); not validated | S29 |
-| §27 | Firewall configuration / Azure NSG | ⬜ | — | S29 |
-| §27 | Ansible server setup | ⬜ | — | S29 |
-| §27 | Terraform (Azure, plan-only) | ⬜ | — | S29 |
+| §27 | Reverse proxy config; wildcard TLS instructions | ✅ | Production Traefik booted locally (redirect, HSTS, TLS ≥ 1.2, sniStrict, MQTTS); DNS-01 wildcard steps in DEPLOYMENT.md; issuance itself needs Azure (owner) | S29 |
+| §27 | Firewall configuration / Azure NSG | ✅ | NSG in Terraform (80/443/8883, SSH from owner CIDRs, explicit deny); ufw in Ansible | S29 |
+| §27 | Ansible server setup | ✅ | `infrastructure/ansible/site.yml` (syntax-checked) | S29 |
+| §27 | Terraform (Azure, plan-only) | ✅ | `infrastructure/terraform` (validated; plan/apply are owner-only) | S29 |
 | §27 | GitHub Actions CI | ✅ | `.github/workflows/ci.yml` | — |
 | §27 | CI lint step | ✅ | hadolint, shellcheck, compose config + production invariants in scripts/security-scan.sh (CI `security` job, report-only); TypeScript strict typecheck | S28 |
 | §27 | CI image vulnerability scanning, SBOM, dependency audit | ✅ | scripts/security-scan.sh: npm audit (0), Trivy on the runtime image (0 HIGH/CRITICAL after fixes), CycloneDX SBOM, repo config/secret scan (ADR 0036) | S28 |
-| §27 | CI compose config validation | 🟡 | Implicit via build | S29 |
-| §27 | Health checks, restart policies | 🟢 | Healthchecks in dev compose; restart policies not set for production | S29 |
-| §27 | Resource limits for control plane | 🟡 | Event containers limited; control-plane services mostly not | S29 |
-| §27 | Log rotation | ⬜ | — | S29 |
+| §27 | CI compose config validation | ✅ | CI `security` job (infra-validate, invariants) and `production-smoke` job | S29 |
+| §27 | Health checks, restart policies | ✅ | Every production service has a health check (except one-shot jobs) and `restart: unless-stopped` (enforced) | S29 |
+| §27 | Resource limits for control plane | ✅ | Memory, CPU and PID limits on every production service (enforced by the invariant checker) | S29 |
+| §27 | Log rotation | ✅ | json-file 3 × 10 MB per container in both compose files; Docker daemon default via Ansible | S29 |
 | §27 | Monitoring configuration | ✅ | ADR 0025; monitoring smoke test | — |
-| §27 | Troubleshooting, upgrade and rollback guides | ⬜ | — | S29 |
-| §27 | Backup policy (control plane only) and recovery | ⬜ | — | S29 |
-| §27 | Production email provider configuration | 🟡 | SMTP env exists; provider guide missing | S29 |
+| §27 | Troubleshooting, upgrade and rollback guides | ✅ | DEPLOYMENT.md §7–8 | S29 |
+| §27 | Backup policy (control plane only) and recovery | ✅ | docs/BACKUPS.md, `backup` service + systemd timer, restore drill (run in the production smoke test) | S29 |
+| §27 | Production email provider configuration | ✅ | SMTP TLS + auth (`apps/api/src/mail.ts`, mail.test), provider requirements in DEPLOYMENT.md and SECRETS.md; delivery needs real credentials | S29 |
 | §27 | Map provider configuration doc | ✅ | docs/map-providers.md (S24, ADR 0030) | — |
-| §27 | Cost controls and external cost list | ⬜ | — | S29 |
+| §27 | Cost controls and external cost list | ✅ | DEPLOYMENT.md §3 cost table and budget alert (prices to confirm in the Azure calculator) | S29 |
 | §27 | Real Azure deployment, DNS delegation, DNS-01 credentials, SMTP credentials | ⛔ | Owner authorization and credentials (§0.11) | — |
-| §27 | Production launch checklist | ⬜ | — | S29 |
+| §27 | Production launch checklist | ✅ | DEPLOYMENT.md §9 | S29 |
 
 ## §29 Excluded features (confirmed absent)
 

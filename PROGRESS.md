@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S28 security hardening complete (merged into local `main`; not pushed per SPEC §0.12). S29 work in progress is stashed (`git stash list`: "S29 wip").
-**Next task:** waiting for the owner before S29 (owner asked to stop after S28).
+**Current milestone:** S29 Azure deployment preparation complete (merged into local `main`; not pushed per SPEC §0.12).
+**Next task:** waiting for the owner before S30 (owner asked to stop after S29).
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -206,3 +206,13 @@ None.
 ## Disk (2026-12-03)
 
 Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (untouched). Conspectus: app 625 MB, postgis 702 MB, e2e 3.07 GB. Below 5% free the app pauses ingestion by design, which breaks tests — keep an eye on it.
+
+### 2026-12-03: S29 Azure deployment preparation (branch s29-azure-deployment, merged into local main)
+- `compose.production.yaml`: runtime image built on the VM (`CONSPECTUS_VERSION`), no dev services, only Traefik publishes 80/443/8883, required secrets (`${VAR:?}`), restart policies, memory/CPU/PID limits, log rotation, pinned images, optional monitoring (loopback) and a `backup` job. `scripts/check-production-compose.ts` enforces this (dev compose: 33 violations, as intended).
+- `.env.production.example`, docs/SECRETS.md (generation, rotation, leak/loss impact). SMTP TLS + auth for production (`apps/api/src/mail.ts`, unit test).
+- Terraform (Azure: RG, VNet, NSG, static IP, B2s Ubuntu 24.04 VM with managed identity, DNS zone + apex/wildcard, DNS Zone Contributor on the zone): fmt + validate pass; never planned or applied. Ansible (updates, unattended upgrades, Docker from its apt repo, ufw, SSH hardening, host directories, backup timer): syntax check passes. `scripts/infra-validate.sh`.
+- Backups: control plane only, daily pg_dump verified before keeping, 14-day retention, restore drill into a network-less container; docs/BACKUPS.md incl. the reconcile-removes-unknown-stacks warning for older restores.
+- DEPLOYMENT.md rewritten as a runbook: infrastructure, DNS delegation, VM prep, first deploy, smoke test, upgrade/rollback, troubleshooting, costs, launch checklist, owner-only requirements. ADR 0037.
+- Validation: full suite on the production runtime image (`tests/compose.runtime.yaml`, migrate/API/orchestrator/event workers): 271 passed, 4 skipped. Local production boot (`scripts/production-smoke.sh`): 13 checks (redirect, TLS, HSTS/headers, web app, status, event-host isolation, sniStrict, TLS 1.1 refused, MQTTS, exposure, non-root/read-only, no npm, dev key refused) + backup + restore drill, all pass. CI jobs added (infra validation, production smoke, runtime-image suite); not run on GitHub (no pushes).
+- Found and fixed by the boot test: Valkey couldn't start with all capabilities dropped (entrypoint switches users) → runs directly as uid 999.
+- Not validated (owner): Azure resources, DNS delegation, Let's Encrypt issuance, SMTP delivery, VM performance.

@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '#shared/config.ts';
 import { HttpError, type Ctx } from './context.ts';
+import { mailTransportOptions } from './mail.ts';
 import { EventDbs } from './eventdb.ts';
 import { registerAuth } from './routes/auth.ts';
 import { registerEvents } from './routes/events.ts';
@@ -52,7 +53,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     cfg,
     sql: postgres(cfg.databaseUrl, { max: 10, onnotice: () => {} }),
     redis: new Redis(cfg.redisUrl, { maxRetriesPerRequest: 2 }),
-    mailer: nodemailer.createTransport({ host: cfg.smtpHost, port: cfg.smtpPort, secure: false, ignoreTLS: cfg.nodeEnv !== 'production' }),
+    mailer: nodemailer.createTransport(mailTransportOptions(cfg)),
     eventDbs: new EventDbs(cfg.masterKey),
   };
 

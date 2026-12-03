@@ -22,6 +22,11 @@ export interface Config {
   redisUrl: string;
   smtpHost: string;
   smtpPort: number;
+  /** Implicit TLS (port 465). Otherwise STARTTLS, which is required in production. */
+  smtpSecure: boolean;
+  /** SMTP credentials (production providers); both empty = no authentication (Mailpit in development). */
+  smtpUser: string;
+  smtpPassword: string;
   mailFrom: string;
   publicBaseUrl: string;
   masterKey: Buffer;
@@ -53,6 +58,9 @@ export function loadConfig(): Config {
     redisUrl: env('REDIS_URL', 'redis://redis:6379'),
     smtpHost: env('SMTP_HOST', 'mailpit'),
     smtpPort: Number(env('SMTP_PORT', '1025')),
+    smtpSecure: (process.env.SMTP_SECURE ?? 'false') === 'true',
+    smtpUser: process.env.SMTP_USER ?? '',
+    smtpPassword: process.env.SMTP_PASSWORD ?? '',
     mailFrom: env('MAIL_FROM', 'Conspectus <no-reply@conspectus.localhost>'),
     publicBaseUrl: env('PUBLIC_BASE_URL', 'http://conspectus.localhost:8080'),
     masterKey: createHash('sha256').update(rawKey).digest(),

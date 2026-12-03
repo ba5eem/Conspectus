@@ -41,6 +41,18 @@ client = Client(BASE, TOKEN, device_id="buoy-07", transport=t)
 | Credential problems | `ConspectusAuthError` (401/403/404); data stays buffered |
 | Not covered | Data the device never recorded can't be recovered. WebSocket transport: use the JavaScript SDK. |
 
+## Run with Docker
+
+Install this folder into a throwaway container (from `sdk/python`):
+
+```bash
+docker run --rm -v "$PWD:/sdk:ro" python:3.12-slim sh -c 'cp -r /sdk /tmp/sdk && pip install -q /tmp/sdk && \
+  python -c "import sys; from conspectus import ping; print(ping(sys.argv[1], sys.argv[2]))" \
+  https://<event>.conspectus.cyclebyte.dev cxd_<token>'
+```
+
+The repository's own tests use `Dockerfile` in this folder: `docker compose --profile sdk run --rm sdk-python`.
+
 ## Validation
 
 Tested against a running Conspectus stack in Docker (`docker compose --profile sdk run --rm sdk-python`): ping, batching, timestamp preservation, offline buffer across a restart, backoff, duplicates, dead letters, enrollment, rate limiting and MQTT. Not tested on physical devices.

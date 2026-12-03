@@ -410,16 +410,16 @@ D9 (found in S20): Traefik's 96 MiB memory limit left it at ~80 MiB idle and its
 | Ref | Requirement | Status | Evidence / notes | Milestone |
 |---|---|---|---|---|
 | §25 | Private `conspectus-platform` repo | ⊘ | §0.4: one public monorepo replaces the split. | — |
-| §25 | `conspectus` portfolio README with screenshots, diagrams, lifecycle, challenges, ADRs, security, benchmarks, stack, methodology, links | 🟡 | README is short (41 lines), 3 screenshots, ADRs exist; no diagrams, benchmarks or case study | S30 |
-| §25 | `conspectus-sdk` | 🟡 | `sdk/python`, `sdk/javascript` self-contained with README, LICENSE, tests; packaging/publication docs in S30 | S30 |
-| §25 | `conspectus-simulator` package with Docker and scenarios | 🟡 | Self-contained `services/simulator` with scenarios and CLI flags; standalone README/Dockerfile in S30 | S30 |
-| §25 | `conspectus-examples` | 🟡 | `examples/` self-contained with LICENSE and validation table; publication docs in S30 | S30 |
+| §25 | `conspectus` portfolio README with screenshots, diagrams, lifecycle, challenges, ADRs, security, benchmarks, stack, methodology, links | ✅ | README.md: screenshots, Mermaid architecture/lifecycle/deployment diagrams, measured numbers labelled by source, security model, stack, packages, AI-assisted development, links | S30 |
+| §25 | `conspectus-sdk` | ✅ | `sdk/python`, `sdk/javascript`: README (with Docker usage), LICENSE, tests; each installed alone in a clean container and run against the public deployment; publication steps in docs/PACKAGES.md | S30 |
+| §25 | `conspectus-simulator` package with Docker and scenarios | ✅ | `services/simulator`: package.json, Dockerfile, README, LICENSE; image built from the folder alone and run over HTTP, WebSocket and MQTT against a stack | S30 |
+| §25 | `conspectus-examples` | ✅ | `examples/`: LICENSE, validation table, Docker usage; publication in docs/PACKAGES.md | S30 |
 | §25 | No secrets or private infrastructure in public components | ✅ | gitleaks in CI | — |
 | §25 | Licensing and third-party obligations | ✅ | THIRD_PARTY_LICENSES.md (update as deps change) | — |
-| §25 | AI-assisted development documented | 🟡 | Commits carry co-author trailers; no statement in README | S30 |
-| §25 | Engineering case study / interview guide | ⬜ | — | S30 |
-| §25 | Tradeoffs, rejected alternatives, limitations, measured results | 🟡 | Spread across ADRs | S30 |
-| §25 | Publication process documented (no publishing) | ⬜ | — | S30 |
+| §25 | AI-assisted development documented | ✅ | README "How it was built"; docs/CASE-STUDY.md "Working with an AI coding agent" | S30 |
+| §25 | Engineering case study / interview guide | ✅ | docs/CASE-STUDY.md (decisions, failures and fixes, interview questions) | S30 |
+| §25 | Tradeoffs, rejected alternatives, limitations, measured results | ✅ | docs/CASE-STUDY.md, README measured table, ADRs 0001–0038 | S30 |
+| §25 | Publication process documented (no publishing) | ✅ | docs/PACKAGES.md (monorepo publish or subtree split; trusted publishing; nothing executed) | S30 |
 
 ## §26 Testing and validation
 

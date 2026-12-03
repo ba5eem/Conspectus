@@ -1,0 +1,11 @@
+{
+  "name": "@conspectus/simulator",
+  "version": "0.1.0",
+  "description": "Device simulator for Conspectus: deterministic scenarios over HTTPS, WebSocket, MQTT and LoRaWAN webhooks",
+  "type": "module",
+  "bin": { "conspectus-simulator": "src/cli.ts" },
+  "files": ["src", "README.md", "LICENSE", "Dockerfile"],
+  "engines": { "node": ">=24" },
+  "optionalDependencies": { "mqtt": "^5.17.0" },
+  "license": "Apache-2.0"
+}

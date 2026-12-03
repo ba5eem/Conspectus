@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S29b (DigitalOcean, live at conspectus.cyclebyte.dev; PR #22 open) then S30 portfolio and packages (owner authorized 2026-12-03).
-**Next task:** S29b docs (Terraform for DigitalOcean, ADR 0038), then S30 README, case study, package folders.
+**Current milestone:** S30 portfolio and packages complete (branch s30-portfolio, local; includes the S29b DigitalOcean docs). PR #22 (S19–S29b) open, waiting for CI.
+**Next task:** merge PR #22 on green CI; owner decision on pushing s30-portfolio as a second PR; real-server validation (lifecycle, benchmark); then S31.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -216,3 +216,18 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Validation: full suite on the production runtime image (`tests/compose.runtime.yaml`, migrate/API/orchestrator/event workers): 271 passed, 4 skipped. Local production boot (`scripts/production-smoke.sh`): 13 checks (redirect, TLS, HSTS/headers, web app, status, event-host isolation, sniStrict, TLS 1.1 refused, MQTTS, exposure, non-root/read-only, no npm, dev key refused) + backup + restore drill, all pass. CI jobs added (infra validation, production smoke, runtime-image suite); not run on GitHub (no pushes).
 - Found and fixed by the boot test: Valkey couldn't start with all capabilities dropped (entrypoint switches users) → runs directly as uid 999.
 - Not validated (owner): Azure resources, DNS delegation, Let's Encrypt issuance, SMTP delivery, VM performance.
+
+### 2026-12-03: S29b DigitalOcean deployment (live) — branch s29b-digitalocean, PR #22
+- Owner moved production to one DigitalOcean Droplet (Premium Intel, 1 vCPU / 2 GiB / 70 GB, sfo2, ~$16/month; SPEC §0.14, ADR 0038). Owner created the Droplet, DNS and Resend; owner entered every secret on the server through `scripts/set-secret.sh`.
+- Ansible run from the Mac: deploy user, swap, Docker, ufw, SSH hardening, backup timer. Root and password login refused (checked). The ufw SSH rate limit locked out a connection-per-task run; Ansible now uses one persistent connection.
+- DNS incident: the domain's name servers were changed instead of adding NS records for the subdomain, taking every other cyclebyte.dev record offline; diagnosed with dig and reverted by the owner, then subdomain-only delegation.
+- Deployed: images built on the Droplet (2 min 9 s), registration paused before first exposure, `MAX_CONCURRENT_EVENTS=1`. Live at https://conspectus.cyclebyte.dev.
+- Wildcard certificate: two defects found only on the real server and fixed (router-level `domains`; DNS-01 fixed 90 s delay instead of lego's propagation check). Apex, event subdomains and MQTTS 8883 all serve the Let's Encrypt certificate (checked from the Mac).
+- Terraform rewritten for DigitalOcean (validate passes; import instructions for the console-created resources). DEPLOYMENT.md rewritten from what was actually done; SECRETS, BACKUPS, THREAT-MODEL updated.
+- Pushed with the owner's approval as PR #22 (gitleaks clean). Auto-merge isn't possible without required checks on main (owner setting).
+
+### 2026-12-03: S30 portfolio and packages (branch s30-portfolio, local)
+- README rewritten as a portfolio page: screenshots, Mermaid architecture, lifecycle and deployment diagrams, measured numbers labelled by source, security model, stack, packages, how it was built with an AI agent. docs/CASE-STUDY.md (decisions, failures and root causes, working with the agent, interview questions). docs/PACKAGES.md (publication steps; nothing published).
+- `services/simulator` made standalone (package.json, Dockerfile, README, LICENSE): image built from the folder alone, runs over HTTP, WebSocket and MQTT against a local stack, all accepted. SDK and examples READMEs gained Docker usage; both SDKs installed alone in clean containers and run against the public deployment; public MQTTS handshake checked with the stock mosquitto image.
+- Found and fixed: the Python SDK integration tests had been failing since the S27 free-tier interval (dense data on the free tier; CI never ran them). They now use the internal tier like the JS tests: 7/7. CI now runs them.
+- Tests: typecheck clean; unit + simulator + examples + JS SDK 90/90; Python SDK 7/7.

@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 foundation on branch ios-i0-foundation.
-**Next task:** I1 sign-in and account deletion (app session tokens, delete-account endpoint and website button, email-code sign-in screens).
+**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 merged (#44); I1 on branch ios-i1-signin.
+**Next task:** I2 watch an event (invited events list, live map with pop-ups, alerts, stale/offline states), then pause for the owner's device test.
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
@@ -257,4 +257,9 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Owner approved a native iPhone guest app (watch an invited event; opt in to share location). ADR 0040, SPEC §0.15, ROADMAP I0–I5. Docker rule lifted for the app only.
 - `apps/ios`: SwiftUI app shell (welcome screen, theme matching the website in light and dark, logo), App Store icon rendered from the logo geometry (opaque 1024 px), `ConspectusKit` package (server config, API error decoding), committed Xcode project with synchronized folders and a shared scheme, `Base.xcconfig` + git-ignored `Local.xcconfig` for the Team ID.
 - Tests: `swift test` 6/6; `xcodebuild test` on the iPhone 17e simulator (iOS 27.2, Xcode 27.2) 1/1; screenshots checked in both themes. CI job `ios` on macos-15 added.
+
+### 2026-12-04: I1 sign-in and account (branch ios-i1-signin)
+- Server: app sessions (`client: "app"` on verify → bearer token, 30 days; cookie or bearer accepted everywhere, including live push); `POST /api/account/delete` (email retyped; refused while owning open events; deletes outright, or anonymizes when past events/receipts refer to the account; audit log entries keep no email). Control migration 0012 (`users.deleted_at`). Website Account page (`/app/account`, linked from the email in the header; "Account" on phones). Privacy notice updated for self-service deletion.
+- App: `APIClient`, `AuthService`, Keychain token store with in-memory fallback; welcome → email → code → home; Account sheet with sign out and delete; debug server picker; debug-only ATS exception for `*.localhost`.
+- Tests: integration account 6/6 (+ auth 4/4); e2e account 1/1 with axe; ConspectusKit 13/13; app unit 1/1; iOS UI end-to-end 2/2 against the local stack (sign in, relaunch stays signed in, sign out, wrong code, delete account); screenshots reviewed in dark.
 

@@ -374,7 +374,7 @@ label { font-size: var(--fs-sm); }
 @media (max-width: 900px) {
   .cop { height: auto; } .map-wrap { height: 62vh; min-height: 360px; }
   .event-head { flex-direction: column; } .timeline { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .topbar { padding: .45rem .7rem; } .topbar nav { gap: .5rem; } .topbar nav .user-email { display: none; }
+  .topbar { padding: .45rem .7rem; } .topbar nav { gap: .5rem; } .topbar nav .user-email .ue-full { display: none; } .topbar nav .user-email .ue-short { display: inline; }
   .content { padding: .8rem; }
   .map-toolbar { max-width: calc(100% - 3.5rem); } .map-toolbar .tb-row:nth-child(2) { display: none; } .map-toolbar.expanded .tb-row:nth-child(2) { display: flex; }
 }
@@ -682,3 +682,10 @@ p a, li a, td a, .small a, .muted a { text-decoration: underline; text-underline
 /* #28 example availability calendar */
 .example-cal { margin-top: .5rem; } .example-cal > p { display: flex; gap: .4rem; align-items: baseline; flex-wrap: wrap; }
 .demo-calendar { margin-top: 1.5rem; } .demo-calendar h2 { margin-top: 0; }
+
+/* I1 account page */
+.user-email .ue-short { display: none; }
+.account-page { max-width: 640px; } .account-page .card { margin-bottom: 1rem; } .account-page h2 { margin-top: 0; }
+.danger-zone { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.danger-zone form { display: grid; gap: .6rem; max-width: 420px; } .danger-zone label { display: grid; gap: .3rem; }
+.danger-zone button.danger { color: var(--danger); justify-self: start; }

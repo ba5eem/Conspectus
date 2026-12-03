@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws';
 import { sha256 } from '#shared/crypto.ts';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
 import { HttpError, type Ctx } from './context.ts';
-import { SESSION_COOKIE, requireUser } from './routes/auth.ts';
+import { requireUser, sessionToken } from './routes/auth.ts';
 import { loadEventFor } from './access.ts';
 import { loadAlerts, loadState } from './routes/research.ts';
 
@@ -129,7 +129,7 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
       const { ev } = await loadEventFor(ctx, req, user, (req.params as { id: string }).id, 'view');
       ctx.eventDbs.get(ev); // 409 unless the event environment is live
       if (total >= MAX_TOTAL || (channels.get(ev.id)?.subs.size ?? 0) >= MAX_PER_EVENT) throw new HttpError(429, 'too_many_live_connections');
-      (req as any).cxLive = { ev, user, sessionHash: sha256(req.cookies[SESSION_COOKIE]!) };
+      (req as any).cxLive = { ev, user, sessionHash: sha256(sessionToken(req)!) };
     },
   }, async (socket, req) => {
     const { ev, user, sessionHash } = (req as any).cxLive as { ev: any; user: { id: string }; sessionHash: string };

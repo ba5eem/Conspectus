@@ -72,3 +72,24 @@ jobs:
       - name: Cleanup Conspectus resources
         if: always()
         run: sh scripts/cleanup.sh
+
+  ios:
+    # iOS guest app (ADR 0040): core package tests on macOS, then the app built and tested on a simulator.
+    # Unsigned; nothing is uploaded or published.
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: ConspectusKit tests
+        run: swift test --package-path ConspectusKit
+      - name: App build and tests (simulator)
+        run: |
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcodebuild test -project Conspectus.xcodeproj -scheme Conspectus -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+          test "${PIPESTATUS[0]}" -eq 0
+

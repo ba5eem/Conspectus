@@ -168,3 +168,14 @@ Item numbers refer to `docs/GAP-ANALYSIS.md`. Each milestone is done when its ro
 ## S32: Public website pages (owner-requested, 2026-12-03)
 
 About, use cases, docs, engineering, technology, benchmarks, security, privacy, terms (free beta), Hire Baseem and contact pages in the existing design; four-section footer; per-route metadata, sitemap and robots (ADR 0039). Privacy and terms approved by the owner (not lawyer-reviewed).
+
+## I0–I5: iOS guest app (owner-requested, 2026-12-03; ADR 0040, SPEC §0.15)
+
+A native iPhone app for a guest invited to an event: watch it, and optionally share the phone's location as a device. Nothing else.
+
+- **I0 Foundation.** ADR, spec amendment, `apps/ios` (SwiftUI app + `ConspectusKit` package), app icon, light and dark theme, macOS CI. Acceptance: the app builds and its tests pass on CI and in the simulator.
+- **I1 Sign-in and account.** App session tokens; account deletion (app and website); email-code sign-in in the app. Acceptance: sign in, stay signed in, sign out and delete the account against the local stack and production.
+- **I2 Watch an event.** Invited events; live map with device pop-ups and latest values; alerts; stale and offline states; ended or removed invitations. Acceptance: tested by the owner on their iPhone.
+- **I3 Share my location.** Member opt-in endpoint and owner switch; opt-in screen; location at the event's interval (10 s minimum), locked-screen operation, offline queue, visible indicator, one-tap opt-out, automatic stop at event end. Acceptance: a guest appears on the map and disappears from sharing on opt-out.
+- **I4 Review readiness.** Reviewer access and review event; privacy manifest and labels; privacy notice and threat model updates; VoiceOver and Dynamic Type. Acceptance: checklist complete.
+- **I5 Release.** TestFlight build, then App Store submission with reviewer notes. Only with the owner's go-ahead.

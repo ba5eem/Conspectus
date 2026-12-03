@@ -111,4 +111,15 @@ final class SignInE2ETests: XCTestCase {
         app.sheets.buttons["Delete account"].firstMatch.tap()
         XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 10))
     }
+
+    /// Signs in through the app's screens (for other test classes).
+    func signInApp(_ app: XCUIApplication, email: String) throws { try signIn(app, email: email) }
+
+    /// Attaches a screenshot to another test case.
+    func snapAttach(_ app: XCUIApplication, _ name: String, to test: XCTestCase) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        test.add(a)
+    }
 }

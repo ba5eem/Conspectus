@@ -40,7 +40,12 @@ func json(_ r: URLRequest?) -> [String: String] {
     (try? JSONSerialization.jsonObject(with: r?.httpBody ?? Data())) as? [String: String] ?? [:]
 }
 
-@Suite("Auth", .serialized)
+/// Every suite that uses the shared StubProtocol table runs under this parent, one test at a time
+/// (Swift Testing otherwise runs separate suites in parallel).
+@Suite(.serialized) struct NetworkTests {}
+
+extension NetworkTests {
+@Suite("Auth")
 struct AuthTests {
     @Test func signInStoresTheAppToken() async throws {
         StubProtocol.reset([
@@ -119,4 +124,5 @@ struct AuthTests {
         s.save("x"); #expect(s.load() == "x")
         s.save(nil); #expect(s.load() == nil)
     }
+}
 }

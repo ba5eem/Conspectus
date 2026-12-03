@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 merged (#44); I1 on branch ios-i1-signin.
-**Next task:** I2 watch an event (invited events list, live map with pop-ups, alerts, stale/offline states), then pause for the owner's device test.
+**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44) and I1 (#45) merged; I2 on branch ios-i2-watch.
+**Next task:** owner's device test of I1–I2 on their iPhone (needs DEVELOPMENT_TEAM in apps/ios/Config/Local.xcconfig, and a deploy so production has app sessions), then I3 share my location.
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
@@ -262,4 +262,9 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Server: app sessions (`client: "app"` on verify → bearer token, 30 days; cookie or bearer accepted everywhere, including live push); `POST /api/account/delete` (email retyped; refused while owning open events; deletes outright, or anonymizes when past events/receipts refer to the account; audit log entries keep no email). Control migration 0012 (`users.deleted_at`). Website Account page (`/app/account`, linked from the email in the header; "Account" on phones). Privacy notice updated for self-service deletion.
 - App: `APIClient`, `AuthService`, Keychain token store with in-memory fallback; welcome → email → code → home; Account sheet with sign out and delete; debug server picker; debug-only ATS exception for `*.localhost`.
 - Tests: integration account 6/6 (+ auth 4/4); e2e account 1/1 with axe; ConspectusKit 13/13; app unit 1/1; iOS UI end-to-end 2/2 against the local stack (sign in, relaunch stays signed in, sign out, wrong code, delete account); screenshots reviewed in dark.
+
+### 2026-12-04: I2 watch an event (branch ios-i2-watch)
+- ConspectusKit: event, live state, device, alert, schema and geofence models; `EventsService`; `LiveFeed` (live WebSocket with bearer token, 5 s polling fallback, backoff, statuses live/polling/offline/not live/no access/signed out; a 4401 close is re-checked with one poll so a removed invitation isn't mistaken for a sign-out); `EventSchema` readings (schema order, envelope and position fields hidden).
+- App: events list (live/upcoming/ended, time zone shown when it differs), event map (MapKit, device dots, geofences, status banner, device card, devices and alerts sheets), not-live and no-access states; stops the feed in the background.
+- Tests: ConspectusKit 23/23; app unit 1/1; iOS UI end-to-end 3/3 against the local stack (new: owner creates a live event with devices, readings and an alert rule, invites a guest; the app shows it live with 2/2 reporting, device readings, the current alert, and "No longer available" after the invitation is removed). Screenshots reviewed. No server changes.
 

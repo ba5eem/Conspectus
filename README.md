@@ -110,6 +110,7 @@ All numbers come from the benchmark and test suites in this repository. Unless m
 | Full free-tier event: 100 devices × 72 h at 10 s | 2.59 M readings, 1.72 GB; analytics 60 s, PDF report 60 s, complete archive 530 s (217 MiB) with live ingestion p99 37 ms ([ADR 0035](docs/adr/0035-background-jobs-at-full-scale.md)) |
 | Browser map, 100 live devices | 36 fps with live updates, stable heap |
 | Production image build on the Droplet *(DigitalOcean)* | 2 min 9 s |
+| Live acceptance on the Droplet: full lifecycle over the public URL *(DigitalOcean)* | 19/19 checks; provisioning 8.5 s, verified teardown 0.55 s |
 
 ## Security model
 

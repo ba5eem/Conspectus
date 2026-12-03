@@ -164,3 +164,7 @@ Item numbers refer to `docs/GAP-ANALYSIS.md`. Each milestone is done when its ro
 - **S29 Deployment preparation** (Azure, then DigitalOcean in S29b, SPEC §0.14) (1.16, 3.1–3.4). Acceptance: production compose validated; Terraform validate/plan instructions (never applied); Ansible syntax-checked; runbooks, backups, upgrade/rollback, launch checklist; external requirements listed.
 - **S30 Portfolio and packages** (2.19, 2.20). Acceptance: portfolio README with diagrams and measured numbers; engineering case study; self-contained sdk, simulator and examples folders; publication steps documented, not executed.
 - **S31 Final integrated validation** (3.10). Acceptance: accelerated full-lifecycle acceptance run across protocols; full suite; visual checks; consolidated handoff.
+
+## S32: Public website pages (owner-requested, 2026-12-03)
+
+About, use cases, docs, engineering, technology, benchmarks, security, privacy, terms (free beta), Hire Baseem and contact pages in the existing design; four-section footer; per-route metadata, sitemap and robots (ADR 0039). Privacy and terms are drafts with items marked for owner and legal review.

@@ -118,8 +118,8 @@ export function HirePage({ signedIn }: { signedIn?: boolean }) {
 
       <Section id="numbers" title="Conspectus by the numbers">
         <Stats items={[
-          ['38', 'Architecture decision records', 'each significant decision written down'],
-          ['271', 'Automated tests in the main suite', 'plus browser, SDK and monitoring suites'],
+          ['39', 'Architecture decision records', 'each significant decision written down'],
+          ['277', 'Automated tests in the main suite', 'plus browser, SDK and monitoring suites'],
           ['18,001 / 18,001', 'Readings stored under load', '100 devices every second, 20 dashboards (local)'],
           ['1.5–3.7 s', 'Typical event provisioning', 'local development machine'],
         ]} />

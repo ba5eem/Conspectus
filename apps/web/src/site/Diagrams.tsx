@@ -78,13 +78,13 @@ export function ArchitectureDiagram() {
       <Box x={400} y={75} w={260} h={62} title="API · Fastify" sub="ingest-core · MQTT broker · live push · SPA" />
       <Box x={400} y={165} w={120} h={70} title="Control DB" sub="Postgres" db />
       <Box x={540} y={165} w={120} h={70} title="Valkey" sub="limits · wake-ups" db />
-      <Arrow d="M355 135 L397 110" label="HTTPS · :8883" lx={376} ly={95} />
+      <Arrow d="M355 135 L397 110" label="HTTPS · :8883" lx={372} ly={88} />
       <Arrow d="M460 137 L460 162" />
       <Arrow d="M600 137 L600 162" />
       <Box x={710} y={75} w={170} h={62} title="Orchestrator" sub="leases · reconcile" />
       <Box x={735} y={185} w={120} h={46} title="Docker Engine" sub="socket" tone="ext" />
       <Arrow d="M795 137 L795 182" label="only socket holder" lx={803} ly={165} anchor="start" />
-      <Arrow d="M710 112 C 690 160, 670 190, 662 195" label="desired state" lx={700} ly={150} anchor="end" dashed />
+      <Arrow d="M710 112 C 690 160, 670 190, 662 195" label="desired state" lx={714} ly={152} anchor="start" dashed />
       <Group x={240} y={290} w={300} h={140} label="Event A · internal network, no egress" tone="event" />
       <Box x={262} y={322} w={120} h={86} title="PostGIS" sub="own volume" tone="event" db />
       <Box x={400} y={340} w={120} h={52} title="Worker" sub="alerts · jobs" tone="event" />
@@ -93,9 +93,9 @@ export function ArchitectureDiagram() {
       <Box x={730} y={340} w={120} h={52} title="Worker" sub="alerts · jobs" tone="event" />
       <Arrow d="M397 366 L384 366" />
       <Arrow d="M727 366 L714 366" />
-      <Arrow d="M470 255 C 440 280, 330 290, 322 318" label="attached per event" lx={410} ly={285} />
+      <Arrow d="M470 255 C 440 280, 330 290, 322 318" label="attached per event" lx={420} ly={274} />
       <Arrow d="M530 255 C 560 280, 640 290, 652 318" />
-      <Arrow d="M795 231 C 820 260, 840 275, 840 290" dashed label="creates · destroys" lx={850} ly={270} anchor="start" />
+      <Arrow d="M795 231 C 820 260, 840 275, 840 290" dashed label="creates · destroys" lx={812} ly={262} anchor="end" />
     </Svg>
   );
 }
@@ -117,7 +117,7 @@ export function LifecycleDiagram() {
         );
       })}
       <Arrow d={`M${10 + 3 * (w + gap) + w / 2} 94 C ${10 + 3 * (w + gap) + w / 2} 140, ${10 + 5 * (w + gap) + w / 2} 140, ${10 + 5 * (w + gap) + w / 2} 97`} label="owner destroys early" lx={10 + 4 * (w + gap) + w / 2} ly={150} dashed />
-      <Arrow d={`M${10 + 1 * (w + gap) + w / 2} 40 C ${10 + 1 * (w + gap) + w / 2} 8, ${10 + 5 * (w + gap) + w / 2} 8, ${10 + 5 * (w + gap) + w / 2} 37`} label="failed → operator retry or removal" lx={10 + 3 * (w + gap) + w / 2} ly={18} dashed />
+      <Arrow d={`M${10 + 1 * (w + gap) + w / 2} 40 C ${10 + 1 * (w + gap) + w / 2} 8, ${10 + 5 * (w + gap) + w / 2} 8, ${10 + 5 * (w + gap) + w / 2} 37`} label="failed → operator retry or removal" lx={10 + 3 * (w + gap) + w / 2} ly={33} dashed />
     </Svg>
   );
 }

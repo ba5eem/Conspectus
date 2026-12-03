@@ -181,14 +181,25 @@ export function BarChart({ title, unit, rows, max, caption, log }: {
           <div key={r.label} className="site-bar-row">
             <span className="site-bar-label">{r.label}</span>
             <div className="site-bar-track">
-              {r.before !== undefined && <div className={`site-bar before${scale(r.before) > 62 ? ' inside' : ''}`} style={{ width: `${Math.max(scale(r.before), 0.6)}%` }} title={`Before: ${fmt(r.before)}`}><span>{fmt(r.before)}</span></div>}
-              <div className={`site-bar${scale(r.value) > 62 ? ' inside' : ''}`} style={{ width: `${Math.max(scale(r.value), 0.6)}%` }} title={`${hasBefore ? 'After: ' : ''}${fmt(r.value)}`}><span>{fmt(r.value)}{r.note ? ` · ${r.note}` : ''}</span></div>
+              {r.before !== undefined && <Bar pct={scale(r.before)} before text={fmt(r.before)} title={`Before: ${fmt(r.before)}`} />}
+              <Bar pct={scale(r.value)} text={`${fmt(r.value)}${r.note ? ` · ${r.note}` : ''}`} title={`${hasBefore ? 'After: ' : ''}${fmt(r.value)}`} />
             </div>
           </div>
         ))}
       </div>
       {caption && <p className="small muted site-chart-cap">{caption}</p>}
     </figure>
+  );
+}
+
+/** One bar: the value sits inside long bars and beside short ones, where it may wrap on small screens. */
+function Bar({ pct, text, title, before }: { pct: number; text: string; title: string; before?: boolean }) {
+  const inside = pct > 62;
+  return (
+    <div className="site-bar-line">
+      <div className={`site-bar${before ? ' before' : ''}${inside ? ' inside' : ''}`} style={{ width: `${Math.max(pct, 0.6)}%` }} title={title}>{inside && <span>{text}</span>}</div>
+      {!inside && <span className="site-bar-val">{text}</span>}
+    </div>
   );
 }
 

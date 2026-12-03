@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S30 portfolio and packages complete (branch s30-portfolio, local; includes the S29b DigitalOcean docs). PR #22 (S19–S29b) open, waiting for CI.
-**Next task:** merge PR #22 on green CI; owner decision on pushing s30-portfolio as a second PR; real-server validation (lifecycle, benchmark); then S31.
+**Current milestone:** S32 public website pages (branch s32-website; owner authorized push and Droplet update on 2026-12-03). PRs #22 and #23 merged.
+**Next task:** owner review of privacy/terms items and a contact email; real-server validation (lifecycle, benchmark) with scripts/live-acceptance.ts.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -231,3 +231,12 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - `services/simulator` made standalone (package.json, Dockerfile, README, LICENSE): image built from the folder alone, runs over HTTP, WebSocket and MQTT against a local stack, all accepted. SDK and examples READMEs gained Docker usage; both SDKs installed alone in clean containers and run against the public deployment; public MQTTS handshake checked with the stock mosquitto image.
 - Found and fixed: the Python SDK integration tests had been failing since the S27 free-tier interval (dense data on the free tier; CI never ran them). They now use the internal tier like the JS tests: 7/7. CI now runs them.
 - Tests: typecheck clean; unit + simulator + examples + JS SDK 90/90; Python SDK 7/7.
+
+### 2026-12-03: S32 public website pages (branch s32-website)
+- Owner request: about, use cases, docs, engineering, technology, benchmarks, security, privacy, terms (free beta), Hire Baseem and contact pages in the existing design, plus footer sections Product / Developers / Company / Legal. Primary nav: use cases, pricing, docs, demo, about. ADR 0039.
+- `packages/shared/src/site.ts`: one metadata list; the API injects title, description, Open Graph and canonical into index.html per route and generates sitemap.xml and robots.txt from it. Pages are one lazy chunk (~120 KB).
+- Theme-aware SVG diagrams (architecture, lifecycle, ingestion flow, isolation, deployment, capacity) and HTML bar charts with data tables; numbers only from TESTING.md and ADRs, labelled local vs production.
+- Owner facts used: SPEC §1 origin (university researchers), GitHub profile (bio, Cyclebyte, two 2018 hackathon placements), links given by the owner. baseem.dev and cyclebyte.dev didn't resolve from the fetcher (linked as given). No email address exists in the project, so contact uses LinkedIn, GitHub issues, Security Advisories and in-app feedback.
+- Privacy and terms are drafts with "Owner review" markers (operator legal identity, governing law, liability, minimum age); no compliance claimed; no self-service account deletion exists (by request).
+- Tests: site.test.ts 5/5; site.spec.ts 10/10 (render, 390 px overflow, client-side navigation, axe light and dark, 72 screenshots reviewed). Found and fixed in review: colour-only links in cards, phone-width overflow (bands, inline code, chart labels), stats label order, diagram label collisions.
+- Full suite: 277 passed, 4 skipped (monitoring), 0 failed.

@@ -11,7 +11,7 @@ export function EngineeringPage({ signedIn }: { signedIn?: boolean }) {
   return (
     <SitePage path="/engineering" signedIn={signedIn} eyebrow="Engineering" title="Disposable infrastructure, built to be trusted."
       lede={<p>Every Conspectus event gets its own database container, worker, private network, volume and credentials, created on schedule and destroyed with proof. This page explains how that works, what was hard, and the decisions behind it. Every claim links to code, tests or an architecture decision record in the <a href={REPO} rel="noreferrer">public repository</a>.</p>}
-      aside={<Stats items={[['38', 'ADRs'], ['271', 'Tests in the main suite'], ['4', 'Ingestion protocols'], ['0', 'Shared event databases']]} />}>
+      aside={<Stats items={[['39', 'ADRs'], ['277', 'Tests in the main suite'], ['4', 'Ingestion protocols'], ['0', 'Shared event databases']]} />}>
       <Toc items={TOC} />
 
       <Section id="architecture" kicker="01" title="System architecture and service boundaries">

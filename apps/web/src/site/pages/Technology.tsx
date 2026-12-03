@@ -76,7 +76,7 @@ export function TechnologyPage({ signedIn }: { signedIn?: boolean }) {
       <Section id="efficiency" kicker="08" title="Resource efficiency, maintainability, portability" band>
         <Cards items={[
           ['Resource efficiency', <>Control plane idle at about 165 MiB (API 57, orchestrator 50, Postgres 27, Traefik 20, Valkey 10), measured locally. See <A to="/benchmarks">benchmarks</A>.</>],
-          ['Maintainability', <>38 decision records, a written threat model, tests that run the real stack, and small, auditable components (the metrics registry is about 150 lines).</>],
+          ['Maintainability', <>39 decision records, a written threat model, tests that run the real stack, and small, auditable components (the metrics registry is about 150 lines).</>],
           ['Portability', <>Anything with Docker runs it: the same compose files and images on an Apple Silicon laptop and an x86_64 server. Infrastructure code targets DigitalOcean; nothing in the application depends on it.</>],
         ]} />
       </Section>

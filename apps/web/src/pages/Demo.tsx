@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmt, relative } from '../api';
 import { MapView } from '../MapView';
+import { ExampleCalendar } from './Capacity';
 import { Logo } from '../Logo';
 import { CSS_THEME, fmtNum, lineChart } from '#shared/charts.ts';
 import { gapThresholdMs, positionAt, trailUntil, type Point } from '../playback';
@@ -33,6 +34,11 @@ export function DemoList() {
           </div>
         ))}
       </div>
+      <section className="card demo-calendar">
+        <h2>Booking a slot</h2>
+        <p className="small muted">Researchers pick days on an availability calendar when they create an event. This is what it looks like when the platform is busy.</p>
+        <ExampleCalendar />
+      </section>
     </Frame>
   );
 }

@@ -69,3 +69,21 @@ test('picking a day on the availability calendar starts the event on it', async 
   await day.click();
   await expect(page.getByTestId('starts-at')).toHaveValue(`${date}T09:00`);
 });
+
+test('an example calendar shows a busy month, always labelled as sample data (#28)', async ({ page, context }) => {
+  await page.goto('/demo');
+  const demo = page.getByTestId('example-calendar');
+  await expect(demo).toContainText('Sample data, not real bookings');
+  const days = demo.getByTestId('example-calendar-days');
+  await expect(days.locator('.cal-day.partial').first()).toBeVisible();
+  await expect(days.locator('.cal-day.full')).toHaveCount(3);
+  await expect(days.locator('.cal-day.mine')).toHaveCount(3);
+  await expect(days.locator('.cal-day').first()).toBeDisabled();
+
+  const cookie = await login('e2e-wizard-ux@example.test');
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  await page.goto('/app');
+  await page.getByText('What does a busy calendar look like?').click();
+  await expect(page.getByTestId('example-calendar')).toContainText('Sample data');
+});

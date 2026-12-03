@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, errorText, fmt } from '../api';
 
 /** Capacity UI (S25): availability calendar, waiting list, event allowance. */
 
-export function CapacityCalendar({ cal, onPick }: { cal: any; onPick?: (date: string) => void }) {
+export function CapacityCalendar({ cal, onPick, testId = 'capacity-calendar', label = 'Capacity by day' }: { cal: any; onPick?: (date: string) => void; testId?: string; label?: string }) {
   return (
-    <div className="calendar" data-testid="capacity-calendar" role="group" aria-label="Capacity by day">
+    <div className="calendar" data-testid={testId} role="group" aria-label={label}>
       {cal.days.map((d: any) => {
         const level = d.available === 0 ? 'full' : d.reserved === 0 ? 'free' : 'partial';
         return (
@@ -17,6 +17,31 @@ export function CapacityCalendar({ cal, onPick }: { cal: any; onPick?: (date: st
         );
       })}
       <p className="cal-legend small muted"><span className="cal-key free" /> free <span className="cal-key partial" /> partly reserved <span className="cal-key full" /> full <span className="cal-key mine" /> your reservation · Windows include preflight and the 48 h post-event period.</p>
+    </div>
+  );
+}
+
+/**
+ * A sample calendar (GitHub issue #28) so people can see what a busy month looks like. Fixed, made-up data
+ * starting today, always labelled as an example: the real calendar never shows reservations that don't exist.
+ */
+const EXAMPLE_PATTERN = [0, 0, 1, 2, 2, 1, 0, 0, 0, 3, 4, 4, 2, 0, 1, 1, 0, 0, 2, 3, 3, 1, 0, 0, 0, 1, 4, 2];
+export function exampleCalendar(today = new Date()) {
+  const max = 4;
+  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return {
+    days: EXAMPLE_PATTERN.map((reserved, i) => ({
+      date: new Date(start + i * 86400_000).toISOString().slice(0, 10), max, reserved, available: max - reserved, mine: i >= 18 && i <= 20,
+    })),
+  };
+}
+
+export function ExampleCalendar() {
+  const cal = useMemo(() => exampleCalendar(), []);
+  return (
+    <div className="example-cal" data-testid="example-calendar">
+      <p className="small"><span className="badge">Example</span> Sample data, not real bookings: a platform with 4 event environments, some days partly reserved, some full, and a reservation of your own.</p>
+      <CapacityCalendar cal={cal} testId="example-calendar-days" label="Example availability calendar (sample data)" />
     </div>
   );
 }
@@ -34,6 +59,7 @@ export function CapacityPanel({ onPick }: { onPick?: (date: string) => void } = 
       <h3>Availability</h3>
       <CapacityCalendar cal={cal} onPick={onPick} />
       {onPick && <p className="small muted">Pick a day to start a new event on it.</p>}
+      <details className="small"><summary>What does a busy calendar look like?</summary><ExampleCalendar /></details>
       {wait.filter((w) => ['waiting', 'offered'].includes(w.status)).length > 0 && <>
         <h4>Your waiting list</h4>
         <ul className="recent small" data-testid="waitlist">{wait.filter((w) => ['waiting', 'offered'].includes(w.status)).map((w) => (

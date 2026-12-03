@@ -167,4 +167,4 @@ Item numbers refer to `docs/GAP-ANALYSIS.md`. Each milestone is done when its ro
 
 ## S32: Public website pages (owner-requested, 2026-12-03)
 
-About, use cases, docs, engineering, technology, benchmarks, security, privacy, terms (free beta), Hire Baseem and contact pages in the existing design; four-section footer; per-route metadata, sitemap and robots (ADR 0039). Privacy and terms are drafts with items marked for owner and legal review.
+About, use cases, docs, engineering, technology, benchmarks, security, privacy, terms (free beta), Hire Baseem and contact pages in the existing design; four-section footer; per-route metadata, sitemap and robots (ADR 0039). Privacy and terms approved by the owner (not lawyer-reviewed).

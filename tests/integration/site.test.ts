@@ -56,6 +56,6 @@ describe('public website pages', () => {
     const chunks = [...main.matchAll(/["'`]\.\/(site-[\w-]+\.js)["'`]/g)].map((m) => `/assets/${m[1]}`);
     expect(chunks.length, 'site pages are a separate lazy chunk').toBeGreaterThan(0);
     const js = main + (await Promise.all([...new Set(chunks)].map(async (c) => (await fetch(`${API}${c}`)).text()))).join('\n');
-    for (const text of ['Measured, not assumed.', 'Hire Baseem', 'Terms of Service: free public beta', 'Connect your devices.', 'Owner review']) expect(js, text).toContain(text);
+    for (const text of ['Measured, not assumed.', 'Hire Baseem', 'Terms of Service: free public beta', 'Connect your devices.', 'No warranty and limitation of liability']) expect(js, text).toContain(text);
   });
 });

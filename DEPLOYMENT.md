@@ -1,163 +1,145 @@
-# Deployment runbook (Azure)
+# Deployment runbook (DigitalOcean)
 
-**Status:** prepared and validated offline (S29, ADR 0037). **Nothing has been deployed.** Every step that creates or changes cloud resources, DNS or a server is for the owner to run, with their credentials, when they decide to launch.
-
-What was validated locally: the production compose file (invariant checker, plus a full local boot of the stack, `scripts/production-smoke.sh`, with a throwaway certificate standing in for Let's Encrypt), the full test suite on the production `runtime` image, the backup job and the restore drill, `terraform validate`, and `ansible-playbook --syntax-check`. What can't be validated without you: Azure resources, DNS delegation, Let's Encrypt issuance, SMTP delivery, real-VM performance (see §9).
+**Status:** live at <https://conspectus.cyclebyte.dev> since 2026-12-03 (S29b, ADR 0038), with researcher registration paused until the owner opens it. This runbook is what was actually done, so it doubles as the rebuild procedure. Owner-only steps (accounts, DNS, tokens, payment) are marked **(owner)**.
 
 ## 1. Shape of the deployment
 
-- One **Azure Linux VM** (Ubuntu 24.04, `Standard_B2s`: 2 vCPU / 4 GiB, 64 GB Premium SSD), Docker Engine + Compose plugin. Nothing else on the host (Docker-only, ADR 0001).
-- `compose.production.yaml`: Traefik (only published ports: 80, 443, 8883), API, orchestrator, control Postgres, Valkey; optional `monitoring` profile (loopback only) and the `backup` job. Per-event stacks are created by the orchestrator.
-- Images are **built on the VM** from a checked-out commit (`docker compose build`); nothing is pushed to a registry.
-- DNS: `conspectus.cyclebyte.dev` delegated from Squarespace to an **Azure DNS zone**; `A @` and `A *` point at the VM. One wildcard certificate via Traefik **DNS-01** with the VM's **managed identity** (DNS Zone Contributor on that zone only).
-- Capacity target: 2 concurrent events (ADR 0033).
+- One **DigitalOcean Droplet**: Premium Intel, 1 vCPU / 2 GiB / 70 GB NVMe (`s-1vcpu-2gb-intel`), Ubuntu 24.04, region `sfo2`, about $16/month. 2 GiB swap.
+- Capacity: **one research event plus the public demo** (ADR 0038). A CPU/RAM-only resize to a larger size is reversible if bigger events are needed; a disk resize is not.
+- `compose.production.yaml`: Traefik (the only published ports: 80, 443, 8883), API, orchestrator, control Postgres, Valkey; optional `monitoring` profile (loopback only) and the `backup` job. Per-event stacks are created by the orchestrator.
+- Images are **built on the Droplet** from a copied source tree (2 min 9 s measured); nothing goes through a registry.
+- DNS: only `conspectus.cyclebyte.dev` is delegated from Squarespace to DigitalOcean with three NS records; the rest of `cyclebyte.dev` (website, other CNAMEs, mail) stays at Squarespace. In the DigitalOcean zone: `A @` and `A *` → the Droplet, plus the Resend mail records.
+- TLS: one Let's Encrypt certificate for `conspectus.cyclebyte.dev` + `*.conspectus.cyclebyte.dev`, issued by Traefik with the DNS-01 challenge through a DNS-scoped DigitalOcean token.
+- Mail: Resend (SMTP on 587 with STARTTLS), sender `no-reply@conspectus.cyclebyte.dev`.
 
-## 2. Prerequisites (owner)
+## 2. Accounts and credentials (owner)
 
-| Need | Used for |
-|---|---|
-| Azure subscription with rights to create a resource group, VM, network, DNS zone and a role assignment | Terraform (§3) |
-| Access to the Squarespace DNS settings for `cyclebyte.dev` | NS delegation (§4) |
-| An SMTP provider account (STARTTLS on 587 or TLS on 465) with a verified sender for `conspectus.cyclebyte.dev` | Sign-in codes, notifications |
-| Your public IP address (CIDR) | SSH allowlist |
-| An SSH key pair | VM login |
-| Optional: satellite/terrain tile provider keys | Map layers (`docs/map-providers.md`) |
-
-## 3. Create the infrastructure (Terraform, plan first)
-
-See [infrastructure/terraform/README.md](infrastructure/terraform/README.md). In short, from a machine with Docker and an `az login` session:
-
-```bash
-cd infrastructure/terraform
-cp terraform.tfvars.example terraform.tfvars   # subscription, SSH key, your CIDR
-docker run --rm -it -v "$PWD:/tf" -w /tf -v "$HOME/.azure:/root/.azure" hashicorp/terraform:1.17.3 init
-docker run --rm -it -v "$PWD:/tf" -w /tf -v "$HOME/.azure:/root/.azure" hashicorp/terraform:1.17.3 plan -out tfplan
-# review the plan; apply only if you choose to:
-docker run --rm -it -v "$PWD:/tf" -w /tf -v "$HOME/.azure:/root/.azure" hashicorp/terraform:1.17.3 apply tfplan
-```
-
-Creates: resource group, VNet/subnet, NSG (80/443/8883 from the internet, 22 from your CIDR only, deny the rest), static public IP, NIC, the VM with a system-assigned managed identity, the DNS zone with `@` and `*` A records, and the DNS Zone Contributor role assignment. Outputs: `public_ip`, `dns_zone_name_servers`, `traefik_env`.
-
-**External costs** (prices change; confirm in the Azure pricing calculator before applying):
-
-| Item | Driver | Control |
+| Need | Used for | Where it goes |
 |---|---|---|
-| VM `Standard_B2s` | Hours running | The main cost. A 1- or 3-year reservation lowers it; stopping (deallocating) the VM stops compute charges but takes the service offline. |
-| OS disk, 64 GB Premium SSD | Provisioned size | `os_disk_size_gb`; Standard SSD is cheaper and slower (provisioning is disk-bound, ADR 0033). |
-| Standard static public IP | Hours | Needed for stable DNS. |
-| Azure DNS zone | Per zone per month + queries | One zone; wildcard record, nothing per event. |
-| Outbound bandwidth | GB egress | Dashboards and exports; the free tier's 10 s interval keeps telemetry small. |
-| SMTP provider | Messages per month | Sign-in codes and notifications only. |
-| Optional: Azure Backup / snapshots, Blob storage | GB stored | Control-plane dumps are a few MB. |
-| Let's Encrypt | Free | — |
+| DigitalOcean account | Droplet, firewall, DNS | — |
+| DigitalOcean token, scope **domain** (create/read/update/delete), ≥ 1 year | DNS-01 certificate renewals | Server: `scripts/set-secret.sh DO_AUTH_TOKEN` |
+| Squarespace DNS access for `cyclebyte.dev` | NS delegation of the subdomain | Squarespace console |
+| Resend account, domain `conspectus.cyclebyte.dev` verified | Sign-in codes and notifications | Server: `scripts/set-secret.sh SMTP_USER` / `SMTP_PASSWORD` |
+| A dedicated SSH key (`~/.ssh/conspectus_deploy`) | Deploy user access | Added to the Droplet at creation |
+| Operator email | Platform admin login, ACME contact | `.env.production` (`PLATFORM_ADMIN_EMAILS`, `ACME_EMAIL`) |
 
-Set an **Azure budget with an email alert** on the resource group (Cost Management → Budgets) when the resources are created; it isn't in the Terraform because the alert address is personal.
+The DNS token can't be limited to one domain: it can edit every domain in the DigitalOcean account. Keep this project in its own DigitalOcean team if the account holds other important domains (docs/SECRETS.md).
 
-## 4. Delegate DNS from Squarespace
+## 3. Create the Droplet and DNS (owner)
 
-1. In Squarespace DNS for `cyclebyte.dev`, add **NS** records for host `conspectus` with each of the four name servers from `terraform output dns_zone_name_servers`.
-2. Wait for propagation, then check from anywhere:
-   ```bash
-   dig +short NS conspectus.cyclebyte.dev      # the four Azure name servers
-   dig +short conspectus.cyclebyte.dev         # the VM IP
-   dig +short anything.conspectus.cyclebyte.dev
-   ```
+1. Create the Droplet in the console (size, region and image as in §1), adding the deploy SSH key. Optional: a Cloud Firewall allowing 22, 80, 443, 8883 inbound (ufw on the host enforces the same). `infrastructure/terraform` describes the same resources and can import them (its README).
+2. DigitalOcean → Networking → Domains → add **`conspectus.cyclebyte.dev`** (the subdomain). Create `A @` and `A *` → the Droplet IP, TTL 300.
+3. Squarespace → `cyclebyte.dev` → DNS → custom records: three **NS** records, host `conspectus`, values `ns1.digitalocean.com`, `ns2.digitalocean.com`, `ns3.digitalocean.com`. **Do not change the domain's name servers**: that moves the whole domain and takes every other record offline (this happened once during setup and was reverted).
+4. Check: `dig +short conspectus.cyclebyte.dev` and `dig +short anything.conspectus.cyclebyte.dev` both return the Droplet IP.
+5. Resend: add the domain `conspectus.cyclebyte.dev` and create its DKIM/SPF/DMARC records **in the DigitalOcean zone** (that subdomain is no longer answered by Squarespace).
 
-No per-event DNS records are ever needed.
+## 4. Prepare the Droplet (Ansible)
 
-## 5. Prepare the VM (Ansible)
-
-See [infrastructure/ansible/README.md](infrastructure/ansible/README.md):
+From the Mac, with the playbook in a container ([infrastructure/ansible/README.md](infrastructure/ansible/README.md)). First run as root; it creates the `conspectus` deploy user with root's keys and passwordless sudo, then disables root and password login:
 
 ```bash
-cd infrastructure/ansible
-cp inventory.example.ini inventory.ini        # VM IP and your CIDR
-docker run --rm -it -v "$PWD:/ansible" -w /ansible -v "$HOME/.ssh:/root/.ssh:ro" alpine/ansible:2.21.0 \
-  sh -c 'ansible-galaxy collection install -r requirements.yml && ansible-playbook site.yml --check --diff'
-# then the same without --check
+cd infrastructure/ansible && cp inventory.example.ini inventory.ini    # Droplet IP; git-ignored
+docker run --rm -it -v "$PWD:/ansible" -w /ansible -v "$HOME/.ssh/conspectus_deploy:/keys/id:ro" alpine/ansible:2.21.0 \
+  sh -c 'install -m 600 /keys/id /tmp/id && ansible-playbook site.yml --private-key /tmp/id -e ansible_user=root'
 ```
 
-It upgrades packages, enables unattended security upgrades, installs Docker from Docker's repository (log rotation, live restore), enables ufw (22 from your CIDR, 80/443/8883), hardens SSH (keys only, no root), creates `/opt/conspectus`, the ACME directory (owner 65534, 0700) and the backup directory (owner 999, 0700), and installs the daily backup timer.
+It adds 2 GiB swap, upgrades packages, enables unattended security upgrades, installs Docker from Docker's repository (log rotation, live restore), enables ufw (SSH rate-limited, 80/443/8883), hardens SSH, creates `/opt/conspectus` and the ACME and backup directories, and installs the daily backup timer. Later runs use the deploy user (drop `-e ansible_user=root`). ufw allows 6 new SSH connections per 30 s per address; Ansible uses one persistent connection for that reason.
 
-## 6. First deployment
+## 5. First deployment
 
-On the VM, as the admin user:
+From the Mac (the source isn't pulled from GitHub, so unpushed work can be deployed too):
 
 ```bash
-cd /opt/conspectus
-git clone https://github.com/<owner>/conspectus.git . && git checkout <commit or tag>
-cp .env.production.example .env.production && chmod 600 .env.production
-$EDITOR .env.production          # every CHANGE-ME; CONSPECTUS_VERSION = the tag or short commit (docs/SECRETS.md)
-docker compose -f compose.production.yaml --env-file .env.production build
-docker compose -f compose.production.yaml --env-file .env.production up -d --wait
+git archive --format=tar HEAD | ssh -i ~/.ssh/conspectus_deploy conspectus@<ip> 'tar -x -C /opt/conspectus'
+ssh -i ~/.ssh/conspectus_deploy conspectus@<ip> "echo $(git rev-parse --short HEAD) > /opt/conspectus/VERSION"
 ```
 
-Smoke test:
+On the Droplet (`ssh -i ~/.ssh/conspectus_deploy conspectus@<ip>`, then `cd /opt/conspectus`):
+
+```bash
+sh scripts/init-production-env.sh https://conspectus.cyclebyte.dev   # generates master key, DB and Grafana passwords
+# set ACME_EMAIL, PLATFORM_ADMIN_EMAILS, SMTP_HOST=smtp.resend.com, SMTP_PORT=587 in .env.production
+```
+
+**(owner)** From your own terminal, enter the provider secrets at a hidden prompt, and copy the master key into your password manager:
+
+```bash
+ssh -t -i ~/.ssh/conspectus_deploy conspectus@<ip> 'cd /opt/conspectus && sh scripts/set-secret.sh DO_AUTH_TOKEN'
+ssh -t -i ~/.ssh/conspectus_deploy conspectus@<ip> 'cd /opt/conspectus && sh scripts/set-secret.sh SMTP_USER'
+ssh -t -i ~/.ssh/conspectus_deploy conspectus@<ip> 'cd /opt/conspectus && sh scripts/set-secret.sh SMTP_PASSWORD'
+ssh -i ~/.ssh/conspectus_deploy conspectus@<ip> 'grep ^CONSPECTUS_MASTER_KEY= /opt/conspectus/.env.production'
+```
+
+Build and start, pausing public registration **before** the site is reachable (operators can always sign in):
+
+```bash
+dc() { docker compose -f compose.production.yaml --env-file .env.production "$@"; }
+dc build
+dc up -d --wait postgres redis && dc run --rm migrate
+dc exec -T postgres psql -U conspectus -d conspectus -c \
+  "INSERT INTO platform_settings (key, value, updated_by) VALUES ('registrationsPaused', 'true', 'deploy') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+dc up -d --wait
+```
+
+Without SMTP credentials yet, add `-f compose.staging.yaml` to every command: sign-in mail then goes to an internal Mailpit (`ssh -L 8025:127.0.0.1:8025 …`).
+
+The certificate appears within a few minutes (`dc logs traefik | grep -i acme`). Smoke test from anywhere:
 
 ```bash
 curl -fsS https://conspectus.cyclebyte.dev/healthz
-curl -fsS https://conspectus.cyclebyte.dev/api/status | head -c 300
-openssl s_client -connect conspectus.cyclebyte.dev:8883 -servername demo-check.conspectus.cyclebyte.dev </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates
-docker compose -f compose.production.yaml --env-file .env.production ps
+curl -fsS https://test.conspectus.cyclebyte.dev/healthz            # wildcard
+echo | openssl s_client -connect conspectus.cyclebyte.dev:8883 -servername test.conspectus.cyclebyte.dev 2>/dev/null | openssl x509 -noout -issuer
 ```
 
-Then, in a browser: sign in with an operator address from `PLATFORM_ADMIN_EMAILS` (checks SMTP), open the admin dashboard, create a short test event, ingest with the simulator from your laptop against the public URL, destroy it and check the deletion receipt verifies (`docs/deletion-receipts.md`).
+Open registration when ready: admin dashboard → Settings → untick "Pause new registrations".
 
-Optional monitoring: add `--profile monitoring` to `up`, then `ssh -L 3030:127.0.0.1:3030 -L 9090:127.0.0.1:9090 conspectus@<ip>`. Prometheus can't scrape Traefik's metrics in production (its ping entrypoint binds to loopback inside the Traefik container); API and orchestrator metrics work.
-
-## 7. Upgrades and rollback
-
-Upgrade (prefer a time with no live events; the admin dashboard shows them):
+## 6. Upgrades and rollback
 
 ```bash
-cd /opt/conspectus
-sh scripts/backup.sh                                     # fresh control-plane backup
-git fetch && git checkout <new tag or commit>
-sed -i 's/^CONSPECTUS_VERSION=.*/CONSPECTUS_VERSION=<new>/' .env.production
-docker compose -f compose.production.yaml --env-file .env.production build
-docker compose -f compose.production.yaml --env-file .env.production up -d --wait
+# Mac: copy the new source (§5), then on the Droplet:
+sh scripts/backup.sh
+sed -i "s/^CONSPECTUS_VERSION=.*/CONSPECTUS_VERSION=$(cat VERSION)/" .env.production
+dc build && dc up -d --wait
 ```
 
-`migrate` runs before the API and orchestrator start. Live event stacks keep running during the control-plane restart; their workers keep the image they were created with until the event ends. Device connections reconnect (MQTT and WebSocket clients and the SDKs retry; REST devices buffer).
+Prefer a time with no live event (admin dashboard). `migrate` runs before the API and orchestrator start; live event stacks keep running on the image they were created with; devices reconnect (SDKs retry, REST devices buffer). Rollback: copy the previous source, set `CONSPECTUS_VERSION` back (old images are still on the Droplet) and `up -d --wait`. Across a migration, restore the pre-upgrade backup instead (docs/BACKUPS.md, read its warning). Remove old `conspectus/*` image versions now and then; 70 GB is plenty but not infinite.
 
-Rollback:
-
-- **No migration in the release:** check out the previous tag, set `CONSPECTUS_VERSION` back (the old images are still on the VM), `up -d --wait`.
-- **The release added migrations:** migrations are forward-only. Either roll forward with a fix, or restore the backup taken before the upgrade (docs/BACKUPS.md — read its warning about live events) and start the previous version.
-
-Image housekeeping (Conspectus images only): `docker image ls conspectus/*` and remove versions older than the previous one.
-
-## 8. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| Browser shows a "TRAEFIK DEFAULT CERT" | ACME failed: `docker compose … logs traefik | grep -i acme`. Usual causes: delegation not live yet (`dig NS`), the managed identity lacks DNS Zone Contributor on the zone, wrong `AZURE_SUBSCRIPTION_ID`/`AZURE_RESOURCE_GROUP`, Let's Encrypt rate limits after repeated failures (wait an hour). |
-| Sign-in emails don't arrive | `docker compose … logs api | grep -i smtp`. Production requires TLS: port 587 with STARTTLS (`SMTP_SECURE=false`) or 465 (`SMTP_SECURE=true`); check sender verification at the provider. |
-| `api` unhealthy at start | `logs migrate` (a failed migration stops startup), `logs api` (missing env: the config refuses the dev master key in production). |
-| Event stuck in provisioning | Admin dashboard → Resources; `logs orchestrator`; disk space (`df -h`); provisioning is disk-bound (ADR 0033). |
-| Ingestion returns 503 `infrastructure_protection` | Disk under 5% free or a large processing backlog (ADR 0031). Free disk; never delete event volumes by hand. |
-| MQTTS clients can't connect | NSG and ufw allow 8883; the client uses SNI `<slug>.conspectus.cyclebyte.dev`; `logs traefik`. |
-| Disk filling up | `docker system df`; old `conspectus/*` images; backups in `BACKUP_DIR`; event storage quotas (4 GiB per event). |
+| "TRAEFIK DEFAULT CERT", or event subdomains refused (`unrecognized name`) | `dc logs traefik | grep -iE "acme|Unable"`. The routers must request both names (`domains` in `infrastructure/traefik/production/dynamic.yml`); DNS-01 waits a fixed 90 s instead of lego's propagation check, which timed out on the second TXT value. A missing token, or one without the domain scope, also shows here. Let's Encrypt rate-limits repeated failures. |
+| Sign-in emails don't arrive | `dc logs api | grep -i smtp`; Resend dashboard (domain verified, logs). Production requires TLS on 587. |
+| `api` unhealthy at start | `dc logs migrate`, `dc logs api` (the config refuses the development master key in production). |
+| Valkey won't start | It must run as uid 999 with capabilities dropped (`user: "999:1000"` in the compose file). |
+| SSH refused for a while | ufw rate limit (6 per 30 s): wait a minute without retrying. Root login is disabled; use the deploy user. |
+| Event stuck in provisioning | Admin dashboard → Resources; `dc logs orchestrator`; `df -h`. |
+| Ingestion 503 `infrastructure_protection` | Disk under 5 % free or a processing backlog (ADR 0031). |
+| Memory pressure | `free -m`, `docker stats`. The size fits one research event plus the demo; resize (CPU/RAM only) for more. |
+
+## 8. Costs
+
+| Item | Approximate cost | Control |
+|---|---|---|
+| Droplet `s-1vcpu-2gb-intel` | ~$16/month (hourly, capped monthly) | Resize CPU/RAM only for big events, back down after |
+| DigitalOcean DNS | Free | — |
+| Let's Encrypt | Free | — |
+| Resend | Free tier (sign-in codes are a few per day) | — |
+| Optional Droplet backups | +20 % of the Droplet price | See docs/BACKUPS.md before enabling (would include event data) |
+
+Set a billing alert in DigitalOcean (Billing → Alerts).
 
 ## 9. Launch checklist
 
-Before opening to researchers:
-
-- [ ] Terraform plan reviewed; resources created; NSG allows only 80/443/8883 and SSH from your CIDR.
-- [ ] DNS delegated; `dig` returns the VM IP for the apex and a random subdomain.
-- [ ] Ansible applied; `ssh` with a password is refused; `ufw status` matches; unattended upgrades on.
-- [ ] `.env.production` complete, `chmod 600`; master key copied to a password manager or Key Vault (docs/SECRETS.md).
-- [ ] Third-party images pinned by digest in `compose.production.yaml` (resolve the tags with `docker buildx imagetools inspect`) and `sh scripts/security-scan.sh` run on the VM's build with no HIGH/CRITICAL findings.
-- [ ] Valid Let's Encrypt wildcard certificate on 443 and 8883.
-- [ ] Sign-in email received; operator account reaches the admin dashboard.
-- [ ] Test event end to end over the public URL (REST, WebSocket, MQTTS), destroyed, receipt verified.
-- [ ] Backup timer active; first dump present; restore drill passed on the VM.
-- [ ] Off-host backup copy decided (docs/BACKUPS.md).
-- [ ] Monitoring decision: run the profile or not (about 300 MiB).
-- [ ] Benchmarks re-run on the VM (`scripts/bench.sh`, a reduced set) and capacity defaults confirmed (ADR 0033 numbers are local).
-- [ ] Privacy notice and terms reviewed by the owner (data retention: 72 h live limit, deletion receipts, control-plane backups for `BACKUP_KEEP_DAYS`).
-- [ ] Optional: live LoRaWAN network server test, physical device tests.
-
-## 10. External requirements (owner only)
-
-Azure subscription and credentials, Squarespace DNS access, SMTP credentials, optional map-provider keys, LoRaWAN network server accounts and physical devices for real-world validation. None of these block development; each is listed where it's used.
+- [x] Droplet, DNS delegation, wildcard certificate (443 and 8883), Resend domain verified.
+- [x] Ansible applied: root and password login refused, ufw active, unattended upgrades, swap, backup timer.
+- [x] `.env.production` mode 600; provider secrets entered by the owner.
+- [ ] Master key copied into a password manager (owner).
+- [ ] Sign-in email received through Resend (owner signs in once).
+- [ ] Full event lifecycle over the public URL (REST, WebSocket, MQTTS), destroyed, receipt verified.
+- [ ] Free-tier benchmark against the Droplet; capacity defaults confirmed.
+- [ ] Restore drill on the Droplet after the first scheduled backup.
+- [ ] Third-party images pinned by digest; `scripts/security-scan.sh` on the server's build.
+- [ ] Billing alert set (owner).
+- [ ] Privacy notice and terms reviewed (owner); then open registration.
+- [ ] Optional: live LoRaWAN network server test, physical devices.

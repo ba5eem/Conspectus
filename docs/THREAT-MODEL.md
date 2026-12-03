@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: the Conspectus platform as built through S28, deployed as one Docker host (2 vCPU / 4 GB target, Azure, SPEC §0.11) behind Traefik. This document lists what we protect, who we protect it from, where the trust boundaries are, and which control covers each threat. Controls name the code or test that enforces them; anything not enforced by code is marked **(procedure)** or **(accepted risk)**.
+Scope: the Conspectus platform as built through S28, deployed as one Docker host (one DigitalOcean Droplet, 1 vCPU / 2 GiB, SPEC §0.14) behind Traefik. This document lists what we protect, who we protect it from, where the trust boundaries are, and which control covers each threat. Controls name the code or test that enforces them; anything not enforced by code is marked **(procedure)** or **(accepted risk)**.
 
 Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface), [ADR 0036](adr/0036-security-hardening.md) (S28 decisions), [deletion-receipts.md](deletion-receipts.md).
 
@@ -12,7 +12,7 @@ Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface),
 | Device, enrollment and integration tokens | Hashed (SHA-256) in the event DB | Write access to one event's data stream. |
 | Sessions and sign-in codes | Hashed in the control DB; codes in email | Account takeover. |
 | Event DB credentials | Encrypted (AES-256-GCM, `CONSPECTUS_MASTER_KEY`) in the control DB | Direct DB access to one event. |
-| `CONSPECTUS_MASTER_KEY`, receipt signing key, DNS-01 identity, SMTP credentials | Host environment / Azure identity | Decrypt every event credential; forge receipts; issue certificates; send mail as us. |
+| `CONSPECTUS_MASTER_KEY`, receipt signing key, DNS-01 identity, SMTP credentials | Host environment (`.env.production`, mode 600) | Decrypt every event credential; forge receipts; issue certificates; send mail as us. |
 | Docker socket | Orchestrator container only | Root-equivalent control of the host. |
 | Deletion receipts | Control DB, signed Ed25519 | Researchers rely on them as evidence of deletion. |
 | Availability (capacity of 2 concurrent events) | Host CPU, memory, disk | A short event that misses its window is lost data. |
@@ -98,7 +98,7 @@ Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface),
 
 ## 5. Data handling: what is and isn't erased
 
-- **Crypto-erasure.** Not used. Event data is deleted by removing the event's DB container and volume; event DB credentials are deleted from the control DB. Docker volume removal frees the blocks but doesn't overwrite them, so the receipt says "removed", not "securely wiped". On Azure, managed-disk encryption at rest (platform-managed keys) is the baseline; a later option is per-event encryption keys so destroying a key makes leftover blocks unreadable (not implemented; ADR 0036).
+- **Crypto-erasure.** Not used. Event data is deleted by removing the event's DB container and volume; event DB credentials are deleted from the control DB. Docker volume removal frees the blocks but doesn't overwrite them, so the receipt says "removed", not "securely wiped". At-rest encryption of the Droplet's disk is whatever DigitalOcean provides (check their current statement; it isn't configured by us); a later option is per-event encryption keys so destroying a key makes leftover blocks unreadable (not implemented; ADR 0036).
 - **Logs.** Services log request method, route, status and timing, never request bodies, tokens, cookies or payload values (`adversarial.test` checks). Docker's json-file logs rotate at 3 × 10 MB per container. Event worker logs disappear with the container.
 - **Caches.** Valkey holds rate-limit counters (hashed emails and IPs) and short-lived coordination keys only, no research data. Browsers cache only the app shell (service worker never caches API responses, ADR 0024).
 - **Backups.** Only the control-plane database is backed up (S29). Research data is never backed up beyond its event's lifecycle.
@@ -107,17 +107,17 @@ Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface),
 ## 6. What operators and host administrators can see
 
 - **Platform operators (admin UI):** account emails, event metadata (name, slug, schedule, state, counts, sizes), feedback they were sent, audit logs. Not payloads, positions, device tokens or DB credentials.
-- **Host administrators (shell or Docker access):** everything. They can read container memory and volumes, the master key and therefore every event DB. The application cannot prevent this; restrict host access (SSH keys only, Azure JIT access, audit) — see DEPLOYMENT.md.
+- **Host administrators (shell or Docker access):** everything. They can read container memory and volumes, the master key and therefore every event DB. The application cannot prevent this; restrict host access (deploy key only, root login disabled, rate-limited SSH) — see DEPLOYMENT.md.
 
 ## 7. Accepted risks and open items
 
 | Item | Status |
 |---|---|
 | Orchestrator holds the Docker socket (root-equivalent) | Accepted with mitigations; socket proxy deferred (ADR 0036). |
-| No WAF or DDoS protection in front of Traefik | Accepted for the beta; Azure basic DDoS protection only. |
+| No WAF or DDoS protection in front of Traefik | Accepted for the beta; DigitalOcean's network-level DDoS protection only. |
 | Single host: compromise of one container runtime bug affects all events | Accepted at this capacity target. |
 | No forensic erasure of deleted volumes | Documented in receipts. |
-| Real-environment validation (Azure, live LoRaWAN, hardware) | Needs owner credentials and hardware (GAP 3.9). |
+| Real-environment validation (live LoRaWAN, hardware) | Needs owner credentials and hardware (GAP 3.9). |
 
 ## 8. Review cadence
 

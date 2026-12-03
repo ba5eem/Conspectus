@@ -1,17 +1,14 @@
-# Conspectus on Azure (S29, ADR 0037). PLAN-ONLY: never applied by automation (SPEC §0.7, §0.11).
-# The owner runs `terraform plan` (and, if they choose, `apply`) with their own Azure credentials. See README.md.
+# Conspectus on DigitalOcean (S29b, ADR 0038). PLAN-ONLY for automation: the owner runs plan/apply with their own
+# DigitalOcean token (SPEC §0.7, §0.14). The live Droplet was created in the console; see README.md to import it.
 terraform {
   required_version = ">= 1.9"
   required_providers {
-    azurerm = {
-      source  = "hashicorp/azurerm"
-      version = "~> 4.64"
+    digitalocean = {
+      source  = "digitalocean/digitalocean"
+      version = "~> 2.109"
     }
   }
-  # State is local by default. For a shared or long-lived setup, configure an azurerm backend (README.md).
 }
 
-provider "azurerm" {
-  features {}
-  subscription_id = var.subscription_id
-}
+# Reads DIGITALOCEAN_TOKEN from the environment. Never put a token in these files.
+provider "digitalocean" {}

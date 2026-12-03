@@ -65,6 +65,11 @@ class SdkIntegration(unittest.TestCase):
             if b["event"]["state"] in ("preflight", "active"):
                 break
             time.sleep(0.5)
+        # Dense test data: move the event to the operator-only internal tier (no minimum reporting interval,
+        # ADR 0034), as the JavaScript SDK tests do. The free tier allows one reading per device every 10 s.
+        admin = login(os.environ.get("PLATFORM_ADMIN_EMAIL", "platform-admin@example.test"))
+        status, body, _ = http("PUT", f"/api/admin/events/{cls.ev['id']}/tier", {"tier": "internal"}, admin)
+        assert status == 200, body
         http("PUT", f"/api/events/{cls.ev['id']}/schema", {"fields": [{"name": "temp", "type": "number", "max": 60}, {"name": "lat", "type": "number"}, {"name": "lon", "type": "number"}], "mapping": {"latitude": "lat", "longitude": "lon"}}, cls.cookie)
         _, d, _ = http("POST", f"/api/events/{cls.ev['id']}/devices", {"deviceId": "py-1"}, cls.cookie)
         cls.token = d["device"]["token"]

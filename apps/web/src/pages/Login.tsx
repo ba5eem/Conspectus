@@ -45,7 +45,9 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         {error && <p className="error">{error}</p>}
         <button disabled={busy}>{busy ? 'Please wait…' : sent ? 'Verify and sign in' : 'Email me a code'}</button>
         {sent && <button type="button" className="ghost" onClick={() => { setSent(false); setCode(''); }}>Use a different email</button>}
-        <p className="muted small">Local development: codes arrive in Mailpit at <a href="http://localhost:8025" target="_blank" rel="noreferrer">localhost:8025</a>.</p>
+        {/localhost$/.test(window.location.hostname) && (
+          <p className="muted small">Local development: codes arrive in Mailpit at <a href="http://localhost:8025" target="_blank" rel="noreferrer">localhost:8025</a>.</p>
+        )}
       </form>
     </div>
   );

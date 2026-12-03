@@ -58,6 +58,8 @@ jobs:
         run: |
           docker compose -f compose.yaml -f tests/compose.runtime.yaml up -d --wait
           docker compose -f compose.yaml -f tests/compose.runtime.yaml run --rm test
+      - name: Python SDK against the stack (sdk profile)
+        run: docker compose --profile sdk run --rm sdk-python
       - name: Browser tests (Playwright, e2e profile)
         run: docker compose --profile e2e run --rm e2e
       - name: Monitoring profile smoke test (Prometheus, Grafana)

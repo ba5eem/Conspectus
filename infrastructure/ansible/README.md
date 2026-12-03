@@ -23,6 +23,6 @@ docker run --rm -it -v "$PWD:/ansible" -w /ansible -v "$HOME/.ssh:/root/.ssh:ro"
 Notes:
 
 - On a fresh VM, `--check` stops at the Docker package step: in check mode the Docker repository isn't really added, so its packages aren't found yet. Everything up to that point is a real dry run.
-- Keep an SSH session open while it runs: the sshd change is validated (`sshd -t`) before it's installed, but a wrong CIDR in `ssh_allowed_cidrs` would lock you out (recover with the Azure serial console).
-- Docker publishes ports through its own iptables chains, which bypass ufw. The Azure NSG is the primary firewall; only Traefik publishes ports (enforced by `scripts/check-production-compose.ts`).
+- Keep an SSH session open while it runs: the sshd change is validated (`sshd -t`) before it's installed, but a wrong CIDR in `ssh_allowed_cidrs` would lock you out (recover with the DigitalOcean Recovery Console).
+- Docker publishes ports through its own iptables chains, which bypass ufw. The DigitalOcean Cloud Firewall, if configured, filters before the host; only Traefik publishes ports (enforced by `scripts/check-production-compose.ts`).
 - Docker's install script is not used; packages come from Docker's signed apt repository.

@@ -133,7 +133,7 @@
         state: started
         enabled: true
 
-    # --- Firewall (defence in depth behind the Azure NSG) ----------------------------------------------------
+    # --- Firewall (with the optional DigitalOcean Cloud Firewall in front) ----------------------------------------------------
     # Note: Docker publishes ports through its own iptables chains, which bypass ufw. The NSG is the primary
     # firewall; only Traefik publishes ports (checked by scripts/check-production-compose.ts).
     - name: Default deny incoming

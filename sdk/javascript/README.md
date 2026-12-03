@@ -18,12 +18,22 @@ Transports: `transport: 'http'` (default), `'ws'` with `transportOptions: { url:
 
 Self-registration: `const { token } = await enroll(BASE, 'cxe_...', 'rover-2')` (shown once: store it).
 
+## Run with Docker
+
+No Node on your machine? Install this folder into a throwaway container (from `sdk/javascript`):
+
+```bash
+docker run --rm -v "$PWD:/sdk:ro" -w /app node:24-alpine sh -c 'npm init -y >/dev/null && npm install /sdk >/dev/null && \
+  node --input-type=module -e "import { ping } from \"@conspectus/sdk\"; console.log(await ping(process.argv[1], process.argv[2]))" \
+  https://<event>.conspectus.cyclebyte.dev cxd_<token>'
+```
+
 ## Guarantees and limits
 
 Same model as the Python SDK: timestamps set at `record()`, `message_id` reused on retries (no duplicates stored), persistent buffer (file or localStorage, bounded by `maxBuffered`), removal only after an `accepted`/`duplicate` acknowledgement, rejected messages in `deadLetters()`, exponential backoff with jitter honouring `Retry-After` and the server's batch allowance, `ConspectusAuthError` for 401/403/404. Data a device never recorded can't be recovered.
 
 ## Validation
 
-`tests/integration/sdk-js.test.ts` runs it against a Conspectus stack in Docker over HTTP, WebSocket and MQTT (offline buffer, backoff, duplicates, dead letters, enrollment). Not tested on physical devices or in every browser.
+`tests/integration/sdk-js.test.ts` runs it against a Conspectus stack in Docker over HTTP, WebSocket and MQTT (offline buffer, backoff, duplicates, dead letters, enrollment). Installing this folder alone into `node:24-alpine` and calling `ping` against the public deployment was checked on 2026-12-03. Not tested on physical devices or in every browser.
 
 License: Apache-2.0.

@@ -1,66 +1,46 @@
-variable "subscription_id" {
-  description = "Azure subscription that holds the deployment."
+variable "name" {
+  description = "Droplet and firewall name."
   type        = string
+  default     = "conspectus-vm"
 }
 
-variable "location" {
-  description = "Azure region."
+variable "region" {
+  description = "DigitalOcean region (the live Droplet is in sfo2)."
   type        = string
-  default     = "westeurope"
+  default     = "sfo2"
 }
 
-variable "resource_group_name" {
-  description = "Resource group for every Conspectus resource."
+variable "size" {
+  description = "Droplet size. Premium Intel, 1 vCPU / 2 GiB / 70 GB: one research event plus the demo (ADR 0038). A CPU/RAM-only resize to a larger size is reversible; a disk resize is not."
   type        = string
-  default     = "conspectus-prod"
+  default     = "s-1vcpu-2gb-intel"
 }
 
-variable "name_prefix" {
-  description = "Prefix for resource names."
+variable "image" {
+  description = "Base image."
   type        = string
-  default     = "conspectus"
+  default     = "ubuntu-24-04-x64"
 }
 
-variable "vm_size" {
-  description = "VM size. The capacity target is about 2 vCPU / 4 GB (ADR 0033)."
-  type        = string
-  default     = "Standard_B2s"
-}
-
-variable "os_disk_size_gb" {
-  description = "OS disk size. Holds Docker images, the control DB, two events at their storage quota and backups."
-  type        = number
-  default     = 64
-}
-
-variable "admin_username" {
-  description = "Login user on the VM (SSH key only; password login is disabled)."
-  type        = string
-  default     = "conspectus"
-}
-
-variable "ssh_public_key" {
-  description = "OpenSSH public key for the admin user."
-  type        = string
+variable "ssh_key_fingerprints" {
+  description = "Fingerprints of SSH keys already added to the DigitalOcean account (the deploy key)."
+  type        = list(string)
 }
 
 variable "ssh_allowed_cidrs" {
-  description = "Source ranges allowed to reach SSH (the owner's address). Never 0.0.0.0/0."
+  description = "Sources allowed to reach SSH. Keys only and rate-limited on the host; narrow to your address if it is static."
   type        = list(string)
-  validation {
-    condition     = length(var.ssh_allowed_cidrs) > 0 && !contains(var.ssh_allowed_cidrs, "0.0.0.0/0") && !contains(var.ssh_allowed_cidrs, "*")
-    error_message = "List at least one specific CIDR for SSH; 0.0.0.0/0 is not allowed."
-  }
+  default     = ["0.0.0.0/0", "::/0"]
 }
 
-variable "dns_zone_name" {
-  description = "Delegated DNS zone (NS records for it are added at Squarespace)."
+variable "domain" {
+  description = "DNS zone delegated from Squarespace with NS records (SPEC §0.14)."
   type        = string
   default     = "conspectus.cyclebyte.dev"
 }
 
 variable "tags" {
-  description = "Tags on every resource."
-  type        = map(string)
-  default     = { app = "conspectus", managed-by = "terraform" }
+  description = "Tags on the Droplet and firewall."
+  type        = list(string)
+  default     = ["conspectus"]
 }

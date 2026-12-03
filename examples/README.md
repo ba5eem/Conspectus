@@ -14,6 +14,19 @@ Working examples for connecting devices to a Conspectus event. Replace `EVENT_HO
 | [payloads/](payloads/) | Sample messages and responses | ✅ Accepted by the test suite's schemas |
 | LoRaWAN | The Things Stack / ChirpStack webhooks | Guide: `docs/integrations/lorawan.md` (validated with recorded formats and the simulator, not a live network server) |
 
+## Run with Docker
+
+The shell examples need only Docker:
+
+```bash
+docker run --rm -e EVENT_HOST=https://<event>.conspectus.cyclebyte.dev -e DEVICE_TOKEN=cxd_<token> \
+  -v "$PWD/curl:/ex:ro" --entrypoint sh curlimages/curl:8.11.1 /ex/send.sh
+docker run --rm -e HOST=<event>.conspectus.cyclebyte.dev -e EVENT=<event> -e DEVICE_ID=<id> -e DEVICE_TOKEN=cxd_<token> \
+  -v "$PWD/mqtt:/ex:ro" --entrypoint sh eclipse-mosquitto:2.0.20 /ex/mosquitto.sh
+```
+
+(The repository's tests run both scripts in these images against a local stack: `tests/integration/examples.test.ts`.)
+
 Firmware notes: keep a buffer of unsent messages, retry with exponential backoff, and keep the device clock correct (NTP or GPS). Timestamps more than 5 minutes in the future are rejected.
 
 License: Apache-2.0.

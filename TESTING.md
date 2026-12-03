@@ -82,7 +82,7 @@ Idle, after the metrics and monitoring tests: Prometheus about 67 MiB (limit 192
 
 ### S27: Benchmarks (2026-12-02)
 
-**Labelled local:** Docker Desktop 29.10 on an Apple Silicon Mac (linuxkit 7.0 arm64 VM, 8 vCPU, 3.8 GiB), not the 2 vCPU / 4 GB Azure target. CPU is reported in cores used, so it can be compared with a 2-vCPU budget. Method, decisions and capacity defaults: [ADR 0033](docs/adr/0033-benchmarks-and-capacity-defaults.md).
+**Labelled local:** Docker Desktop 29.10 on an Apple Silicon Mac (linuxkit 7.0 arm64 VM, 8 vCPU, 3.8 GiB), not the production Droplet (1 vCPU / 2 GiB, SPEC §0.14). CPU is reported in cores used, so it can be compared with a 2-vCPU budget. Method, decisions and capacity defaults: [ADR 0033](docs/adr/0033-benchmarks-and-capacity-defaults.md).
 
 ```bash
 docker compose up -d                       # the stack, with no other live events (they hold capacity)

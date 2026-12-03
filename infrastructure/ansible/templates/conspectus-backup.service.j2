@@ -1,0 +1,11 @@
+[Unit]
+Description=Conspectus control-plane backup (pg_dump of the control database only)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User={{ ansible_user }}
+WorkingDirectory={{ app_dir }}
+Environment=ENV_FILE=.env.production
+ExecStart=/bin/sh scripts/backup.sh

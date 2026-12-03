@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S28 security hardening complete (merged into local `main`; not pushed per SPEC §0.12). S29 work in progress is stashed (`git stash list`: "S29 wip").
-**Next task:** waiting for the owner before S29 (owner asked to stop after S28).
+**Current milestone:** S29 Azure deployment preparation (owner authorized 2026-12-03; stop when complete).
+**Next task:** S29: runtime-image smoke, runbook, backups and secrets docs, ADR 0037.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log

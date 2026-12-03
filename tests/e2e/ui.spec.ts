@@ -80,6 +80,7 @@ test('live map shows devices, updates, and opens the device detail panel', async
     const mapBox = (await page.locator('[data-testid="map"] canvas').boundingBox())!;
     await page.mouse.click(mapBox.x + mapBox.width / 2, mapBox.y + mapBox.height / 2);
     await expect(popup).toContainText('drone-e2e');
+    await page.screenshot({ path: 'test-results/event-map-popup.png' });
 
     // Historical playback (S5): a separate, clearly labelled mode with a scrubber, values and annotations.
     await ingest(ev.slug, dev.token, { message_id: 'e2e-2', timestamp: new Date(Date.now() + 10_000).toISOString(), lat: center.lat + 0.002, lon: center.lon + 0.002, temperature: 30 });

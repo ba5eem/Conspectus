@@ -69,6 +69,18 @@ test('live map shows devices, updates, and opens the device detail panel', async
     await expect(detail.locator('tr.warn')).toContainText('temperature');
     await page.screenshot({ path: 'test-results/event-map.png' });
 
+    // Device pop-up on the map (issue #24): opens on selection, shows values with the warning, and re-opens
+    // when the device itself is clicked on the map after closing it.
+    const popup = page.getByTestId('device-popup');
+    await expect(popup).toContainText('drone-e2e');
+    await expect(popup).toContainText('42.5 °C ⚠');
+    await expect(popup).toContainText('online');
+    await page.locator('.cx-popup .maplibregl-popup-close-button').click();
+    await expect(popup).toHaveCount(0);
+    const mapBox = (await page.locator('[data-testid="map"] canvas').boundingBox())!;
+    await page.mouse.click(mapBox.x + mapBox.width / 2, mapBox.y + mapBox.height / 2);
+    await expect(popup).toContainText('drone-e2e');
+
     // Historical playback (S5): a separate, clearly labelled mode with a scrubber, values and annotations.
     await ingest(ev.slug, dev.token, { message_id: 'e2e-2', timestamp: new Date(Date.now() + 10_000).toISOString(), lat: center.lat + 0.002, lon: center.lon + 0.002, temperature: 30 });
     await page.getByRole('tab', { name: 'Playback', exact: true }).click();

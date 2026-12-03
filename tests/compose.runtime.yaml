@@ -1,0 +1,22 @@
+# S29: run the full test suite against the production `runtime` image (production dependencies only, no npm).
+# The test runner itself stays on the development image (it needs Vitest).
+#   docker compose -f compose.yaml -f tests/compose.runtime.yaml build api
+#   docker compose -f compose.yaml -f tests/compose.runtime.yaml up -d --wait
+#   docker compose -f compose.yaml -f tests/compose.runtime.yaml run --rm test
+x-runtime-env: &runtime-env
+  EVENT_WORKER_IMAGE: conspectus/app:runtime
+services:
+  migrate:
+    image: conspectus/app:runtime
+    build: { context: ., target: runtime }
+    environment: *runtime-env
+  api:
+    image: conspectus/app:runtime
+    build: { context: ., target: runtime }
+    environment: *runtime-env
+  orchestrator:
+    image: conspectus/app:runtime
+    build: { context: ., target: runtime }
+    environment: *runtime-env
+  test:
+    environment: *runtime-env

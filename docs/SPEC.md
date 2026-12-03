@@ -129,6 +129,13 @@ Ask only when the work actually reaches the point of needing it:
 - The owner authorized setting up and testing on the Droplet over SSH with a dedicated deploy key. Secrets are entered by the owner on the server; anything in the DigitalOcean, Squarespace or Resend consoles stays with the owner.
 - The owner approved pushing S19–S29 to GitHub as one pull request (#22, merge on green CI). Later pushes still need the owner's go-ahead under §0.12 unless the owner lifts it.
 
+### 0.15 Owner update (2026-12-03): iOS guest app (overrides §23 and §29 on native apps)
+
+- Build a **native iPhone app** (ADR 0040) that does two things only: a guest invited to an event **watches** it (live map, devices, alerts; read-only), and may **opt in to share the phone's location** as a device on that event, and opt out at any time.
+- Sign-in is the same email code as the website. Apple's reviewers get a fixed code for one review address, limited to a dedicated review event.
+- The Docker-only rule does not apply to the iOS app (Xcode and the simulator on the Mac; device testing with the owner). Server changes for the app stay Docker-only.
+- Milestones I0–I5 in ROADMAP.md. TestFlight and App Store submission only with the owner's go-ahead.
+
 ---
 
 ## Original Specification — CONSPECTUS Autonomous Product Development

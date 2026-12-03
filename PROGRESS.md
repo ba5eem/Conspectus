@@ -1,7 +1,8 @@
 # Progress
 
-**Current milestone:** S32 public website pages (branch s32-website; owner authorized push and Droplet update on 2026-12-03). PRs #22 and #23 merged.
-**Next task:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
+**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 foundation on branch ios-i0-foundation.
+**Next task:** I1 sign-in and account deletion (app session tokens, delete-account endpoint and website button, email-code sign-in screens).
+**Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -247,3 +248,13 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - `scripts/live-acceptance.ts` against https://conspectus.cyclebyte.dev with the owner's session: 19/19 passed. Provisioning 8.5 s (orchestrator), teardown 0.55 s with 7 verified steps, report 2.8 s, archive 2.8 s. Numbers on /benchmarks, TESTING.md, README (labelled DigitalOcean, one run, tiny dataset).
 - Script defects fixed: production refuses `preflightSeconds` (dev-only) → `preflightDays: 0`; readings now stamped after the event start; refusal bodies printed. Creating a test session directly in the production DB was blocked by the permission classifier, so the owner ran the script.
 - test-001 destroyed by the owner; registration still paused (owner's switch).
+
+### 2026-12-03: GitHub issues #24–#36, example calendar, flaky tests (PRs #38–#43)
+- Wizard and calendar UX, Venice default, device pop-up, drone search exercise, landing redesign, example availability calendar (#28). Deployed to the Droplet (9c1cb7f).
+- Fixed two timing-dependent CI tests (groups alert read order; WebSocket oversized-frame close code 1006/1009).
+
+### 2026-12-03: I0 iOS app foundation (branch ios-i0-foundation)
+- Owner approved a native iPhone guest app (watch an invited event; opt in to share location). ADR 0040, SPEC §0.15, ROADMAP I0–I5. Docker rule lifted for the app only.
+- `apps/ios`: SwiftUI app shell (welcome screen, theme matching the website in light and dark, logo), App Store icon rendered from the logo geometry (opaque 1024 px), `ConspectusKit` package (server config, API error decoding), committed Xcode project with synchronized folders and a shared scheme, `Base.xcconfig` + git-ignored `Local.xcconfig` for the Team ID.
+- Tests: `swift test` 6/6; `xcodebuild test` on the iPhone 17e simulator (iOS 27.2, Xcode 27.2) 1/1; screenshots checked in both themes. CI job `ios` on macos-15 added.
+

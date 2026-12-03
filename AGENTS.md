@@ -48,6 +48,7 @@ scripts/cleanup.sh                         # remove ALL Conspectus containers, n
 - `services/orchestrator`: lifecycle loop, Docker provisioning and teardown, reconciliation
 - `services/event-worker`: per-event processor (normalization, geofence and threshold alerts)
 - `services/simulator`: device simulator (self-contained)
+- `apps/ios`: iPhone guest app (SwiftUI + `ConspectusKit` package; built with Xcode, not Docker: SPEC §0.15, ADR 0040, its README)
 - `packages/shared`: contracts, telemetry schema validation, config, crypto helpers
 - `tests/`: integration and lifecycle tests (Vitest, run inside the `test` container)
 

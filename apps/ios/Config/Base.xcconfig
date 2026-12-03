@@ -1,0 +1,12 @@
+// Settings shared by the app and its tests. Personal signing settings go in Local.xcconfig (git-ignored);
+// copy Local.xcconfig.example and set your Apple Developer Team ID there.
+PRODUCT_BUNDLE_IDENTIFIER = dev.cyclebyte.conspectus
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+SWIFT_VERSION = 6.0
+TARGETED_DEVICE_FAMILY = 1
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

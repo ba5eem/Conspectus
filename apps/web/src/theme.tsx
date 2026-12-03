@@ -31,5 +31,5 @@ export function ThemeToggle() {
   const [pref, set] = useTheme();
   const next: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' };
   const label: Record<ThemePref, string> = { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' };
-  return <button type="button" className="ghost small-btn theme-toggle" onClick={() => set(next[pref])} aria-label={`${label[pref]}. Switch to ${next[pref]}`} data-testid="theme-toggle">{label[pref]}</button>;
+  return <button type="button" className="ghost small-btn theme-toggle" onClick={() => set(next[pref])} aria-label={`${label[pref]}. Switch to ${next[pref]}`} data-testid="theme-toggle"><span className="tt-prefix">Theme: </span>{pref}</button>;
 }

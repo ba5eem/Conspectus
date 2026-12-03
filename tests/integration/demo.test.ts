@@ -32,7 +32,7 @@ describe('public live demo', () => {
     expect(st.devices[0]).toMatchObject({ deviceId: 'drone-1', position: { source: 'telemetry' } });
     expect(st.devices[0].values).toHaveProperty('battery');
     const meta = (await anon('/api/demo/drones')).body;
-    expect(meta).toMatchObject({ status: 'live', scenario: { id: 'drones', title: 'Drone swarm research' } });
+    expect(meta).toMatchObject({ status: 'live', scenario: { id: 'drones', title: 'Drone search exercise' } });
     expect(meta.geofences[0].name).toBe('No-fly zone');
     // Positions appear in tracks once the event worker has processed each message.
     const tracks = await waitFor(async () => {

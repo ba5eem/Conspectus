@@ -25,7 +25,7 @@ export function PublicEvent({ slug }: { slug: string }) {
         {ev.description && <p className="muted">{ev.description}</p>}
         <p className="small muted">{fmt(ev.startsAt, ev.timezone)} – {fmt(ev.endsAt, ev.timezone)} ({ev.timezone}) · {ev.state}</p>
         <div className="cop">
-          <div className="map-wrap"><MapView center={ev.mapCenter} devices={state.devices.map((d: any) => ({ ...d, position: d.position ? { ...d.position, source: 'telemetry' } : null }))} geofences={[]} selected={null} onSelect={() => {}} drawing={false} draft={[]} onDraftPoint={() => {}} /></div>
+          <div className="map-wrap"><MapView center={ev.mapCenter} devices={state.devices.map((d: any) => ({ ...d, position: d.position ? { ...d.position, source: 'telemetry' } : null }))} geofences={[]} selected={null} onSelect={() => {}} drawing={false} draft={[]} onDraftPoint={() => {}} popup fieldInfo={Object.fromEntries(meta.shows.fields.map((f: any) => [f.name, f]))} /></div>
           <aside className="side">
             <h4>Devices</h4>
             <table className="kv data-table small" data-testid="public-devices"><thead><tr><th>Device</th><th>Last seen</th>{meta.shows.fields.map((f: any) => <th key={f.name}>{f.label}</th>)}</tr></thead>

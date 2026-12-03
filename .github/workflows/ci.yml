@@ -20,6 +20,15 @@ jobs:
       - name: gitleaks
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --redact -v
 
+  security:
+    # Dependency audit, runtime image scan + SBOM, Dockerfile/shell/compose lint (ADR 0036). Report-only for now.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Security scan (report only)
+        run: STRICT=0 sh scripts/security-scan.sh all
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30

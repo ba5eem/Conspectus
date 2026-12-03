@@ -4,7 +4,17 @@
 
 Please report vulnerabilities privately through GitHub Security Advisories on this repository rather than in public issues.
 
-## Model (M1)
+Threat model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). Hardening decisions (dependency triage, scans, production image, Docker socket): [ADR 0036](docs/adr/0036-security-hardening.md).
+
+## Scans
+
+```bash
+sh scripts/security-scan.sh          # npm audit, Trivy scan + CycloneDX SBOM of the runtime image, hadolint, shellcheck, compose config
+```
+
+Everything runs in containers; reports land in `artifacts/security/` (git-ignored). CI runs it report-only.
+
+## Model
 
 - **Authentication:** passwordless 6-digit email codes. Only the SHA-256 hash is stored; codes expire after 10 minutes, are single-use, and lock after 5 wrong attempts. Requests are rate-limited per email and per IP (Redis). Sessions are random 256-bit tokens in `HttpOnly`, `SameSite=Lax` cookies (`Secure` in production); only their hashes are stored server-side.
 - **Authorization:** every event route resolves the caller's role on the server (`apps/api/src/access.ts`, ADR 0017): owner, event administrator or observer, with view, edit or own required per route. Non-members get 404 (no existence leak) and insufficient roles get 403. Observers can't export raw data or see token prefixes. Team changes are owner-only and audited. Device tokens (`cxd_…`) are random, stored hashed in the event's own DB, revocable, and only valid for that event.
@@ -20,6 +30,7 @@ Please report vulnerabilities privately through GitHub Security Advisories on th
 - **Metrics and monitoring:** the metrics endpoints (API :9464, orchestrator :3001, Traefik :8082) are unauthenticated but reachable only on the internal control network; they're never published or proxied (a test checks the public port and Traefik). Labels carry route patterns, protocols, results, states and component names only, never slugs, event IDs, emails, device IDs, IPs or payload values (a test scans the scrapes for them). Event workers aren't scraped, so per-event networks stay closed. Prometheus and Grafana bind to loopback only. Grafana has no anonymous access and no sign-up, its outbound telemetry and update checks are off, and production must set `GRAFANA_ADMIN_PASSWORD` (ADR 0025).
 - **Docker boundary:** only the orchestrator mounts the Docker socket. It runs a fixed set of lifecycle operations with allowlisted images and deterministic names and labels. No user input reaches image, command, mount, env or network options. Event containers run unprivileged with `no-new-privileges`, all capabilities dropped (DB: minimal set), memory and PID limits, on an internal network with no egress.
 - **Secrets:** event DB passwords are encrypted with AES-256-GCM using `CONSPECTUS_MASTER_KEY`. The dev default in Compose is for local use only, and production must set its own. Never commit `.env` files. CI runs gitleaks.
+- **Adversarial tests:** `tests/integration/adversarial.test.ts` sends prototype-pollution keys, malformed and deeply nested JSON, SQL and markup strings, oversized bodies, batches and WebSocket frames, XML with external entities, spreadsheet formulas, invalid geometry imports, and checks service logs for tokens, codes and payload values.
 - **Data handling:** research payloads and auth secrets aren't logged (the Fastify logger redacts authorization and cookie headers, and telemetry bodies are never logged). Request bodies are size-limited, and batches are capped at 500 messages.
 - **Deletion:** the receipt lists each resource removal that was actually verified. It doesn't claim forensic erasure. Docker volume deletion doesn't securely wipe disk blocks, and host-level backups or snapshots (none are configured in M1) would be out of scope for the receipt.
 

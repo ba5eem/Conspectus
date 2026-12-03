@@ -107,5 +107,8 @@ describe('crypto and csv helpers', () => {
     expect(csvCell('a,b')).toBe('"a,b"');
     expect(csvCell('=HYPERLINK(1)')).toBe("'=HYPERLINK(1)");
     expect(csvCell(-3.5)).toBe('-3.5');
+    expect(csvCell('-2+3')).toBe("'-2+3"); // evaluates as a formula in spreadsheets (S28)
+    expect(csvCell('-1e-5')).toBe('-1e-5');
+    expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
   });
 });

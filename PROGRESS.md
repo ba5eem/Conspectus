@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S27 follow-up and full-scale background jobs complete (merged into local `main`; not pushed per SPEC §0.12). **S28 not started: waiting for the owner's authorization.**
-**Next task:** owner authorization for S28 security hardening.
+**Current milestone:** S28 security hardening complete (merged into local `main`; not pushed per SPEC §0.12). S29 work in progress is stashed (`git stash list`: "S29 wip").
+**Next task:** waiting for the owner before S29 (owner asked to stop after S28).
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log
@@ -192,3 +192,17 @@ None.
 - Native Excel removed (SPEC §0.13): writer, archive file, manifest field, UI and spec mentions. Pricing page restored to full research functionality.
 - Tests: full suite 257 passed, 4 skipped (monitoring); unit 73/73 (new: hull, 200k-point chart, figure budget); Playwright 14 passed, 8 skipped (opt-in).
 - Open: dashboard updates can lag up to ~16 s while a heavy query holds the event database CPU (ingestion unaffected).
+
+### 2026-12-03: S28 security hardening (branch s28-security-hardening, merged into local main)
+- Dependency triage: all 12 advisories fixed by upgrades (`@fastify/static` 11, `nodemailer` 10, `zod` 4, `dockerode` 5, `postgres` 4 — also fixes the 3.4.10 teardown crash —, `vitest` 5, `@playwright/test` 1.65.2 with matching e2e base). `npm audit`: 0.
+- `runtime` Docker target: production dependencies only, npm/npx/corepack removed, `apk upgrade`. Trivy: 24 HIGH/CRITICAL on the first scan → 0. CycloneDX SBOM. `scripts/security-scan.sh` (npm audit, Trivy image + repo config/secrets, hadolint, shellcheck, compose config), CI `security` job report-only.
+- Threat model `docs/THREAT-MODEL.md` (assets, actors, boundaries, STRIDE per surface, crypto-erasure, logs, caches, operator vs host-admin visibility, accepted risks). ADR 0036 incl. the socket-proxy decision (generic proxy rejected; validating proxy / authz plugin / rootless Docker recorded as options).
+- Adversarial suite `tests/integration/adversarial.test.ts` (7): proto pollution, malformed/deep/hostile JSON, SQL/markup strings, oversized bodies/batches/WS frames, XXE, CSV formulas, invalid geometry imports, log hygiene. Unit `security.test.ts` (chart SVG escaping, nesting guard).
+- Defects found and fixed: deeply nested JSON crashed ingestion with a 500 (stack overflow storing the rejected payload) → refused above 32 levels on every protocol; CSV formula neutralization exempted `-2+3`.
+- Template location consent: already enforced server-side since S23 (templates.test).
+- Tests: full suite 269 passed, 4 skipped (monitoring); Playwright 14 passed, 8 skipped (opt-in); typecheck clean.
+- Interruptions: Docker Desktop died mid-e2e (host load ~30); the leftover events were destroyed via the admin API. A later map-tools e2e failure was the app's disk protection (Docker VM below 5% free during the e2e image build), not a code defect; removed dangling Conspectus images and the Trivy cache volume (6.7 GB free now).
+
+## Disk (2026-12-03)
+
+Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (untouched). Conspectus: app 625 MB, postgis 702 MB, e2e 3.07 GB. Below 5% free the app pauses ingestion by design, which breaks tests — keep an eye on it.

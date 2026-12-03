@@ -51,8 +51,25 @@ export function unpackMessages(body: unknown): unknown[] {
   return [];
 }
 
+/** Deepest JSON nesting a message may have (S28). Deeper payloads are refused and stored without their body. */
+export const MAX_PAYLOAD_DEPTH = 32;
+
+/** True when `v` nests arrays/objects more than `max` levels deep. Iterative, so hostile input can't overflow the stack. */
+export function nestedDeeperThan(v: unknown, max: number): boolean {
+  const stack: [unknown, number][] = [[v, 0]];
+  while (stack.length) {
+    const [x, d] = stack.pop()!;
+    if (x === null || typeof x !== 'object') continue;
+    if (d >= max) return true;
+    for (const child of Array.isArray(x) ? x : Object.values(x)) if (child !== null && typeof child === 'object') stack.push([child, d + 1]);
+  }
+  return false;
+}
+
 export async function storeRejected(db: Sql, deviceId: string | null, rows: { errors: string[]; payload: unknown }[]): Promise<void> {
   if (!rows.length) return;
+  // Envelope errors from every protocol land here with the raw body: never store a hostile nesting depth.
+  rows = rows.map((r) => (nestedDeeperThan(r.payload, MAX_PAYLOAD_DEPTH) ? { errors: r.errors, payload: { omitted: `payload is nested more than ${MAX_PAYLOAD_DEPTH} levels deep` } } : r));
   await db`INSERT INTO telemetry_rejected (device_id, errors, payload)
     SELECT ${deviceId}::uuid, errors, payload FROM jsonb_to_recordset(${db.json(rows as any)}) AS x(errors jsonb, payload jsonb)`;
   await db`DELETE FROM telemetry_rejected WHERE id <= (SELECT max(id) - ${REJECTED_KEEP} FROM telemetry_rejected)`;
@@ -172,6 +189,13 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
   const rejectedRows: { errors: string[]; payload: unknown }[] = [];
 
   messages.forEach((msg, idx) => {
+    if (nestedDeeperThan(msg, MAX_PAYLOAD_DEPTH)) {
+      const errors = [`payload is nested more than ${MAX_PAYLOAD_DEPTH} levels deep`];
+      const id = msg && typeof msg === 'object' && typeof (msg as any).message_id === 'string' ? (msg as any).message_id.slice(0, 200) : null;
+      results.push({ message_id: id, status: 'rejected', errors });
+      rejectedRows.push({ errors, payload: { omitted: errors[0] } });
+      return;
+    }
     const v = validateMessage(schemaRow?.definition ?? null, msg, now);
     const errors = [...v.errors];
     if (v.deviceKey !== undefined && v.deviceKey !== device.device_key) errors.push('device_id does not match the authenticated device');

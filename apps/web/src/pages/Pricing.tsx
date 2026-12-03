@@ -1,4 +1,5 @@
 import { Logo } from '../Logo';
+import { SiteFooter } from '../site/Site';
 
 /**
  * Public plans page (S27 follow-up, ADR 0034). Only the free beta exists. Paid tiers are announced as "coming
@@ -44,6 +45,7 @@ export function PricingPage() {
         </div>
         <p className="muted small">Why 10 seconds? The free beta runs on one small server shared by every researcher. One reading per device every 10 s keeps a full three-day, 100-device event within its storage quota and leaves capacity for others.</p>
       </main>
+      <div className="lp"><SiteFooter /></div>
     </div>
   );
 }

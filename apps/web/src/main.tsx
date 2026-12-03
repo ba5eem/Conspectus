@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
@@ -19,6 +19,11 @@ import { StatusPage } from './pages/Status';
 import { PricingPage } from './pages/Pricing';
 import { DemoList, DemoViewer } from './pages/Demo';
 import { FeedbackButton } from './Feedback';
+import { usePageMeta } from './site/Site';
+
+const SiteRouter = lazy(() => import('./site/index'));
+/** Public website pages (S32); keep in sync with site/index.tsx. */
+const SITE_PATHS = new Set(['/about', '/engineering', '/technology', '/benchmarks', '/security', '/privacy', '/terms', '/docs', '/use-cases', '/hire', '/contact']);
 
 export interface User { id: string; email: string; platformAdmin?: boolean }
 
@@ -105,14 +110,17 @@ function useRobots(path: string) {
 }
 
 function App() {
-  const path = useRoute();
+  const route = useRoute();
+  const path = route.length > 1 ? route.replace(/\/$/, '') : route;
   useRobots(path);
+  usePageMeta(path);
   const [user, setUser] = useState<User | null | undefined>(undefined);
   useEffect(() => {
     api.get('/api/auth/me').then((r) => setUser(r.user), () => setUser(null));
   }, []);
 
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
+  if (SITE_PATHS.has(path)) return <Suspense fallback={<div className="center muted">Loading…</div>}><SiteRouter path={path} signedIn={!!user} /></Suspense>;
   if (path === '/status') return <StatusPage />;
   if (path === '/pricing') return <PricingPage />;
   if (path === '/demo') return <DemoList />;

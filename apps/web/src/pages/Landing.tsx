@@ -1,6 +1,7 @@
 import { navigate } from '../api';
 import { Logo } from '../Logo';
 import { ThemeToggle } from '../theme';
+import { SiteFooter } from '../site/Site';
 
 /** Public landing page (S26, SPEC §22): what Conspectus is, for whom, how it works, and what's free. */
 const REPO = 'https://github.com/ba5eem/Conspectus';
@@ -41,8 +42,8 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
       <header className="lp-nav">
         <a className="brand" href="/" aria-label="Conspectus home"><Logo size={26} /> <span className="brand-word">Conspectus</span></a>
         <nav aria-label="Main">
-          <a href="#how">How it works</a><a href="#capabilities">Capabilities</a><a href="#beta">Free beta</a><a href="/pricing">Pricing</a>
-          <a href={`${REPO}/blob/main/docs/integrations/devices.md`} rel="noreferrer">Docs</a><a href="/status">Status</a>
+          <a href="#how">How it works</a><a href="#capabilities">Capabilities</a><a href="/use-cases">Use cases</a><a href="/pricing">Pricing</a>
+          <a href="/docs">Docs</a><a href="/about">About</a>
           <ThemeToggle />
           <a className="button ghost small-btn" href="/login" onClick={go('/login')}>{signedIn ? 'Dashboard' : 'Sign in'}</a>
         </nav>
@@ -57,7 +58,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <div className="hero-actions">
               <a className="button" href="/login" onClick={go('/login')}>{signedIn ? 'Go to your events' : 'Start a research event'}</a>
               <a className="button ghost" href="/demo" data-testid="launch-demo">Launch live demo</a>
-              <a className="button ghost" href={`${REPO}/blob/main/docs/integrations/devices.md`} rel="noreferrer">Explore documentation</a>
+              <a className="button ghost" href="/docs">Explore documentation</a>
             </div>
             <p className="small muted">On-demand IoT monitoring and research infrastructure · free public beta · open source (Apache-2.0)</p>
           </div>
@@ -111,6 +112,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         <section className="lp-section" aria-labelledby="uses-title">
           <h2 id="uses-title">Built for researchers and engineers</h2>
           <ul className="lp-uses">{USE_CASES.map(([t, d]) => <li key={t}><strong>{t}</strong><span>{d}</span></li>)}</ul>
+          <p className="small"><a href="/use-cases">Explore use cases</a></p>
         </section>
 
         <section className="lp-band" aria-labelledby="own-title">
@@ -153,10 +155,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         </section>
       </main>
 
-      <footer className="lp-foot">
-        <span><Logo size={18} /> Conspectus: Latin for view, observation, survey</span>
-        <span><a href={REPO} rel="noreferrer">Source</a> · <a href={`${REPO}/blob/main/SECURITY.md`} rel="noreferrer">Security</a> · <a href="/status">Status</a> · Map data © OpenStreetMap contributors via OpenFreeMap</span>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

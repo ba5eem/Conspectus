@@ -2,7 +2,7 @@
 
 **Status:** prepared and validated offline (S29, ADR 0037). **Nothing has been deployed.** Every step that creates or changes cloud resources, DNS or a server is for the owner to run, with their credentials, when they decide to launch.
 
-What was validated locally: the production compose file (invariant checker, plus a full local boot of the stack on the production image with TLS on the Traefik default certificate), the full test suite on the production `runtime` image, the backup job and the restore drill, `terraform validate`, and `ansible-playbook --syntax-check`. What can't be validated without you: Azure resources, DNS delegation, Let's Encrypt issuance, SMTP delivery, real-VM performance (see §9).
+What was validated locally: the production compose file (invariant checker, plus a full local boot of the stack, `scripts/production-smoke.sh`, with a throwaway certificate standing in for Let's Encrypt), the full test suite on the production `runtime` image, the backup job and the restore drill, `terraform validate`, and `ansible-playbook --syntax-check`. What can't be validated without you: Azure resources, DNS delegation, Let's Encrypt issuance, SMTP delivery, real-VM performance (see §9).
 
 ## 1. Shape of the deployment
 

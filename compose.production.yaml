@@ -88,6 +88,8 @@ services:
   redis:
     image: valkey/valkey:8.1-alpine
     restart: unless-stopped
+    # Start directly as the image's valkey user: with every capability dropped, the entrypoint can't switch users.
+    user: "999:1000"
     logging: *logging
     command: ["valkey-server", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
     healthcheck:

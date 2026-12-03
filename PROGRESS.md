@@ -241,3 +241,4 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Tests: site.test.ts 5/5; site.spec.ts 10/10 (render, 390 px overflow, client-side navigation, axe light and dark, 72 screenshots reviewed). Found and fixed in review: colour-only links in cards, phone-width overflow (bands, inline code, chart labels), stats label order, diagram label collisions.
 - Full suite: 277 passed, 4 skipped (monitoring), 0 failed.
 - 2026-12-03: owner reviewed and approved the privacy page; draft banner replaced by a plain notice (not lawyer-reviewed, no compliance claim). Terms still have open owner-review items.
+- 2026-12-03: owner reviewed the terms: shortened to six sections, no address or age rules, strong no-warranty/limitation-of-liability/indemnity; owner-review markers removed.

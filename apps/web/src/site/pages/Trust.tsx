@@ -184,91 +184,35 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
 export function TermsPage({ signedIn }: { signedIn?: boolean }) {
   return (
     <SitePage path="/terms" signedIn={signedIn} eyebrow="Legal" title="Terms of Service: free public beta"
-      lede={<p>These terms govern use of the Conspectus free public beta. They are written to be read. Last updated {UPDATED}.</p>}>
-      <Note kind="warn" title="Owner review required before public launch">
-        <p>This is a draft prepared from how the service works. Items marked <span className="site-review">Owner review</span> need a decision by the owner and, ideally, a lawyer: the legal operator's identity, governing law and jurisdiction, limitation of liability, and age requirements. No legal compliance is claimed.</p>
-      </Note>
-      <Toc items={[['about', 'The service'], ['accounts', 'Accounts'], ['use', 'Acceptable use'], ['limits', 'Infrastructure limits'], ['availability', 'Availability'], ['responsibilities', 'Researcher responsibilities'], ['data', 'Retention and exports'], ['suspension', 'Suspension'], ['warranty', 'No warranty'], ['law', 'Legal'], ['changes', 'Changes']]} />
+      lede={<p>By using Conspectus you agree to these terms. Last updated {UPDATED}.</p>}>
+      <Section id="service" title="1. The service">
+        <p className="site-prose">Conspectus is a Cyclebyte project that provides temporary environments for collecting, viewing, analysing and exporting IoT telemetry during research events. It is offered free of charge as a public beta. Plans described as "coming soon" are not offers. The source code is licensed separately under the Apache License 2.0; these terms cover the hosted service.</p>
+      </Section>
 
-      <Section id="about" title="1. The service">
+      <Section id="use" title="2. Acceptable use" band>
+        <p className="site-prose">Use the service lawfully and for legitimate research, engineering, teaching or field work. Don't track people without the consent or legal authority you need, don't try to access other events, accounts or the infrastructure, don't get around limits or quotas, and don't rely on the service for safety-critical or emergency purposes. Keep your device tokens confidential. Limits for the beta are listed on the <A to="/pricing">pricing page</A> and may change.</p>
+      </Section>
+
+      <Section id="data" title="3. Your data and your responsibilities">
         <div className="site-prose">
-          <p>Conspectus provides temporary, isolated environments for collecting, viewing, analysing and exporting telemetry from IoT devices during research events ("the service"). It is operated by Baseem as a Cyclebyte project <span className="site-review">Owner review: legal name and address of the operator</span>. The service is offered free of charge as a public beta. There are no paid plans today; plans described as "coming soon" are not offers.</p>
-          <p>The source code is published separately under the Apache License 2.0. These terms cover use of the hosted service, not the code.</p>
+          <p>You own your research data, and you are responsible for it: for having the right to collect it, for any approvals or consent your study needs, and for what you choose to publish. How data is handled is described in the <A to="/privacy">Privacy notice</A>.</p>
+          <p><strong>Conspectus is not a backup or archive service.</strong> Each event, with all of its research data, is deleted automatically 48 hours after it ends, and deleted data cannot be recovered. Download what you need before then and keep your own copies.</p>
         </div>
       </Section>
 
-      <Section id="accounts" title="2. Accounts" band>
-        <ul className="site-prose">
-          <li>You need an email address you control. Anyone may register; access is not limited to academic addresses.</li>
-          <li>You are responsible for activity under your account and for the collaborators you invite and the roles you give them.</li>
-          <li>Keep device tokens confidential and revoke any you believe are exposed.</li>
-          <li>You must be old enough to agree to these terms where you live. <span className="site-review">Owner review: minimum age</span></li>
-        </ul>
+      <Section id="availability" title="4. Availability, changes and suspension" band>
+        <p className="site-prose">The beta has no availability commitment. It may be interrupted, changed, limited or ended at any time. Accounts or events that break these terms or put the service or other users at risk may be suspended or removed. You can stop using the service at any time.</p>
       </Section>
 
-      <Section id="use" title="3. Acceptable use">
-        <p className="site-prose">Use the service for legitimate research, engineering, teaching and field operations. Do not:</p>
-        <ul className="site-prose">
-          <li>track people without their knowledge and the consent or legal authority your situation requires;</li>
-          <li>collect data unlawfully, or use the service for surveillance, harassment, stalking or any activity that harms people;</li>
-          <li>upload malware or content you have no right to process;</li>
-          <li>attempt to access other events, accounts or the underlying infrastructure, or test the service's security outside the published reporting process;</li>
-          <li>circumvent rate limits, quotas or capacity controls, or create accounts or reservations to hold capacity you don't use;</li>
-          <li>use the service for safety-critical control, emergency response or any purpose where a delay or failure could cause injury or serious damage.</li>
-        </ul>
-      </Section>
-
-      <Section id="limits" title="4. Infrastructure limits" band>
-        <DataTable head={['Limit (free beta)', 'Value']} rows={[
-          ['Devices per event', 'up to 100'],
-          ['Reporting rate', 'one reading per device every 10 seconds, by measurement time'],
-          ['Pre-event testing', 'up to 7 days'],
-          ['Live operation', 'up to 3 days'],
-          ['Post-event analysis', '48 hours, then automatic destruction'],
-          ['Provisioned events per account', '1 at a time'],
-          ['Storage per event', 'about 4 GiB'],
-        ]} />
-        <p className="small muted">Limits may change during the beta. Requests over a limit are refused with an explanation, and capacity may be unavailable for the dates you want; you will be offered alternatives or a waiting list.</p>
-      </Section>
-
-      <Section id="availability" title="5. Service availability">
+      <Section id="liability" title="5. No warranty and limitation of liability">
         <div className="site-prose">
-          <p>The beta runs on a single server with limited capacity. It is provided <strong>without any availability commitment or service level</strong>. It may be interrupted for maintenance, upgrades or incidents, and capacity may be paused for new registrations or events. Current status is on the <A to="/status">status page</A>. Plan your study so that a service interruption does not cause loss of irreplaceable data: keep a copy on your devices until they are acknowledged, and use buffering.</p>
-          <p>The beta may be changed, limited or ended. If it ends, reasonable notice will be given so you can export your data.</p>
+          <p>The service is provided free, <strong>"as is" and "as available", without warranties of any kind</strong>, express or implied, including fitness for a particular purpose, accuracy of analytics, uninterrupted operation, or that data will not be lost.</p>
+          <p>To the fullest extent permitted by law, Cyclebyte and the people behind Conspectus are <strong>not liable for any indirect, incidental, special or consequential damages, or for any loss of data, research, revenue or profits</strong>, arising from use of or inability to use the service, and their total liability for any claim is limited to zero, as the service is provided free of charge. You agree to indemnify them against claims arising from your data or your use of the service in breach of these terms.</p>
         </div>
       </Section>
 
-      <Section id="responsibilities" title="6. Researcher responsibilities" band>
-        <ul className="site-prose">
-          <li>Obtaining any ethics approval, permits, consent and institutional sign-off your study needs, including for location data about people.</li>
-          <li>Having the right to collect and process the data you send, and sending only what your study needs.</li>
-          <li>Configuring your devices, firmware and schemas, and checking that your data is correct.</li>
-          <li>Deciding whether to publish an event's public page, and what it shows.</li>
-          <li>Complying with laws that apply to you, your institution and your study location.</li>
-        </ul>
-      </Section>
-
-      <Section id="data" title="7. Data retention and export responsibilities">
-        <div className="site-prose">
-          <p>You own your research data; Conspectus processes it to provide the service, as described in the <A to="/privacy">Privacy notice</A>. <strong>Conspectus is not an archive or backup service.</strong> Each event's environment, with all of its research data, is destroyed automatically 48 hours after the event ends (or earlier if you destroy it). Deleted research data cannot be recovered, and it is never included in backups.</p>
-          <p>It is your responsibility to download the exports and archive you need before destruction and to keep your own copies. Archives can be downloaded for 24 hours after they are built.</p>
-        </div>
-      </Section>
-
-      <Section id="suspension" title="8. Suspension and termination" band>
-        <p className="site-prose">Accounts or events that breach these terms, threaten the service or other researchers, or create legal risk may be suspended or removed, with notice where practical. You may stop using the service at any time and ask for your account to be deleted through the <A to="/contact">contact options</A>.</p>
-      </Section>
-
-      <Section id="warranty" title="9. No warranty">
-        <p className="site-prose">The beta is provided "as is" and "as available", without warranties of any kind, including fitness for a particular purpose, accuracy of analytics, or uninterrupted operation, to the extent permitted by law. <span className="site-review">Owner review: limitation of liability wording</span></p>
-      </Section>
-
-      <Section id="law" title="10. Governing law" band>
-        <p className="site-prose">These terms are governed by the laws of a jurisdiction to be confirmed. <span className="site-review">Owner review: governing law, venue, and consumer protections that cannot be waived</span></p>
-      </Section>
-
-      <Section id="changes" title="11. Changes">
-        <p className="site-prose">These terms may be updated as the beta evolves. Material changes will be shown in the app before they take effect; continuing to use the service after that means you accept them. Questions: see <A to="/contact">contact</A>.</p>
+      <Section id="changes" title="6. Changes" band>
+        <p className="site-prose">These terms may be updated as the beta evolves; continuing to use the service means you accept the current version. Questions: see <A to="/contact">contact</A>.</p>
       </Section>
     </SitePage>
   );

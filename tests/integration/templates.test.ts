@@ -21,8 +21,8 @@ describe('event templates', () => {
   it('a built-in template sets up a new event once its database exists', async () => {
     const r = await mk({ templateId: 'builtin-drones' });
     expect(r.status).toBe(201);
-    expect(r.body.event.template).toEqual({ name: 'Drone swarm research', appliedAt: null });
-    expect(r.body.event.mapCenter).toMatchObject({ lat: 10.3105, lon: 123.9784, zoom: 14 }); // from the template
+    expect(r.body.event.template).toEqual({ name: 'Drone search exercise', appliedAt: null });
+    expect(r.body.event.mapCenter).toMatchObject({ lat: 45.4044, lon: 12.305, zoom: 13 }); // from the template (Venice lagoon)
     await waitForState(c, r.body.event.id, ['preflight', 'active']);
     await applied(r.body.event.id);
     const schema = (await c.get(`/api/events/${r.body.event.id}/schema`)).body.schema;

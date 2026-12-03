@@ -24,16 +24,16 @@ const box = (lat: number, lon: number, dxm: number, dym: number, w: number, h: n
 };
 const r2 = (n: number, d = 2) => Number(n.toFixed(d));
 
-const D = { lat: 10.3105, lon: 123.9784 };
+const D = { lat: 45.4044, lon: 12.3050 }; // Venice lagoon (issue #25)
 const E = { lat: 45.8326, lon: 6.8652 };
 const R = { lat: 51.4545, lon: -2.5879 };
 const S = { lat: 46.5197, lon: 8.0 };
 
 export const DEMO_SCENARIOS: DemoScenario[] = [
   {
-    id: 'drones', title: 'Drone swarm research',
-    description: 'Five drones fly coordinated loops near a coastal airfield. Watch batteries drain, a no-fly zone trigger geofence alerts and low-battery warnings fire.',
-    center: { ...D, zoom: 14 },
+    id: 'drones', title: 'Drone search exercise',
+    description: 'Five drones search the Venice lagoon for a missing boat. Each mission they fly out to new sectors, sweep them in lanes, and one drone finds the target and circles it while the others continue. Batteries drain, a no-fly zone triggers geofence alerts and low-battery warnings send drones home.',
+    center: { ...D, zoom: 13 },
     schema: {
       fields: [
         { name: 'latitude', type: 'number', unit: '°' }, { name: 'longitude', type: 'number', unit: '°' },
@@ -42,21 +42,10 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       ],
       mapping: { latitude: 'latitude', longitude: 'longitude', altitude: 'altitude', battery: 'battery', speed: 'speed' },
     },
-    geofences: [{ name: 'No-fly zone', ring: box(D.lat, D.lon, 150, 100, 350, 250) }],
+    geofences: [{ name: 'No-fly zone', ring: box(D.lat, D.lon, 600, -900, 700, 500) }],
     rules: [{ name: 'Low battery', field: 'battery', op: '<', threshold: 20 }],
     devices: Array.from({ length: 5 }, (_, i) => ({ id: `drone-${i + 1}`, name: `Drone ${i + 1}` })),
-    sample: (i, t) => {
-      const s = t / 1000;
-      const period = 600 + i * 60; // seconds per loop
-      const a = (2 * Math.PI * s) / period + i * 1.3;
-      const rad = 300 + i * 70;
-      const battery = 100 - ((s / 12 + i * 9) % 95);
-      return {
-        latitude: r2(D.lat + rad * M * Math.sin(a), 6), longitude: r2(D.lon + rad * lonM(D.lat) * Math.cos(a), 6),
-        altitude: r2(60 + 15 * Math.sin(a * 2)), battery: r2(battery, 1), speed: r2((2 * Math.PI * rad) / period, 1),
-        temperature: r2(28 + 6 * Math.sin(s / 300 + i)), mode: battery < 20 ? 'RTL' : 'AUTO',
-      };
-    },
+    sample: (i, t) => searchMission(i, t),
   },
   {
     id: 'environment', title: 'Environmental monitoring',
@@ -144,3 +133,83 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
 ];
 
 export const demoScenario = (id: string) => DEMO_SCENARIOS.find((s) => s.id === id) ?? null;
+
+/* ---- Drone search exercise (issue #26) ----
+ * Deterministic in time: every 20-minute mission each drone takes off from the base, flies to a sector
+ * (sectors rotate between missions, so drones cover different parts of the map), sweeps it in lanes
+ * (lawnmower pattern), and returns. In each mission one drone finds the target in its sector and circles
+ * it for the rest of the sweep. Battery drains while flying and recharges on the ground; drone 5 drains
+ * fastest, so it sometimes turns home early with a low-battery warning. Batteries are swapped before each mission and
+ * charge after landing.
+ */
+const MISSION_S = 1200;
+const BASE_N = -1500, BASE_E = -1700; // launch site (metres from the scenario centre)
+const SECTORS: [number, number][] = [[900, -1400], [1300, 200], [700, 1600], [-200, 2100], [-1200, 1300], [-1600, -200], [-400, -900], [200, 500]];
+const SECTOR_W = 700, SECTOR_H = 520, LANE = 130, TRANSIT_V = 14, SWEEP_V = 8;
+
+function lawnmower(t: number): { n: number; e: number; len: number } {
+  // Lanes run east-west, stepping north; returns the offset from the sector's south-west corner.
+  const lanes = Math.floor(SECTOR_H / LANE) + 1;
+  const len = lanes * SECTOR_W + (lanes - 1) * LANE;
+  let d = Math.min(Math.max(t * SWEEP_V, 0), len);
+  for (let k = 0; k < lanes; k++) {
+    if (d <= SECTOR_W) return { n: k * LANE, e: k % 2 === 0 ? d : SECTOR_W - d, len };
+    d -= SECTOR_W;
+    if (k < lanes - 1) { if (d <= LANE) return { n: k * LANE + d, e: k % 2 === 0 ? SECTOR_W : 0, len }; d -= LANE; }
+  }
+  return { n: (lanes - 1) * LANE, e: (lanes - 1) % 2 === 0 ? SECTOR_W : 0, len };
+}
+
+function searchMission(i: number, t: number): Record<string, number | string> {
+  const s = t / 1000 + i * 37; // small per-drone stagger
+  const mission = Math.floor(s / MISSION_S);
+  const m = s - mission * MISSION_S;
+  const [sn, se] = SECTORS[(i * 3 + mission * 5) % SECTORS.length];
+  const base = { n: BASE_N, e: BASE_E };
+  const start = { n: sn - SECTOR_H / 2, e: se - SECTOR_W / 2 };
+  const ground = 45; // seconds on the ground (battery swap) at the start of each mission
+  const transit = Math.hypot(start.n - base.n, start.e - base.e) / TRANSIT_V;
+  const sweepEnd = ground + transit + lawnmower(0).len / SWEEP_V;
+  const finds = i === mission % 5; // one drone finds the target each mission
+  const findAt = (lawnmower(0).len / SWEEP_V) * (0.45 + ((mission * 7) % 5) * 0.08);
+  const drain = i === 4 ? 0.12 : 0.042 + i * 0.008; // % per second in the air; drone 5 has a tired battery
+  const reserveAt = ground + (100 - 30) / drain; // the battery reaches its 30 % reserve here
+  const leaveAt = Math.min(sweepEnd, reserveAt);
+  const lerp = (a: { n: number; e: number }, b: { n: number; e: number }, f: number) => ({ n: a.n + (b.n - a.n) * f, e: a.e + (b.e - a.e) * f });
+
+  /** Position while outbound or searching, at mission time x (ground ≤ x ≤ sweepEnd). */
+  const outbound = (x: number): { n: number; e: number; alt: number; speed: number; mode: string } => {
+    if (x < ground + transit) return { ...lerp(base, start, (x - ground) / transit), alt: Math.min(70, (x - ground) * 3), speed: TRANSIT_V, mode: 'TRANSIT' };
+    const ts = x - ground - transit;
+    if (finds && ts >= findAt) {
+      const p = lawnmower(findAt), a = (ts - findAt) / 9; // circle the target (radius 45 m), starting where it was found
+      return { n: start.n + p.n + 45 * Math.sin(a), e: start.e + p.e + 45 * (Math.cos(a) - 1), alt: 40, speed: 5, mode: 'TARGET FOUND' };
+    }
+    const p = lawnmower(ts);
+    return { n: start.n + p.n, e: start.e + p.e, alt: 70, speed: SWEEP_V, mode: 'SEARCH' };
+  };
+
+  let pos: { n: number; e: number; alt: number; speed: number; mode: string };
+  let battery: number;
+  if (m < ground) {
+    pos = { ...base, alt: 0, speed: 0, mode: 'LANDED' };
+    battery = 100;
+  } else if (m < leaveAt) {
+    pos = outbound(m);
+    battery = 100 - (m - ground) * drain;
+  } else {
+    // Return to base from wherever the drone was when it left (end of sweep, or battery reserve).
+    const from = outbound(leaveAt);
+    const dur = Math.max(1, Math.hypot(from.n - base.n, from.e - base.e) / TRANSIT_V);
+    const f = Math.min(1, (m - leaveAt) / dur);
+    const low = leaveAt < sweepEnd;
+    pos = f < 1 ? { ...lerp(from, base, f), alt: Math.max(5, from.alt * (1 - f * 0.9)), speed: TRANSIT_V, mode: low ? 'RTL (low battery)' : 'RTL' } : { ...base, alt: 0, speed: 0, mode: 'LANDED' };
+    battery = 100 - (leaveAt - ground + Math.min(m - leaveAt, dur)) * drain;
+    if (f >= 1) battery = Math.min(100, Math.max(5, battery) + (m - leaveAt - dur) * 0.25); // charging after landing
+  }
+  return {
+    latitude: r2(D.lat + pos.n * M, 6), longitude: r2(D.lon + pos.e * lonM(D.lat), 6), altitude: r2(pos.alt),
+    battery: r2(Math.max(5, Math.min(100, battery)), 1), speed: r2(pos.speed, 1),
+    temperature: r2(9 + 5 * Math.sin(t / 1000 / 900 + i) + pos.alt / 40, 1), mode: pos.mode,
+  };
+}

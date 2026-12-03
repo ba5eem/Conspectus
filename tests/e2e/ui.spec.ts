@@ -229,7 +229,7 @@ test('a visitor launches the live demo from the landing page without signing in'
   try {
     await page.goto('/');
     await page.getByTestId('launch-demo').click();
-    await expect(page.getByTestId('demo-list')).toContainText('Drone swarm research');
+    await expect(page.getByTestId('demo-list')).toContainText('Drone search exercise');
     await page.getByTestId('open-drones').click();
     await expect(page.getByTestId('demo-devices')).toContainText('Drone 5', { timeout: 150_000 });
     await expect(page.getByTestId('demo-banner')).toContainText('synthetic data');

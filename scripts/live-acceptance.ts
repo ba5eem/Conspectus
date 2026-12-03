@@ -42,11 +42,12 @@ try {
   const me = await api('GET', '/api/auth/me');
   check('session works over HTTPS', me.status === 200, me.body?.user?.email);
 
-  // Event: starts in 5 s, ends in 30 min, 10 min preflight.
+  // Event: starts in 5 s, ends in 30 min, no preflight (production accepts preflightDays only; preflightSeconds is dev-only).
   slug = `live-${Date.now().toString(36)}`;
   const t0 = Date.now();
-  const created = await api('POST', '/api/events', { name: 'Live acceptance', slug, startsAt: new Date(Date.now() + 5000), endsAt: new Date(Date.now() + 30 * 60_000), preflightSeconds: 600 });
-  check('event created', created.status === 201, `${created.status}`);
+  const created = await api('POST', '/api/events', { name: 'Live acceptance', slug, startsAt: new Date(Date.now() + 5000), endsAt: new Date(Date.now() + 30 * 60_000), preflightDays: 0, expectedDevices: 3, expectedIntervalSeconds: 10 });
+  check('event created', created.status === 201, created.status === 201 ? '201' : `${created.status} ${JSON.stringify(created.body).slice(0, 300)}`);
+  if (created.status !== 201) throw new Error('event creation refused');
   eventId = created.body.event.id;
   const live = await until('provisioning', async () => { const e = (await api('GET', `/api/events/${eventId}`)).body.event; if (e.state === 'failed') throw new Error(e.lastError); return ['preflight', 'active'].includes(e.state) ? e : null; }, 180_000, 500);
   results.provisionWallMs = Date.now() - t0;

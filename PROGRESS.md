@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** S29 Azure deployment preparation complete (merged into local `main`; not pushed per SPEC §0.12).
-**Next task:** waiting for the owner before S30 (owner asked to stop after S29).
+**Current milestone:** S29b (DigitalOcean, live at conspectus.cyclebyte.dev; PR #22 open) then S30 portfolio and packages (owner authorized 2026-12-03).
+**Next task:** S29b docs (Terraform for DigitalOcean, ADR 0038), then S30 README, case study, package folders.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log

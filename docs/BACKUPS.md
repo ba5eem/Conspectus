@@ -26,8 +26,8 @@ ls -l /var/backups/conspectus
 
 A backup on the same disk doesn't survive the loss of the VM. Options, in order of simplicity:
 
-1. **Azure VM backup / managed disk snapshots** (Recovery Services vault). Note: this snapshots the whole disk, **including live event volumes**. If you enable it, set retention shorter than or equal to the 72 h live limit plus a margin, and state it in the privacy notice, or exclude by moving `BACKUP_DIR` to a separate small data disk and snapshotting only that disk (preferred).
-2. **Azure Blob Storage** with a lifecycle rule (e.g. 30 days), uploading only `BACKUP_DIR` via `azcopy` with the VM's managed identity (needs a storage account and a role assignment; not in the Terraform yet).
+1. **DigitalOcean Spaces** (S3-compatible object storage) with a lifecycle rule (e.g. 30 days), uploading only `BACKUP_DIR` after each run (for example `rclone` in a container, with a Spaces key limited to one bucket). Preferred: it copies only control-plane dumps.
+2. **Droplet backups or snapshots.** These capture the whole disk, **including live event volumes**. If you enable them, keep their retention short and say so in the privacy notice; otherwise research data would outlive its deletion receipt.
 
 Until one is chosen, backups are local only. This is listed on the launch checklist.
 
@@ -57,4 +57,4 @@ The **same `CONSPECTUS_MASTER_KEY`** is required: without it, the restored event
 
 ## Validation
 
-The backup service and the restore drill were run against a local boot of `compose.production.yaml` on 2026-12-03 (see PROGRESS.md, S29). A real off-host copy and a restore on the Azure VM need the VM (owner).
+The backup service and the restore drill were run against a local boot of `compose.production.yaml` on 2026-12-03 (see PROGRESS.md, S29). On the Droplet, the backup timer is installed (first run 03:17 UTC); the restore drill there is on the launch checklist. An off-host copy is an owner decision.

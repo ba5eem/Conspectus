@@ -121,6 +121,14 @@ Ask only when the work actually reaches the point of needing it:
 - **Native Excel (.xlsx) export is removed** from the product. JSON Lines (with the original payloads) is the primary raw telemetry format; CSV, GeoJSON and Parquet are provided for analysis and interoperability (spreadsheet tools open the CSV). This overrides the format list in Section 17 and the Excel mentions elsewhere.
 - Analytics, PDF reports and the complete archive must work for a full free-tier event, with live ingestion unaffected while they run (ADR 0035).
 
+### 0.14 Owner update (2026-12-03): hosting is DigitalOcean (supersedes §0.11)
+
+- Production runs on **one DigitalOcean Droplet** (Premium Intel, 1 vCPU / 2 GiB / 70 GB, about $16/month) to keep a portfolio project affordable. This overrides §0.11 and every Azure reference.
+- Capacity on that size: **one research event plus the public demo** (ADR 0038). Larger events use a reversible CPU/RAM-only resize.
+- `conspectus.cyclebyte.dev` is delegated from Squarespace to DigitalOcean DNS with NS records for the subdomain only; the rest of `cyclebyte.dev` stays at Squarespace. Wildcard certificate via Traefik DNS-01 with a DNS-scoped DigitalOcean token. Mail through Resend.
+- The owner authorized setting up and testing on the Droplet over SSH with a dedicated deploy key. Secrets are entered by the owner on the server; anything in the DigitalOcean, Squarespace or Resend consoles stays with the owner.
+- The owner approved pushing S19–S29 to GitHub as one pull request (#22, merge on green CI). Later pushes still need the owner's go-ahead under §0.12 unless the owner lifts it.
+
 ---
 
 ## Original Specification — CONSPECTUS Autonomous Product Development

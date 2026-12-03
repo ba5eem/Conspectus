@@ -42,7 +42,7 @@ scripts/cleanup.sh                         # remove ALL Conspectus containers, n
 
 - `apps/api`: Fastify control-plane API, REST/WebSocket ingestion, embedded MQTT broker (`mqtt.ts`), live push (`live.ts`), host routing (`hosts.ts`), shared `ingest-core.ts`, serves the built web app
 - `infrastructure/traefik`: reverse proxy config (dev, plus the production config used by `compose.production.yaml`)
-- `infrastructure/terraform`, `infrastructure/ansible`: Azure infrastructure (plan-only) and host preparation; runbook in DEPLOYMENT.md
+- `infrastructure/terraform`, `infrastructure/ansible`: DigitalOcean infrastructure (plan-only) and host preparation; runbook in DEPLOYMENT.md
 - `infrastructure/monitoring`: Prometheus config and alert rules, Grafana provisioning and dashboard (profile `monitoring`)
 - `apps/web`: Vite + React SPA (landing page, dashboard, map)
 - `services/orchestrator`: lifecycle loop, Docker provisioning and teardown, reconciliation

@@ -155,9 +155,11 @@ describe('WebSocket ingestion', () => {
     d4.send({ type: 'telemetry', ref: 'none', messages: [] });
     expect((await d4.next((f) => f.ref === 'none')).results[0].errors[0]).toMatch(/empty batch/);
 
-    // A frame above the 1 MiB limit closes the connection (1009 message too big); nothing is stored.
+    // A frame above the 1 MiB limit closes the connection (1009 message too big); nothing is stored. The server
+    // may close while the client is still writing the frame, in which case the client sees the reset (1006)
+    // before it reads the close frame; either way the connection is refused.
     d4.send({ type: 'telemetry', ref: 'huge', messages: [msg('huge-1', { pad: 'x'.repeat(1_100_000) })] });
-    expect((await d4.closed).code).toBe(1009);
+    expect([1009, 1006]).toContain((await d4.closed).code);
     expect(await stored(a, 'd4')).not.toContain('huge-1');
   });
 

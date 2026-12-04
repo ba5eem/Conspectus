@@ -147,7 +147,7 @@ struct EventView: View {
 
     private func start() async {
         let deliver: @MainActor (FeedUpdate) -> Void = { update in
-            if let s = update.state { state = s; updatedAt = update.at; frameOnce() }
+            if let s = update.state { state = s; updatedAt = update.at; if !source.isDemo { frameOnce() } }
             if let a = update.alerts { alerts = a }
             status = update.status
         }
@@ -171,7 +171,8 @@ struct EventView: View {
                 demo = d
                 schema = d.schema
                 fences = d.geofences
-                if !framed { center(on: d.center) }
+                // Demos keep their own view (the city around the devices), not a fit to the devices.
+                center(on: d.center)
             }
         }
     }

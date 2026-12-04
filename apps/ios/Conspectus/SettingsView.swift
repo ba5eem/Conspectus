@@ -12,7 +12,14 @@ enum Appearance: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
     var label: String { switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" } }
-    var scheme: ColorScheme? { switch self { case .system: nil; case .light: .light; case .dark: .dark } }
+    var style: UIUserInterfaceStyle { switch self { case .system: .unspecified; case .light: .light; case .dark: .dark } }
+
+    /// Applies the choice to every window of the app, including presented sheets.
+    @MainActor static func apply(_ a: Appearance) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = a.style }
+        }
+    }
 }
 
 enum MapStyleChoice: String, CaseIterable, Identifiable {

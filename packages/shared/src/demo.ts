@@ -24,7 +24,7 @@ const box = (lat: number, lon: number, dxm: number, dym: number, w: number, h: n
 };
 const r2 = (n: number, d = 2) => Number(n.toFixed(d));
 
-const D = { lat: 45.4044, lon: 12.3050 }; // Venice lagoon (issue #25)
+const D = { lat: 45.4399, lon: 12.3263 }; // Venice: the search area covers the city and the lagoon around it; the no-fly zone is St Mark's (issue #25)
 const E = { lat: 45.8326, lon: 6.8652 };
 const R = { lat: 51.4545, lon: -2.5879 };
 const S = { lat: 46.5197, lon: 8.0 };
@@ -32,7 +32,7 @@ const S = { lat: 46.5197, lon: 8.0 };
 export const DEMO_SCENARIOS: DemoScenario[] = [
   {
     id: 'drones', title: 'Drone search exercise',
-    description: 'Five drones search the Venice lagoon for a missing boat. Each mission they fly out to new sectors, sweep them in lanes, and one drone finds the target and circles it while the others continue. Batteries drain, a no-fly zone triggers geofence alerts and low-battery warnings send drones home.',
+    description: 'Five drones search the canals and lagoon of Venice for a missing boat. Each mission they fly out to new sectors, sweep them in lanes, and one drone finds the target and circles it while the others continue. Batteries drain, a no-fly zone over St Mark\'s triggers geofence alerts and low-battery warnings send drones home.',
     center: { ...D, zoom: 13 },
     schema: {
       fields: [

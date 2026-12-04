@@ -50,6 +50,7 @@ final class DemoE2ETests: XCTestCase {
         let status = app.descendants(matching: .any)["feed-status"].firstMatch
         let live = NSPredicate(format: "label CONTAINS 'Demo' AND label CONTAINS '5/5 reporting'")
         await fulfillment(of: [expectation(for: live, evaluatedWith: status)], timeout: 20)
+        try await Task.sleep(for: .seconds(6)) // let the map tiles load for the screenshot
         helper.snapAttach(app, "10-demo-map", to: self)
 
         app.buttons["devices"].tap()

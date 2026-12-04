@@ -53,7 +53,7 @@ struct SharingNow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(showEvent ? "Sharing with \(active.eventName)" : "Sharing your location as \(active.name)")
-                    .font(.subheadline.weight(.semibold)).lineLimit(1)
+                    .font(.subheadline.weight(.semibold)).lineLimit(2)
                 TimelineView(.periodic(from: .now, by: 5)) { ctx in
                     Text(detail(now: ctx.date)).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
                 }

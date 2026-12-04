@@ -25,7 +25,8 @@ describe('status page', () => {
       expect(c.uptime24h).toBeGreaterThan(0);
     }
     const text = JSON.stringify(s);
-    expect(text).not.toMatch(/api:|orchestrator:|postgres|redis|mailpit|172\.|10\.\d|version|\d+\.\d+\.\d+/i);
+    // Timestamps are removed first: "…:10.956Z" looked like a 10.x address whenever the clock read 10 seconds.
+    expect(text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '')).not.toMatch(/api:|orchestrator:|postgres|redis|mailpit|172\.|10\.\d|version|\d+\.\d+\.\d+/i);
   }, 120_000);
 
   it('shows operator notices and maintenance, publicly and without login', async () => {

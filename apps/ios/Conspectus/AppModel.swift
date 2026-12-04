@@ -11,6 +11,7 @@ final class AppModel {
     private(set) var server: Server
     private(set) var api: APIClient
     var auth: AuthService { AuthService(api: api) }
+    let sharer = LocationSharer()
 
     init() {
         #if DEBUG
@@ -24,6 +25,7 @@ final class AppModel {
         // UI tests start signed out: `-resetSession YES`.
         if UserDefaults.standard.bool(forKey: "resetSession") { api.tokens.save(nil) }
         #endif
+        sharer.attach { [unowned self] in self.api }
     }
 
     private static func client(for server: Server) -> APIClient {
@@ -39,22 +41,25 @@ final class AppModel {
         } catch {
             phase = .signedOut
         }
+        if case .signedIn = phase { await sharer.resume() } else { sharer.signedOut() }
     }
 
     func signedIn(_ user: User) { phase = .signedIn(user) }
 
     func signOut() async {
+        await sharer.stop()
         await auth.signOut()
         phase = .signedOut
     }
 
-    func accountDeleted() { phase = .signedOut }
+    func accountDeleted() { sharer.signedOut(); phase = .signedOut }
 
     #if DEBUG
     func use(_ server: Server) {
         guard server != self.server else { return }
         UserDefaults.standard.set(server.rawValue, forKey: "server")
         self.server = server
+        sharer.signedOut()
         api = Self.client(for: server)
         phase = .loading
         Task { await restore() }

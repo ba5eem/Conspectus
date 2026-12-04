@@ -13,6 +13,10 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let a = model.sharer.active {
+                    Section { SharingNow(active: a, lastSent: model.sharer.lastSent, pending: model.sharer.pending, showEvent: true) }
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
                 if let error {
                     Section { Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(Theme.alert) }
                 }

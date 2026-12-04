@@ -863,6 +863,7 @@ function TeamTab({ ev }: { ev: any }) {
         </tbody></table>
         {!owner && <p className="muted small">Only the owner can change the team.</p>}
         {msg && <p className="small" data-testid="team-msg">{msg}</p>}
+        <LocationSharing ev={ev} owner={owner} />
       </div>
       {owner && (
         <div>
@@ -879,6 +880,39 @@ function TeamTab({ ev }: { ev: any }) {
           <div className="card"><h3>Audit log</h3><ul className="recent small" data-testid="audit">{audit.map((a, i) => <li key={i}>{new Date(a.at).toLocaleString()} · {a.actor} · <code>{a.action}</code> {a.detail?.email ?? ''}{a.detail?.role ? ` (${a.detail.from ? `${a.detail.from} → ` : ''}${a.detail.role})` : ''}</li>)}</ul></div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Guest location sharing from the iPhone app (I3, ADR 0041): the owner's switch and who is sharing. */
+function LocationSharing({ ev, owner }: { ev: any; owner: boolean }) {
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const load = () => api.get(`/api/events/${ev.id}/location-shares`).then(setData, () => {});
+  useEffect(() => { load(); }, [ev.id]);
+  const toggle = async (allowed: boolean) => {
+    try {
+      const r = await api.patch(`/api/events/${ev.id}/location-shares`, { allowed });
+      setMsg(allowed ? 'Guests can share their location.' : `Location sharing is off${r.stopped ? `; stopped ${r.stopped} share${r.stopped === 1 ? '' : 's'}` : ''}.`);
+      load();
+    } catch (e) { setMsg(errorText(e)); }
+  };
+  if (!data) return null;
+  const active = data.shares.filter((s: any) => !s.stoppedAt);
+  return (
+    <div className="location-sharing" data-testid="location-sharing">
+      <h3>Phone location</h3>
+      <label className="check">
+        <input type="checkbox" checked={data.allowed} disabled={!owner} onChange={(e) => toggle(e.target.checked)} data-testid="location-allowed" />
+        People on the team can share their phone's location from the Conspectus iPhone app
+      </label>
+      <p className="muted small">Sharing is opt-in and each person can stop at any time. A phone appears as a device and sends a position at the event's reporting interval while the event is live. Positions already shared stay with the event until it is deleted. Turning this off stops every share.</p>
+      {active.length > 0 && (
+        <ul className="recent small" data-testid="location-shares">
+          {active.map((s: any) => <li key={s.deviceId}><strong>{s.name}</strong> · {s.email} · since {new Date(s.since).toLocaleTimeString()} · <code>{s.deviceId}</code></li>)}
+        </ul>
+      )}
+      {msg && <p className="small">{msg}</p>}
     </div>
   );
 }

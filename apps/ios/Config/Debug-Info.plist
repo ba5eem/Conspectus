@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Debug builds only: allow plain HTTP to the local development stack (conspectus.localhost:8080).
-     Release builds use the generated Info.plist with App Transport Security fully on. -->
+     Release builds use Config/Info.plist with App Transport Security fully on; keep UIBackgroundModes in step with it. -->
 <plist version="1.0">
 <dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>

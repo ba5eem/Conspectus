@@ -55,6 +55,7 @@ export function eventDto(ctx: Ctx, e: any, receipt?: any) {
     },
     template: e.template_name ? { name: e.template_name, appliedAt: e.template_applied_at ?? null } : null,
     visibility: e.visibility ?? 'private',
+    guestLocationSharing: e.guest_location_sharing ?? true,
     ...(e.visibility === 'public' ? { publicUrl: `${ctx.cfg.publicBaseUrl}/p/${e.slug}` } : {}),
     // Access settings are for the owner and administrators only (ADR 0018).
     ...((e.my_role ?? 'owner') !== 'observer' ? { access: { public: e.public_settings ?? { fields: [], alerts: false }, dashboardCidrs: e.dashboard_cidrs ?? [], ingestCidrs: e.ingest_cidrs ?? [], disclosure: disclosure(e) } } : {}),

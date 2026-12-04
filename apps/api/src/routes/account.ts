@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
 import { SESSION_COOKIE, requireUser } from './auth.ts';
+import { stopSharesFor } from './location.ts';
 
 /** Event states that still hold (or will hold) resources the owner is responsible for. */
 const OPEN_STATES = ['scheduled', 'provisioning', 'preflight', 'active', 'post_event', 'destroying'];
@@ -21,11 +22,13 @@ export function registerAccount(app: FastifyInstance, ctx: Ctx): void {
       throw new HttpError(409, 'owns_open_events', 'cancel or delete your scheduled and running events first',
         { events: open.map((e: any) => ({ id: e.id, name: e.name })) });
     }
+    await stopSharesFor(ctx, user.id);
     const mode = await ctx.sql.begin(async (tx) => {
       // The audit log stays (security record) but no longer names the person.
       await tx`UPDATE audit_log SET actor = ${`user:${user.id}`} WHERE actor = ${user.email}`;
       await tx`UPDATE audit_log SET detail = jsonb_set(detail, '{email}', '"(deleted account)"') WHERE detail->>'email' = ${user.email}`;
       await tx`DELETE FROM event_members WHERE email = ${user.email}`;
+      await tx`DELETE FROM location_shares WHERE user_id = ${user.id}`;
       await tx`DELETE FROM login_codes WHERE email = ${user.email}`;
       const [{ history }] = await tx`SELECT (EXISTS (SELECT 1 FROM events WHERE owner_id = ${user.id})
         OR EXISTS (SELECT 1 FROM deletion_receipts WHERE owner_id = ${user.id})) AS history`;

@@ -12,7 +12,7 @@ What the iPhone app needs for Apple's review, and the owner's steps. Submitting 
 | Privacy manifest | Done | `apps/ios/Conspectus/PrivacyInfo.xcprivacy` |
 | Privacy policy and terms links | Done | Settings → About; `https://conspectus.cyclebyte.dev/privacy`, `/terms` |
 | Location purpose string and background use explained | Done (I3) | Info.plist; the share sheet explains before asking |
-| No payments, ads or tracking | Done | Free forever (ADR 0042) |
+| No payments, ads or tracking | Done | Free, no pricing (ADR 0042) |
 | Export compliance | Done | `ITSAppUsesNonExemptEncryption = NO` (HTTPS only) |
 | App icon 1024 × 1024 | Done | `Assets.xcassets/AppIcon` |
 | VoiceOver labels and Dynamic Type | Done | Xcode accessibility audit at the largest text size: `ReviewE2ETests` |

@@ -116,7 +116,8 @@ final class ReviewE2ETests: XCTestCase {
         XCTAssertTrue(app.buttons["start-sharing"].waitForExistence(timeout: 5))
         try audit(app, "share sheet")
         helper.snapAttach(app, "review-3-share", to: self)
-        app.swipeDown(velocity: .fast)
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["share-location"].waitForExistence(timeout: 5))
 
         app.navigationBars.buttons.element(boundBy: 0).tap() // back to the event list
         XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))

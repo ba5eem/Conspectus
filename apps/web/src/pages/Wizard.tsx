@@ -199,7 +199,7 @@ export function CreateWizard({ templates, limits, onCreated, pickedDate }: { tem
           <div className="row wrap">
             {INTERVALS.filter(([v]) => v >= minInterval).map(([v, label]) => <button type="button" key={v} className={`chip${Number(f.expectedIntervalSeconds) === v ? ' on' : ''}`} aria-pressed={Number(f.expectedIntervalSeconds) === v} onClick={() => set('expectedIntervalSeconds', v)}>{label}</button>)}
           </div>
-          <p className="muted small">About {Math.round((Number(f.expectedDevices) * 3600) / Math.max(1, Number(f.expectedIntervalSeconds))).toLocaleString()} readings per hour. A device counts as offline after 3 missed reports. Conspectus accepts one reading per device every {minInterval} s at most (devices may buffer and upload later). Faster reporting: <a href="/pricing">Pricing</a>.</p>
+          <p className="muted small">About {Math.round((Number(f.expectedDevices) * 3600) / Math.max(1, Number(f.expectedIntervalSeconds))).toLocaleString()} readings per hour. A device counts as offline after 3 missed reports. Conspectus accepts one reading per device every {minInterval} s at most (devices may buffer and upload later). <a href="/free">Why these limits</a></p>
         </fieldset>
         <label>Telemetry fields<select value={f.schemaPreset} onChange={(e) => set('schemaPreset', e.target.value)} data-testid="schema-preset">
           <option value="">{template ? `Use the fields from “${template.name}”` : 'I’ll define fields later (Setup tab)'}</option>

@@ -106,7 +106,7 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
 
       <Section id="summary" title="In short">
         <Cards items={[
-          ['Minimal account data', 'An email address to sign you in. No passwords, no payment details, no advertising or analytics trackers.'],
+          ['Minimal account data', 'An email address to sign you in. No passwords, and no advertising or analytics trackers, on the website or in the iPhone app.'],
           ['Your research is yours', 'You own the telemetry your devices send. Conspectus processes it only to run your event and never sells or analyses it for its own purposes.'],
           ['Deleted on schedule', 'Each event’s environment, including all its research data, is destroyed 48 hours after the event ends, with a signed receipt.'],
         ]} />
@@ -191,7 +191,7 @@ export function TermsPage({ signedIn }: { signedIn?: boolean }) {
       </Section>
 
       <Section id="use" title="2. Acceptable use" band>
-        <p className="site-prose">Use the service lawfully and for legitimate research, engineering, teaching or field work. Don't track people without the consent or legal authority you need, don't try to access other events, accounts or the infrastructure, don't get around limits or quotas, and don't rely on the service for safety-critical or emergency purposes. Keep your device tokens confidential. Limits for the beta are listed on the <A to="/pricing">pricing page</A> and may change.</p>
+        <p className="site-prose">Use the service lawfully and for legitimate research, engineering, teaching or field work. Don't track people without the consent or legal authority you need, don't try to access other events, accounts or the infrastructure, don't get around limits or quotas, and don't rely on the service for safety-critical or emergency purposes. Keep your device tokens confidential. The limits are listed on the <A to="/free">free forever page</A> and may change.</p>
       </Section>
 
       <Section id="data" title="3. Your data and your responsibilities">

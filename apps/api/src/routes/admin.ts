@@ -206,7 +206,7 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     await wake();
     return { ok: true };
   });
-  /** Product tier of one event (ADR 0034). Only offered tiers; paid tiers are "coming soon" and can't be assigned. */
+  /** Product tier of one event (ADR 0034). There are no paid tiers (ADR 0042). */
   app.put('/api/admin/events/:id/tier', async (req) => {
     const admin = await requireAdmin(req);
     const { tier } = parseBody(z.object({ tier: z.enum(['free', 'internal']) }), req.body);

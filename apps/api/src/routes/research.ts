@@ -100,7 +100,7 @@ export async function loadAlerts(db: any, status?: string, id?: number) {
 const newDeviceToken = () => `cxd_${randomToken(24)}`;
 
 /**
- * Creates a device with a fresh credential, enforcing the free-beta device cap under a lock (S20).
+ * Creates a device with a fresh credential, enforcing the device cap under a lock (S20).
  * Shared by manual and CSV registration and by self-enrollment (S22). Returns the token once.
  */
 export async function createDevice(ctx: Ctx, db: any, d: z.output<typeof deviceSchema>, opts: { enrolledVia?: string; groupId?: string | null; beforeInsert?: (tx: any) => Promise<void> } = {}) {
@@ -108,10 +108,10 @@ export async function createDevice(ctx: Ctx, db: any, d: z.output<typeof deviceS
   const token = newDeviceToken();
   const max = ctx.cfg.beta.maxDevicesPerEvent;
   const row = await db.begin(async (tx: any) => {
-    // Free beta (SPEC §4): at most N active (non-revoked) devices per event, checked under a lock.
+    // Standard limits (SPEC §4): at most N active (non-revoked) devices per event, checked under a lock.
     await tx`SELECT pg_advisory_xact_lock(7101)`;
     const [{ n }] = await tx`SELECT count(*)::int AS n FROM devices WHERE revoked_at IS NULL`;
-    if (n >= max) throw new HttpError(409, 'beta_limit', `the free beta allows at most ${max} active devices per event (revoke unused devices to free a slot)`, { limit: 'devices', max });
+    if (n >= max) throw new HttpError(409, 'beta_limit', `events can have at most ${max} active devices (revoke unused devices to free a slot)`, { limit: 'devices', max });
     if (opts.beforeInsert) await opts.beforeInsert(tx);
     const [r] = await tx`
       INSERT INTO devices (device_key, name, description, token_hash, token_prefix, manual_lat, manual_lon, dev_eui, expected_interval_seconds, enrolled_via)
@@ -195,7 +195,7 @@ export function registerResearch(app: FastifyInstance, ctx: Ctx): void {
     const [{ active }] = await db`SELECT count(*)::int AS active FROM devices WHERE revoked_at IS NULL`;
     const max = ctx.cfg.beta.maxDevicesPerEvent;
     if (active + rows.length - 1 > max) {
-      throw new HttpError(409, 'beta_limit', `this upload would give the event ${active + rows.length - 1} active devices; the free beta allows at most ${max}`, { limit: 'devices', max, active });
+      throw new HttpError(409, 'beta_limit', `this upload would give the event ${active + rows.length - 1} active devices; events can have at most ${max}`, { limit: 'devices', max, active });
     }
     const created: { deviceId: string; token: string }[] = [];
     const errors: { line: number; error: string }[] = [];

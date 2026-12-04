@@ -21,7 +21,7 @@ Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface),
 
 | Actor | Capability | Trust |
 |---|---|---|
-| Anonymous internet user | Landing, status, pricing, public event pages, demo, sign-in endpoints, ingestion endpoints (without valid tokens) | Untrusted |
+| Anonymous internet user | Landing, status, the free-forever page, public event pages, demo, sign-in endpoints, ingestion endpoints (without valid tokens) | Untrusted |
 | Device / gateway / LoRaWAN network server | Holds one device or integration token | Untrusted input, authenticated identity for one event |
 | Researcher (event owner) | Their own events | Trusted for their events only |
 | Collaborator (admin / observer) | Events they were invited to, by role | Trusted per role |

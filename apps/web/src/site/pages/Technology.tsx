@@ -69,7 +69,7 @@ export function TechnologyPage({ signedIn }: { signedIn?: boolean }) {
           ['Why a container per event?', 'Dedicated PostGIS, worker, network, volume', 'About 145 MiB idle per event', 'Isolation by construction and deletion you can verify resource by resource'],
           ['Why embed the MQTT broker?', 'Aedes inside the API', 'MQTT shares a process with HTTP', 'An acknowledgement that means the data is stored; one credential store'],
           ['Why snapshots, not deltas, for live push?', 'Throttled full snapshots', 'Larger frames', 'No ordering or resync logic; a snapshot is a few kB at tens of devices'],
-          ['Why one server?', 'Single Droplet, one research event plus demo', 'Limited concurrency; single point of failure', 'About $16 a month, sized from measured memory, resizable for larger events'],
+          ['Why one server?', 'Single Droplet, one research event plus demo', 'Limited concurrency; single point of failure', 'A small server sized from measured memory, resizable for larger events'],
         ]} />
       </Section>
 

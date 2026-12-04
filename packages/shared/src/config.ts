@@ -38,7 +38,7 @@ export interface Config {
   eventDbImage: string;
   eventWorkerImage: string;
   orchestratorIntervalMs: number;
-  /** Free-beta limits (SPEC §4), enforced on the server. */
+  /** Standard limits for every account (SPEC §4, ADR 0042), enforced on the server. The key keeps its historical name. */
   beta: { maxLiveSeconds: number; maxDevicesPerEvent: number; maxOverlappingEventsPerAccount: number };
   /** Basic ingestion protection (S20): messages per 10 s window, per device and per event. */
   ingestLimits: { perDevicePer10s: number; perEventPer10s: number };

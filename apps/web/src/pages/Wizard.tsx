@@ -41,7 +41,7 @@ export function CreateWizard({ templates, limits, onCreated, pickedDate }: { tem
   const [note, setNote] = useState<{ field: string; text: string } | null>(null);
   const set = (k: string, v: any) => setF((x) => ({ ...x, [k]: v }));
 
-  /** Start changes keep the event length (at most the beta's live limit); past starts move to the earliest start. */
+  /** Start changes keep the event length (at most the live limit); past starts move to the earliest start. */
   function setStart(value: string) {
     if (!value) return;
     let start = new Date(value);
@@ -53,13 +53,13 @@ export function CreateWizard({ templates, limits, onCreated, pickedDate }: { tem
     });
     setNote(msg ? { field: 'start', text: msg } : null);
   }
-  /** Ends beyond the free beta's live limit are capped, with a pointer to pricing (issue #27). */
+  /** Ends beyond the live limit are capped, with a pointer to the limits page (issue #27). */
   function setEnd(value: string) {
     if (!value) return;
     const start = new Date(f.startsAt).getTime();
     let end = new Date(value).getTime();
     let msg = '';
-    if (end - start > maxLiveH * HOUR) { end = start + maxLiveH * HOUR; msg = `Free beta events run for up to ${fmtDuration(maxLiveH)}, so the end was set to ${fmtDuration(maxLiveH)} after the start.`; }
+    if (end - start > maxLiveH * HOUR) { end = start + maxLiveH * HOUR; msg = `Events run for up to ${fmtDuration(maxLiveH)}, so the end was set to ${fmtDuration(maxLiveH)} after the start.`; }
     else if (end <= start) { end = start + HOUR; msg = 'The end must be after the start.'; }
     set('endsAt', toLocalInput(new Date(end)));
     setNote(msg ? { field: 'end', text: msg } : null);
@@ -102,8 +102,8 @@ export function CreateWizard({ templates, limits, onCreated, pickedDate }: { tem
       case 'Schedule': return cap && !cap.available ? cap.problems : liveHours <= 0 ? ['The end must be after the start.'] : new Date(f.startsAt).getTime() < Date.now() ? ['The start can’t be in the past.'] : [];
       case 'Devices & data': return [
         (Number(f.expectedDevices) < 1 || !Number.isFinite(Number(f.expectedDevices))) && 'Expect at least one device.',
-        f.expectedDevices > maxDevices && `The free beta allows ${maxDevices} devices.`,
-        Number(f.expectedIntervalSeconds) < minInterval && `The free beta allows one reading per device every ${minInterval} s. Faster reporting is planned for paid tiers (see Pricing).`,
+        f.expectedDevices > maxDevices && `Events can have up to ${maxDevices} devices.`,
+        Number(f.expectedIntervalSeconds) < minInterval && `Conspectus allows one reading per device every ${minInterval} s.`,
       ].filter(Boolean) as string[];
       case 'Access': return f.inviteEmail ? ['Add or clear the collaborator email first.'] : [];
       default: return [];
@@ -164,9 +164,9 @@ export function CreateWizard({ templates, limits, onCreated, pickedDate }: { tem
             const on = Math.abs(liveHours - h) < 0.01;
             return <button type="button" key={h} className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { set('endsAt', toLocalInput(new Date(new Date(f.startsAt).getTime() + h * HOUR))); setNote(null); }}>{fmtDuration(h)}</button>;
           })}
-          <span className="muted small">Free beta: up to {fmtDuration(maxLiveH)} live. Longer studies: <a href="/pricing">Pricing</a>.</span>
+          <span className="muted small">Up to {fmtDuration(maxLiveH)} live. <a href="/free">Why these limits</a></span>
         </div>
-        {note && <p className="small notice-inline" role="status" data-testid="schedule-note">{note.text}{note.field === 'end' && <> <a href="/pricing">See pricing</a></>}</p>}
+        {note && <p className="small notice-inline" role="status" data-testid="schedule-note">{note.text}{note.field === 'end' && <> <a href="/free">Why these limits</a></>}</p>}
         <p className="muted small">Times are in your browser's zone; the dashboard shows them in the event zone. Preflight is for connecting and testing devices; data measured then is marked as test data. After the end you have {limits?.maxPostEventHours ?? 48} h to analyse and export before the environment is destroyed.</p>
         <div className={`capacity ${cap ? (cap.available ? 'ok' : 'bad') : ''}`} data-testid="capacity-check" role="status">
           {!cap ? 'Checking capacity…' : cap.available
@@ -191,15 +191,15 @@ export function CreateWizard({ templates, limits, onCreated, pickedDate }: { tem
           <div className="row wrap">
             {DEVICE_PRESETS.filter((n) => n <= maxDevices).map((n) => <button type="button" key={n} className={`chip${Number(f.expectedDevices) === n ? ' on' : ''}`} aria-pressed={Number(f.expectedDevices) === n} onClick={() => set('expectedDevices', n)}>{n}</button>)}
             <label className="inline-num">Other<input type="number" min={1} max={maxDevices} value={f.expectedDevices}
-              onChange={(e) => { const n = Number(e.target.value); set('expectedDevices', Math.min(n, maxDevices)); setNote(n > maxDevices ? { field: 'devices', text: `The free beta allows up to ${maxDevices} devices per event.` } : null); }} aria-label="Expected devices" /></label>
+              onChange={(e) => { const n = Number(e.target.value); set('expectedDevices', Math.min(n, maxDevices)); setNote(n > maxDevices ? { field: 'devices', text: `Events can have up to ${maxDevices} devices.` } : null); }} aria-label="Expected devices" /></label>
           </div>
-          {note?.field === 'devices' && <p className="small notice-inline" role="status">{note.text} More devices: <a href="/pricing">Pricing</a>.</p>}
+          {note?.field === 'devices' && <p className="small notice-inline" role="status">{note.text} <a href="/free">Why these limits</a></p>}
         </fieldset>
         <fieldset className="pick" data-testid="interval-pick"><legend>Each device reports every</legend>
           <div className="row wrap">
             {INTERVALS.filter(([v]) => v >= minInterval).map(([v, label]) => <button type="button" key={v} className={`chip${Number(f.expectedIntervalSeconds) === v ? ' on' : ''}`} aria-pressed={Number(f.expectedIntervalSeconds) === v} onClick={() => set('expectedIntervalSeconds', v)}>{label}</button>)}
           </div>
-          <p className="muted small">About {Math.round((Number(f.expectedDevices) * 3600) / Math.max(1, Number(f.expectedIntervalSeconds))).toLocaleString()} readings per hour. A device counts as offline after 3 missed reports. The free beta accepts one reading per device every {minInterval} s at most (devices may buffer and upload later). Faster reporting: <a href="/pricing">Pricing</a>.</p>
+          <p className="muted small">About {Math.round((Number(f.expectedDevices) * 3600) / Math.max(1, Number(f.expectedIntervalSeconds))).toLocaleString()} readings per hour. A device counts as offline after 3 missed reports. Conspectus accepts one reading per device every {minInterval} s at most (devices may buffer and upload later). Faster reporting: <a href="/pricing">Pricing</a>.</p>
         </fieldset>
         <label>Telemetry fields<select value={f.schemaPreset} onChange={(e) => set('schemaPreset', e.target.value)} data-testid="schema-preset">
           <option value="">{template ? `Use the fields from “${template.name}”` : 'I’ll define fields later (Setup tab)'}</option>

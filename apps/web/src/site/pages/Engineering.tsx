@@ -157,7 +157,7 @@ export function EngineeringPage({ signedIn }: { signedIn?: boolean }) {
           ['Database NOTIFY for live push', 'Polling or Redis pub/sub', 'No new network path out of an event', <Adr n="0010" />],
           ['Wildcard certificate, host routing in the API', 'Per-event routes and certificates', 'Events need no DNS or certificate changes', <Adr n="0011" />],
           ['Vite + React SPA served by the API', 'Next.js', 'Saves an estimated 300+ MB of memory', <Adr n="0004" />],
-          ['Single Droplet, one event plus demo', 'Larger VM or Kubernetes', 'Measured fit at about $16 a month', <Adr n="0038" />],
+          ['Single Droplet, one event plus demo', 'Larger VM or Kubernetes', 'Sized from measured memory', <Adr n="0038" />],
         ]} />
         <Note title="Read the source">Architecture: <a href={`${REPO}/blob/main/ARCHITECTURE.md`} rel="noreferrer">ARCHITECTURE.md</a> · all decisions: <a href={`${REPO}/tree/main/docs/adr`} rel="noreferrer">docs/adr</a> · the story, including what went wrong: <a href={`${REPO}/blob/main/docs/CASE-STUDY.md`} rel="noreferrer">case study</a>.</Note>
       </Section>

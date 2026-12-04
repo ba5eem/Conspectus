@@ -131,10 +131,10 @@ export async function acceptedCount(eventId: string, db: Sql): Promise<number> {
   return n;
 }
 
-/** Public pricing page, linked from tier-limit refusals. */
-let pricingUrl = '/pricing';
-export function setPricingUrl(url: string): void { pricingUrl = url; }
-export const getPricingUrl = () => pricingUrl;
+/** Public page explaining the limits (ADR 0042), linked from limit refusals. */
+let limitsUrl = '/free';
+export function setLimitsUrl(url: string): void { limitsUrl = url; }
+export const getLimitsUrl = () => limitsUrl;
 
 /**
  * Tier minimum reporting interval (S27 follow-up, ADR 0034), by MEASUREMENT time: a reading is refused when
@@ -170,7 +170,7 @@ async function refuseTooFrequent(ev: any, db: Sql, device: DeviceIdentity, toIns
   }
   if (!refused.size) return;
   const tier = tierOf(ev.tier);
-  const msg = `reading is less than ${min} s after another reading from this device; the ${tier.label.toLowerCase()} allows one reading per device every ${min} s (by measurement time). Faster reporting: ${pricingUrl}`;
+  const msg = `reading is less than ${min} s after another reading from this device; Conspectus allows one reading per device every ${min} s (by measurement time). Why: ${limitsUrl}`;
   for (let k = toInsert.length - 1; k >= 0; k--) {
     const t = toInsert[k];
     if (!refused.has(t.idx)) continue;

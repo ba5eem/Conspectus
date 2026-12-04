@@ -54,17 +54,17 @@ export function AboutPage({ signedIn }: { signedIn?: boolean }) {
         </div>
       </Section>
 
-      <Section id="product" title="A product, in a free public beta" band>
+      <Section id="product" title="Free forever, built for people" band>
         <div className="site-prose">
-          <p>Conspectus is a commercial research platform, currently offered as a free public beta on <A to="/pricing">clearly stated limits</A> (up to 100 devices, three days of live operation, 48 hours of analysis). The beta exists to learn what researchers need and what it costs to run. Paid plans with faster reporting, longer studies and institutional workspaces are planned and marked as coming soon; nothing is sold today.</p>
+          <p>Conspectus is built for people, not profit. It is free forever, with no ads, no tracking, no subscriptions and no in-app purchases. To share one server fairly, every account has the same <A to="/free">clearly stated limits</A> (up to 100 devices, three days of live operation, 48 hours of analysis).</p>
           <p>It is developed by <a href={CYCLEBYTE} rel="noreferrer">Cyclebyte</a>. The source code is public, so researchers and their institutions can review exactly how their data is handled.</p>
         </div>
       </Section>
 
       <Section id="vision" title="Where it is going">
         <Cards items={[
-          ['Longer, larger studies', 'Faster reporting intervals, more devices and extended retention for paid tiers.'],
-          ['Institutional workspaces', 'Shared templates, roles and budgets for labs and departments.'],
+          ['Longer, larger studies', 'Faster reporting, more devices and longer retention, as capacity allows: free for everyone.'],
+          ['Institutional workspaces', 'Shared templates and roles for labs and departments.'],
           ['More capacity', 'The orchestrator already works from desired state; placing event stacks across several hosts is the natural next step.'],
           ['Field-validated integrations', 'Hardware-validated firmware examples and live LoRaWAN network server testing.'],
         ]} cols={2} />
@@ -163,8 +163,8 @@ export function ContactPage({ signedIn }: { signedIn?: boolean }) {
             <p><a href={`${REPO}/issues`} rel="noreferrer">GitHub issues</a></p>
           </div>
           <div className="site-card">
-            <h3>Commercial partnerships</h3>
-            <p>Institutions, labs and companies interested in dedicated capacity, integrations or future plans can reach out on LinkedIn.</p>
+            <h3>Research partnerships</h3>
+            <p>Institutions and labs interested in integrations or collaborating on research can reach out on LinkedIn.</p>
             <p><a href={LINKEDIN} rel="noreferrer">LinkedIn</a></p>
           </div>
           <div className="site-card">
@@ -183,7 +183,7 @@ export function ContactPage({ signedIn }: { signedIn?: boolean }) {
             <p><A to="/status">Status page</A></p>
           </div>
         </div>
-        <Note title="About response times">This is a free beta run by a small team. There is no support service level; replies are best effort.</Note>
+        <Note title="About response times">Conspectus is free and run by a small team. There is no support service level; replies are best effort.</Note>
       </Section>
     </SitePage>
   );

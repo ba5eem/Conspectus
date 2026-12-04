@@ -1,7 +1,7 @@
 # Progress
 
 **Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44), I1 (#45), I2 (#46) merged and deployed (672ce00); owner signed in on their iPhone. I2b (#47) and the owner's fixes (#48) merged.
-**Next task:** I4 review readiness. I3 merged (#49), deployed, and confirmed on the owner's iPhone (2026-12-04). I3b push notifications dropped by the owner. Website fix in flight: delete geofences and markers from the map (#50).
+**Next task:** Free forever (SPEC §0.16, ADR 0042) on branch free-forever: code and docs done, tests and PR next. Then I4 review readiness (owner: "wait on that" until free forever ships).
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 

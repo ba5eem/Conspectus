@@ -5,12 +5,13 @@ import { BenchmarksPage } from './pages/Benchmarks';
 import { PrivacyPage, SecurityPage, TermsPage } from './pages/Trust';
 import { DocsPage } from './pages/Docs';
 import { UseCasesPage } from './pages/UseCases';
+import { FreePage } from './pages/Free';
 
 /** Public website pages (S32), loaded as one lazy chunk so the app shell stays small. */
 const PAGES: Record<string, (p: { signedIn?: boolean }) => React.ReactElement> = {
   '/about': AboutPage, '/engineering': EngineeringPage, '/technology': TechnologyPage, '/benchmarks': BenchmarksPage,
   '/security': SecurityPage, '/privacy': PrivacyPage, '/terms': TermsPage, '/docs': DocsPage, '/use-cases': UseCasesPage,
-  '/hire': HirePage, '/contact': ContactPage,
+  '/hire': HirePage, '/contact': ContactPage, '/free': FreePage,
 };
 export const SITE_ROUTES = Object.keys(PAGES);
 

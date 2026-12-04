@@ -82,7 +82,7 @@ export function SecurityPage({ signedIn }: { signedIn?: boolean }) {
           <li>No certification or compliance audit (such as SOC 2 or ISO 27001) has been performed.</li>
           <li>Deleted data is removed, not forensically erased.</li>
           <li>Anyone with administrative access to the server itself could read data on it; access to the server is tightly restricted.</li>
-          <li>The service runs on a single server during the beta; there is no dedicated DDoS protection beyond the hosting provider's network.</li>
+          <li>The service runs on a single server; there is no dedicated DDoS protection beyond the hosting provider's network.</li>
         </ul>
       </Section>
 
@@ -95,12 +95,12 @@ export function SecurityPage({ signedIn }: { signedIn?: boolean }) {
 
 /* ---------------------------------------------------------------- Privacy */
 
-const UPDATED = '3 December 2026';
+const UPDATED = '4 December 2026';
 
 export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
   return (
     <SitePage path="/privacy" signedIn={signedIn} eyebrow="Privacy" title="Privacy"
-      lede={<p>What Conspectus collects, why, how long it keeps it, and how your research data is exported and deleted. This page describes how the software actually behaves during the free beta. Last updated {UPDATED}.</p>}>
+      lede={<p>What Conspectus collects, why, how long it keeps it, and how your research data is exported and deleted. This page describes how the software actually behaves. Last updated {UPDATED}.</p>}>
       <Note title="About this notice">This notice describes how the service actually behaves. It has not been reviewed by a lawyer, and it makes no claim of compliance with any specific privacy law or regulation.</Note>
       <Toc items={[['summary', 'Summary'], ['collect', 'What is collected'], ['research', 'Research data'], ['public', 'Public and private events'], ['retention', 'Retention and deletion'], ['third', 'Service providers'], ['browser', 'Cookies and storage'], ['rights', 'Your choices'], ['changes', 'Changes']]} />
 
@@ -184,10 +184,10 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
 
 export function TermsPage({ signedIn }: { signedIn?: boolean }) {
   return (
-    <SitePage path="/terms" signedIn={signedIn} eyebrow="Legal" title="Terms of Service: free public beta"
+    <SitePage path="/terms" signedIn={signedIn} eyebrow="Legal" title="Terms of Service"
       lede={<p>By using Conspectus you agree to these terms. Last updated {UPDATED}.</p>}>
       <Section id="service" title="1. The service">
-        <p className="site-prose">Conspectus is a Cyclebyte project that provides temporary environments for collecting, viewing, analysing and exporting IoT telemetry during research events. It is offered free of charge as a public beta. Plans described as "coming soon" are not offers. The source code is licensed separately under the Apache License 2.0; these terms cover the hosted service.</p>
+        <p className="site-prose">Conspectus is a Cyclebyte project that provides temporary environments for collecting, viewing, analysing and exporting IoT telemetry during research events. It is free: there are no fees, subscriptions, ads or in-app purchases. The source code is licensed separately under the Apache License 2.0; these terms cover the hosted service.</p>
       </Section>
 
       <Section id="use" title="2. Acceptable use" band>
@@ -202,7 +202,7 @@ export function TermsPage({ signedIn }: { signedIn?: boolean }) {
       </Section>
 
       <Section id="availability" title="4. Availability, changes and suspension" band>
-        <p className="site-prose">The beta has no availability commitment. It may be interrupted, changed, limited or ended at any time. Accounts or events that break these terms or put the service or other users at risk may be suspended or removed. You can stop using the service at any time.</p>
+        <p className="site-prose">The service has no availability commitment. It may be interrupted, changed, limited or ended at any time. Accounts or events that break these terms or put the service or other users at risk may be suspended or removed. You can stop using the service at any time.</p>
       </Section>
 
       <Section id="liability" title="5. No warranty and limitation of liability">
@@ -213,7 +213,7 @@ export function TermsPage({ signedIn }: { signedIn?: boolean }) {
       </Section>
 
       <Section id="changes" title="6. Changes" band>
-        <p className="site-prose">These terms may be updated as the beta evolves; continuing to use the service means you accept the current version. Questions: see <A to="/contact">contact</A>.</p>
+        <p className="site-prose">These terms may be updated as the service evolves; continuing to use the service means you accept the current version. Questions: see <A to="/contact">contact</A>.</p>
       </Section>
     </SitePage>
   );

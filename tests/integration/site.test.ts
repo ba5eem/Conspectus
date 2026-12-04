@@ -31,9 +31,19 @@ describe('public website pages', () => {
     expect(await (await fetch(`${API}/docs?x=1#y`)).text()).toContain('<title>Developer documentation · Conspectus</title>');
   });
 
+  it('has no pricing: /pricing redirects to the free-forever page (ADR 0042)', async () => {
+    const r = await fetch(`${API}/pricing`, { redirect: 'manual' });
+    expect(r.status).toBe(301);
+    expect(r.headers.get('location')).toBe('/free');
+    const free = await (await fetch(`${API}/free`)).text();
+    expect(free).toContain('<title>Free forever · Conspectus</title>');
+    const sitemap = await (await fetch(`${API}/sitemap.xml`)).text();
+    expect(sitemap).not.toContain('/pricing<');
+  });
+
   it('lists public pages in the sitemap and robots.txt, never private ones', async () => {
     const sitemap = await (await fetch(`${API}/sitemap.xml`)).text();
-    for (const p of [...NEW_PAGES, '/pricing', '/demo', '/status']) expect(sitemap, p).toMatch(new RegExp(`<loc>[^<]+${p}</loc>`));
+    for (const p of [...NEW_PAGES, '/free', '/demo', '/status']) expect(sitemap, p).toMatch(new RegExp(`<loc>[^<]+${p}</loc>`));
     for (const p of ['/app', '/admin', '/login', '/p/']) expect(sitemap).not.toContain(`${p}<`);
     const robots = await (await fetch(`${API}/robots.txt`)).text();
     for (const p of NEW_PAGES) expect(robots).toContain(`Allow: ${p}\n`);
@@ -56,6 +66,6 @@ describe('public website pages', () => {
     const chunks = [...main.matchAll(/["'`]\.\/(site-[\w-]+\.js)["'`]/g)].map((m) => `/assets/${m[1]}`);
     expect(chunks.length, 'site pages are a separate lazy chunk').toBeGreaterThan(0);
     const js = main + (await Promise.all([...new Set(chunks)].map(async (c) => (await fetch(`${API}${c}`)).text()))).join('\n');
-    for (const text of ['Measured, not assumed.', 'Hire Baseem', 'Terms of Service: free public beta', 'Connect your devices.', 'No warranty and limitation of liability']) expect(js, text).toContain(text);
+    for (const text of ['Measured, not assumed.', 'Hire Baseem', 'Terms of Service', 'Connect your devices.', 'No warranty and limitation of liability']) expect(js, text).toContain(text);
   });
 });

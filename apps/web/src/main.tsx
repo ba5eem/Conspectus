@@ -17,14 +17,13 @@ import { EventPage } from './pages/EventPage';
 import { PublicEvent } from './pages/PublicEvent';
 import { AdminPage } from './pages/Admin';
 import { StatusPage } from './pages/Status';
-import { PricingPage } from './pages/Pricing';
 import { DemoList, DemoViewer } from './pages/Demo';
 import { FeedbackButton } from './Feedback';
 import { usePageMeta } from './site/Site';
 
 const SiteRouter = lazy(() => import('./site/index'));
 /** Public website pages (S32); keep in sync with site/index.tsx. */
-const SITE_PATHS = new Set(['/about', '/engineering', '/technology', '/benchmarks', '/security', '/privacy', '/terms', '/docs', '/use-cases', '/hire', '/contact']);
+const SITE_PATHS = new Set(['/about', '/engineering', '/technology', '/benchmarks', '/security', '/privacy', '/terms', '/docs', '/use-cases', '/hire', '/contact', '/free']);
 
 export interface User { id: string; email: string; platformAdmin?: boolean }
 
@@ -123,7 +122,7 @@ function App() {
   if (path === '/' || path === '') return <Landing signedIn={!!user} />;
   if (SITE_PATHS.has(path)) return <Suspense fallback={<div className="center muted">Loading…</div>}><SiteRouter path={path} signedIn={!!user} /></Suspense>;
   if (path === '/status') return <StatusPage />;
-  if (path === '/pricing') return <PricingPage />;
+  if (path === '/pricing') { queueMicrotask(() => { history.replaceState(null, '', '/free'); dispatchEvent(new PopStateEvent('popstate')); }); return null; }
   if (path === '/demo') return <DemoList />;
   const demo = path.match(/^\/demo\/([a-z-]{3,30})$/);
   if (demo) return <DemoViewer id={demo[1]} />;

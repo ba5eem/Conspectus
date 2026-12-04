@@ -19,11 +19,11 @@ import { checkReservationAbuse, reservedPer10s, suggestAlternatives } from '../c
 import { assertReportingInterval } from '../tierlimits.ts';
 import { minIntervalFor, tierOf } from '#shared/tiers.ts';
 
-/** Free-beta limits shown to researchers (SPEC §4); the same values are enforced above. */
+/** Limits shown to researchers (SPEC §4, ADR 0042); the same values are enforced above. */
 export const betaLimits = (ctx: Ctx) => ({
   maxDevicesPerEvent: ctx.cfg.beta.maxDevicesPerEvent,
   minReportIntervalSeconds: minIntervalFor('free'),
-  pricingUrl: `${ctx.cfg.publicBaseUrl}/pricing`,
+  limitsUrl: `${ctx.cfg.publicBaseUrl}/free`,
   maxPreflightDays: MAX_PREFLIGHT_SECONDS / 86400,
   maxLiveHours: ctx.cfg.beta.maxLiveSeconds / 3600,
   maxPostEventHours: DEFAULT_POST_EVENT_SECONDS / 3600,
@@ -104,15 +104,15 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     if (b.startsAt.getTime() < now - 5 * 60_000) throw new HttpError(400, 'invalid_schedule', 'startsAt must not be in the past');
     if (b.endsAt <= b.startsAt) throw new HttpError(400, 'invalid_schedule', 'endsAt must be after startsAt');
     if ((b.endsAt.getTime() - b.startsAt.getTime()) / 1000 > MAX_EVENT_DURATION_SECONDS) throw new HttpError(400, 'invalid_schedule', 'events can last at most 31 days');
-    // Free beta (SPEC §4): live operation is limited (default 3 days) and so is the device count.
+    // Standard limits (SPEC §4, ADR 0042): live operation is limited (default 3 days) and so is the device count.
     const beta = ctx.cfg.beta;
     if ((b.endsAt.getTime() - b.startsAt.getTime()) / 1000 > beta.maxLiveSeconds) {
-      throw new HttpError(400, 'beta_limit', `the free beta allows at most ${Math.round(beta.maxLiveSeconds / 3600)} hours of live operation`, { limit: 'live_duration', maxHours: beta.maxLiveSeconds / 3600 });
+      throw new HttpError(400, 'beta_limit', `events can run for at most ${Math.round(beta.maxLiveSeconds / 3600)} hours of live operation`, { limit: 'live_duration', maxHours: beta.maxLiveSeconds / 3600 });
     }
     if (b.expectedDevices > beta.maxDevicesPerEvent) {
-      throw new HttpError(400, 'beta_limit', `the free beta allows at most ${beta.maxDevicesPerEvent} devices per event`, { limit: 'devices', max: beta.maxDevicesPerEvent });
+      throw new HttpError(400, 'beta_limit', `events can have at most ${beta.maxDevicesPerEvent} devices`, { limit: 'devices', max: beta.maxDevicesPerEvent });
     }
-    // New events are free-beta events; operators can move an event to another tier (ADR 0034).
+    // New events get the standard limits; operators can move an event to another tier (ADR 0034).
     assertReportingInterval('free', b.expectedIntervalSeconds);
     // Short windows in seconds are a development/test affordance only.
     if ((b.preflightSeconds !== undefined || b.postEventSeconds !== undefined) && !ctx.cfg.devFastLifecycle) {
@@ -135,7 +135,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
         const [{ mine }] = await tx`SELECT count(*)::int AS mine FROM events WHERE owner_id = ${user.id} AND state <> 'destroyed'`;
         if (mine >= platform.eventsPerOwner) throw new HttpError(403, 'quota_exceeded', `you can have at most ${platform.eventsPerOwner} events at a time`);
       }
-      // Free beta (SPEC §4): one provisioned event per account at a time (lifecycle windows may not overlap).
+      // Standard limits (SPEC §4): one provisioned event per account at a time (lifecycle windows may not overlap).
       const [quotaRow] = await tx`SELECT event_quota FROM users WHERE id = ${user.id}`;
       const accountLimit = quotaRow?.event_quota ?? beta.maxOverlappingEventsPerAccount;
       if (accountLimit > 0) {
@@ -204,7 +204,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       ...(platform.eventCreationPaused ? ['Event creation is paused by the platform operator.'] : []),
       ...(n >= max ? [`Platform capacity is full for this window (${n} of ${max} environments reserved).`] : []),
       ...(accountLimit > 0 && own >= accountLimit ? [`Your account already holds ${own} event(s) overlapping this window (limit ${accountLimit}).`] : []),
-      ...(liveHours > ctx.cfg.beta.maxLiveSeconds / 3600 ? [`The free beta allows at most ${ctx.cfg.beta.maxLiveSeconds / 3600} hours of live operation.`] : []),
+      ...(liveHours > ctx.cfg.beta.maxLiveSeconds / 3600 ? [`Events can run for at most ${ctx.cfg.beta.maxLiveSeconds / 3600} hours of live operation.`] : []),
       ...(q.endsAt <= q.startsAt ? ['The end must be after the start.'] : []),
     ];
     const alternatives = problems.length && q.endsAt > q.startsAt && liveHours <= ctx.cfg.beta.maxLiveSeconds / 3600

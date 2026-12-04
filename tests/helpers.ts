@@ -154,7 +154,7 @@ export async function dockerExec(name: string, cmd: string[]): Promise<{ output:
 const ADMIN_EMAIL = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
 /**
  * Raises an account's overlapping-event quota through the operator API (SPEC §21). For tests that
- * need two live events under one account (cross-event isolation); the free-beta default is 1.
+ * need two live events under one account (cross-event isolation); the default is 1.
  */
 export async function grantEventQuota(email: string, eventQuota: number | null = 3): Promise<void> {
   const admin = client(await login(ADMIN_EMAIL));

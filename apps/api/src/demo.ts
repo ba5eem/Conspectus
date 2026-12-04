@@ -17,7 +17,7 @@ import { loadAlerts, loadState } from './routes/research.ts';
  * processes it like any other data. Visitors get a read-only, rate-limited view.
  */
 export const DEMO_OWNER = 'demo@conspectus.invalid';
-// One reading per device every 10 s: the demo follows the same minimum interval as the free beta (ADR 0034).
+// One reading per device every 10 s: the demo follows the same minimum interval as every event (ADR 0034).
 const TICK_MS = Number(process.env.DEMO_TICK_MS ?? 10_000);
 const EVENT_HOURS = 24;
 const ANALYTICS_EVERY_MS = 10 * 60_000;

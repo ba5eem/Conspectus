@@ -82,7 +82,7 @@ export function BenchmarksPage({ signedIn }: { signedIn?: boolean }) {
       </Section>
 
       <Section id="scale" title="A full free-tier event">
-        <p className="site-prose">The free beta allows 100 devices for 72 hours at one reading every 10 seconds: <strong>2,592,000 readings</strong>, a 1.72 GB database. Building that event exposed failures no feature milestone had found. Each fix was structural; memory and CPU limits stayed the same (<Adr n="0034" />, <Adr n="0035" />).</p>
+        <p className="site-prose">Conspectus allows 100 devices for 72 hours at one reading every 10 seconds: <strong>2,592,000 readings</strong>, a 1.72 GB database. Building that event exposed failures no feature milestone had found. Each fix was structural; memory and CPU limits stayed the same (<Adr n="0034" />, <Adr n="0035" />).</p>
         <div className="lp-split">
           <BarChart log title="Endpoint response on the full event" unit="ms" rows={[
             { label: 'Setup inspector', before: 300000, value: 46, note: 'was over 5 minutes' },

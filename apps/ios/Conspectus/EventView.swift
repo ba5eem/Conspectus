@@ -248,6 +248,8 @@ struct DeviceDot: View {
             .frame(width: selected ? 22 : 16, height: selected ? 22 : 16)
             .overlay(Circle().stroke(.white, lineWidth: 2))
             .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+            .frame(width: 44, height: 44) // a comfortable tap target around the small dot
+            .contentShape(Circle())
             .accessibilityLabel("\(device.displayName), \(device.online ? "reporting" : "not reporting")")
     }
 }
@@ -351,13 +353,18 @@ private struct DeviceList: View {
                         Text(d.displayName).foregroundStyle(Theme.text)
                         Text(Freshness.ago(d.lastSeen)).font(.caption).foregroundStyle(Theme.muted)
                     }
+                    .fixedSize(horizontal: false, vertical: true) // wrap rather than clip at large text sizes
                     Spacer()
                     if d.position == nil { Text("No position").font(.caption).foregroundStyle(Theme.muted) }
                 }
             }
             .disabled(d.position == nil)
+            .listRowBackground(Theme.panel)
         }
         .overlay { if devices.isEmpty { ContentUnavailableView("No devices yet", systemImage: "sensor") } }
+        // Solid backgrounds: grey text on the glass sheet over the map is too faint to read.
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg)
         .navigationTitle("Devices (\(devices.count))")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -370,10 +377,13 @@ private struct AlertList: View {
     var body: some View {
         List {
             let current = alerts.filter(\.isCurrent), past = alerts.filter { !$0.isCurrent }
-            if !current.isEmpty { Section("Current") { ForEach(current) { AlertRow(alert: $0, devices: devices) } } }
-            if !past.isEmpty { Section("Earlier") { ForEach(past.prefix(50)) { AlertRow(alert: $0, devices: devices) } } }
+            if !current.isEmpty { Section("Current") { ForEach(current) { AlertRow(alert: $0, devices: devices).listRowBackground(Theme.panel) } } }
+            if !past.isEmpty { Section("Earlier") { ForEach(past.prefix(50)) { AlertRow(alert: $0, devices: devices).listRowBackground(Theme.panel) } } }
         }
         .overlay { if alerts.isEmpty { ContentUnavailableView("No alerts", systemImage: "bell.slash") } }
+        // Solid backgrounds: grey text on the glass sheet over the map is too faint to read.
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg)
         .navigationTitle("Alerts")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -442,7 +452,7 @@ private struct DemoAbout: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Text("Done").foregroundStyle(Theme.text) } } }
     }
 }
 

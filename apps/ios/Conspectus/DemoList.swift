@@ -19,7 +19,8 @@ struct DemoRows: View {
     var body: some View {
         if let list = catalog.scenarios {
             if list.isEmpty {
-                Text("No demos are running right now.").foregroundStyle(Theme.muted)
+                Text("No demos are running right now.").font(.body).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(list) { s in
                 NavigationLink { EventView(demo: s) } label: { DemoRow(scenario: s) }

@@ -20,6 +20,7 @@ struct RootView: View {
 
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showSettings = false
 
     var body: some View {
@@ -50,10 +51,22 @@ struct WelcomeView: View {
                 .padding(24)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
+                // At accessibility text sizes the actions scroll with the content, so nothing overlaps.
+                if typeSize.isAccessibilitySize { actions.padding(.bottom, 24) }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom) {
+            if !typeSize.isAccessibilitySize { actions.background(Theme.bg) }
+        }
+        .overlay(alignment: .topTrailing) {
+            settingsButton
+        }
+        .sheet(isPresented: $showSettings) { SettingsView(user: nil) }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var actions: some View {
             VStack(spacing: 10) {
                 NavigationLink("Sign in with email") { EmailStep() }
                     .buttonStyle(PrimaryButtonStyle())
@@ -65,6 +78,8 @@ struct WelcomeView: View {
                 NavigationLink { DemoListView() } label: {
                     Label("Try a demo, no account needed", systemImage: "play.circle")
                         .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true) // wraps at large text sizes instead of clipping
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .accessibilityIdentifier("try-demo")
@@ -75,17 +90,16 @@ struct WelcomeView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
             .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+    }
+
+    private var settingsButton: some View {
+        Button { showSettings = true } label: {
+            Image(systemName: "gearshape").font(.title3).foregroundStyle(Theme.muted).frame(width: 44, height: 44)
         }
-        .overlay(alignment: .topTrailing) {
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape").font(.title3).foregroundStyle(Theme.muted).frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("welcome-settings")
-            .padding(.trailing, 8)
-        }
-        .sheet(isPresented: $showSettings) { SettingsView(user: nil) }
-        .toolbar(.hidden, for: .navigationBar)
+        .accessibilityLabel("Settings")
+        .accessibilityIdentifier("welcome-settings")
+        .padding(.trailing, 8)
     }
 }
 

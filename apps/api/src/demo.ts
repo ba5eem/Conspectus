@@ -35,7 +35,7 @@ function reviewScenario(): DemoScenario {
   return { ...base, id: REVIEW_SCENARIO, title: 'App Review',
     description: 'A private event for App Review: simulated drones searching the Venice lagoon. Watch the map, devices and alerts, and try sharing your location.' };
 }
-const scenarioFor = (id: string): DemoScenario | undefined => (id === REVIEW_SCENARIO ? reviewScenario() : demoScenario(id));
+const scenarioFor = (id: string): DemoScenario | null => (id === REVIEW_SCENARIO ? reviewScenario() : demoScenario(id));
 
 async function currentEvent(ctx: Ctx, scenario: string): Promise<any | null> {
   const [ev] = await ctx.sql`SELECT * FROM events WHERE is_demo AND demo_scenario = ${scenario} AND state NOT IN ('destroying', 'destroyed')

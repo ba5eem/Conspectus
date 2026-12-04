@@ -13,7 +13,12 @@ struct EmailStep: View {
     var body: some View {
         Form {
             Section {
-                TextField("you@example.org", text: $email)
+                // Vertical axis: a long address wraps at large text sizes instead of being cut off. Return sends the code.
+                TextField("you@example.org", text: $email, axis: .vertical)
+                    .lineLimit(1...4)
+                    .onChange(of: email) { _, new in
+                        if new.contains("\n") { email = new.replacingOccurrences(of: "\n", with: ""); send() }
+                    }
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -34,10 +39,13 @@ struct EmailStep: View {
             }
             Section {
                 Button(action: send) {
-                    HStack { Spacer(); if busy { ProgressView() } else { Text("Send code").bold() }; Spacer() }
+                    if busy { ProgressView().tint(Theme.accentInk) } else { Text("Send code") }
                 }
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy || !AuthService.looksLikeEmail(email))
                 .accessibilityIdentifier("send-code")
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
         }
         .scrollContentBackground(.hidden)
@@ -98,14 +106,25 @@ struct CodeStep: View {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.alert) }
                     .accessibilityIdentifier("code-error")
             }
-            Section {
-                Button(action: verify) {
-                    HStack { Spacer(); if busy { ProgressView() } else { Text("Sign in").bold() }; Spacer() }
+            // The code signs in by itself at six digits; the button appears only when it can act (a dimmed,
+            // disabled button fails the accessibility audit's contrast check).
+            if busy || AuthService.isCode(code) {
+                Section {
+                    Button(action: verify) {
+                        if busy { ProgressView().tint(Theme.accentInk) } else { Text("Sign in") }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(busy)
+                    .accessibilityIdentifier("verify")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .disabled(busy || !AuthService.isCode(code))
-                .accessibilityIdentifier("verify")
+            }
+            Section {
                 Button(resent ? "New code sent" : "Send a new code", action: resend)
+                    .foregroundStyle(busy || resent ? Theme.muted : Theme.accent)
                     .disabled(busy || resent)
+                    .listRowBackground(Theme.panel)
             }
         }
         .scrollContentBackground(.hidden)

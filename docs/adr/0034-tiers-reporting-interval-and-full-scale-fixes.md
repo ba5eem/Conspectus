@@ -27,7 +27,7 @@ The owner set the free beta's and the public demo's minimum reporting interval t
 - Reserved ingestion = live rate × 3 (minimum 100 per 10 s). For 100 devices at 10 s that is 300 per 10 s, the same budget as before (5 s × 1.5), with more room for devices catching up on buffered readings while the platform is full.
 - Storage measured with a complete free-tier event (100 devices × 72 h × one reading per 10 s = **2.59 M readings**, 123-byte payloads): **1.72 GB** including indexes, about 655 bytes per reading. It fits the 4 GiB quota with 2.4× headroom, so readings average up to about 1.6 KB each (roughly 600-byte payloads, 20–30 numeric fields) before a full event reaches the quota.
 
-### Pricing page
+### Pricing page (superseded by ADR 0042: there is no pricing; see `/free`)
 
 `/pricing` (public, indexed): the free beta with its limits, and Professional and Enterprise marked **coming soon** with no prices or limits. Linked from the landing page, the dashboard limits line, the wizard, the Connect panel and every tier-limit refusal. No billing.
 

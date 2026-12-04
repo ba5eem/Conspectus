@@ -52,7 +52,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.setViewportSize(SIZES.desktop);
     const report: string[] = [];
-    for (const path of ['/', '/pricing', ...PAGES]) {
+    for (const path of ['/', '/free', ...PAGES]) {
       await page.goto(path);
       await page.getByRole('heading', { level: 1 }).waitFor();
       const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();

@@ -3,7 +3,7 @@ import { API, client, destroyAll, login } from '../helpers.ts';
 
 /**
  * Creation wizard behaviour from GitHub issues #25, #27–#32: Venice default, no past starts, end capped at
- * the beta's live limit with a pricing pointer, device cap, interval buttons, field preview, review blocks,
+ * the live limit with a pointer to the limits page, device cap, interval buttons, field preview, review blocks,
  * and picking a day on the availability calendar. Creates nothing.
  */
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -24,19 +24,19 @@ test('wizard guards dates, limits devices, offers interval buttons and previews 
   await expect(page.getByTestId('schedule-note')).toContainText('can’t be in the past');
   expect(new Date(await page.getByTestId('starts-at').inputValue()).getTime()).toBeGreaterThan(Date.now());
 
-  // #27: the end is capped at 3 days after the start, with a pointer to pricing.
+  // #27: the end is capped at 3 days after the start, with a pointer to the limits page.
   const start = new Date(Date.now() + 2 * 86400_000); start.setHours(9, 0, 0, 0);
   await page.getByTestId('starts-at').fill(local(start));
   await page.getByTestId('ends-at').fill(local(new Date(start.getTime() + 6 * 86400_000)));
   await expect(page.getByTestId('schedule-note')).toContainText('up to 3 days');
-  await expect(page.getByTestId('schedule-note').getByRole('link', { name: 'See pricing' })).toHaveAttribute('href', '/pricing');
+  await expect(page.getByTestId('schedule-note').getByRole('link', { name: 'Why these limits' })).toHaveAttribute('href', '/free');
   expect(await page.getByTestId('ends-at').inputValue()).toBe(local(new Date(start.getTime() + 3 * 86400_000)));
   await page.getByTestId('wizard-next').click();
 
-  // #29: devices capped at 100 with a pricing pointer; interval chosen with buttons (free-tier minimum first).
+  // #29: devices capped at 100 with a pointer to the limits page; interval chosen with buttons (free-tier minimum first).
   await wizard.getByRole('spinbutton', { name: 'Expected devices' }).fill('2000');
   await expect(wizard.getByRole('spinbutton', { name: 'Expected devices' })).toHaveValue('100');
-  await expect(wizard.getByText('allows up to 100 devices')).toBeVisible();
+  await expect(wizard.getByText('can have up to 100 devices')).toBeVisible();
   const intervals = page.getByTestId('interval-pick').getByRole('button');
   await expect(intervals.first()).toHaveText('10 s');
   await page.getByTestId('interval-pick').getByRole('button', { name: '30 s' }).click();

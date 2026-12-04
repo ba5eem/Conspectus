@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { minIntervalFor, refuseDenseInBatch, spacingToleranceSeconds, tierOf, tiers } from '#shared/tiers.ts';
 
-describe('product tiers (S27 follow-up, ADR 0034)', () => {
-  it('free and demo default to 10 s, internal to none; paid tiers are coming soon without limits', () => {
+describe('limit tiers (S27 follow-up, ADR 0034; ADR 0042)', () => {
+  it('free and demo default to 10 s, internal to none; there are no paid tiers', () => {
     const t = tiers({});
     expect(t.free.minReportIntervalSeconds).toBe(10);
     expect(t.demo.minReportIntervalSeconds).toBe(10);
     expect(t.internal.minReportIntervalSeconds).toBe(0);
-    for (const id of ['professional', 'enterprise'] as const) expect(t[id]).toMatchObject({ offered: false, comingSoon: true, minReportIntervalSeconds: null });
+    expect(Object.keys(t).sort()).toEqual(['demo', 'free', 'internal']);
   });
-  it('is configurable, and unknown or unoffered tiers fall back to the free tier', () => {
+  it('is configurable, and unknown tiers fall back to the standard limits', () => {
     expect(minIntervalFor('free', { FREE_MIN_REPORT_INTERVAL_S: '30' })).toBe(30);
-    expect(minIntervalFor('professional', {})).toBe(10);
+    expect(minIntervalFor('professional', {})).toBe(10); // a retired name falls back
     expect(tierOf('nonsense', {}).id).toBe('free');
     expect(spacingToleranceSeconds(10)).toBe(9);
   });

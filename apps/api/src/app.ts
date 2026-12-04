@@ -35,7 +35,7 @@ import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { setIngestLimiter, setPricingUrl, setIngestObserver } from './ingest-core.ts';
+import { setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
 import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
@@ -149,7 +149,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAdmin(app, ctx, runtime);
   // S25: tiered event allowance (reserved / opportunistic / protection) + storage quota; S20 per-device limit.
   setIngestLimiter(tieredIngestLimiter(ctx, ctx.cfg.ingestLimits.perDevicePer10s));
-  setPricingUrl(`${ctx.cfg.publicBaseUrl}/pricing`);
+  setLimitsUrl(`${ctx.cfg.publicBaseUrl}/free`);
   ctx.eventDbs.log = (level, obj, msg) => app.log[level](obj, msg);
   registerCapacity(app, ctx);
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
@@ -213,6 +213,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       },
     });
   }
+  // There is no pricing (ADR 0042): old links go to the free-forever page.
+  app.get('/pricing', (_req, reply) => reply.redirect('/free', 301));
   // SPA fallback for client-side routes; JSON 404 for the API.
   app.setNotFoundHandler((req, reply) => {
     if (req.method === 'GET' && !req.url.startsWith('/api/') && existsSync(webDist)) {

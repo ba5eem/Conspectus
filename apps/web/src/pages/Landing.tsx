@@ -50,7 +50,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
       <header className="lp-nav">
         <a className="brand" href="/" aria-label="Conspectus home"><Logo size={26} /> <span className="brand-word">Conspectus</span></a>
         <nav aria-label="Main">
-          <a href="/use-cases">Use cases</a><a href="/pricing">Pricing</a><a href="/docs">Docs</a><a href="/demo">Demo</a><a href="/about">About</a>
+          <a href="/use-cases">Use cases</a><a href="/free">Free forever</a><a href="/docs">Docs</a><a href="/demo">Demo</a><a href="/about">About</a>
           <ThemeToggle />
           <a className="button ghost small-btn" href="/login" onClick={go('/login')}>{signedIn ? 'Dashboard' : 'Sign in'}</a>
         </nav>
@@ -66,13 +66,13 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
               <a className="button" href="/login" onClick={go('/login')}>{signedIn ? 'Go to your events' : 'Start a research event'}</a>
               <a className="button ghost" href="/demo" data-testid="launch-demo">Launch live demo</a>
             </div>
-            <p className="small muted">Free public beta · no credit card · open source</p>
+            <p className="small muted">Free forever · no ads · no tracking · open source</p>
           </div>
           <LivePicture />
         </section>
 
         <dl className="lp2-numbers" aria-label="Conspectus at a glance">
-          {[['4', 'protocols: HTTPS, WebSocket, MQTT, LoRaWAN'], ['100', 'devices per event in the free beta'], ['0', 'servers for you to set up or maintain'], ['1', 'signed receipt when everything is deleted']].map(([n, l]) => (
+          {[['4', 'protocols: HTTPS, WebSocket, MQTT, LoRaWAN'], ['100', 'devices per event, free forever'], ['0', 'servers for you to set up or maintain'], ['1', 'signed receipt when everything is deleted']].map(([n, l]) => (
             <div key={l}><dt>{l}</dt><dd>{n}</dd></div>
           ))}
         </dl>
@@ -130,11 +130,12 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
 
         <section id="beta" className="lp2-beta" aria-labelledby="beta-title">
           <div>
-            <h2 id="beta-title">Free while in beta</h2>
-            <p>Anyone can register. No payment details.</p>
+            <h2 id="beta-title">Built for people. Not profit.</h2>
+            <p>Free forever. No ads. No tracking. No subscriptions. No in-app purchases.</p>
+            <p className="free-promise-sig" aria-label="Cyclebyte">C Y C L E B Y T E</p>
           </div>
           <dl>{[['100', 'devices'], ['10 s', 'reporting'], ['3 days', 'live'], ['48 h', 'to analyse']].map(([v, k]) => <div key={k}><dd>{v}</dd><dt>{k}</dt></div>)}</dl>
-          <div className="hero-actions"><a className="button" href="/login" onClick={go('/login')}>Create an event</a><a className="button ghost" href="/pricing">Plans</a></div>
+          <div className="hero-actions"><a className="button" href="/login" onClick={go('/login')}>Create an event</a><a className="button ghost" href="/free">Fair limits</a></div>
         </section>
 
         <section className="lp-cta">

@@ -6,7 +6,7 @@ import { SITE_PAGES } from '#shared/site.ts';
 
 /**
  * Public website layout (S32): the landing page's header and a footer organised into Product, Developers,
- * Company and Legal. The primary navigation stays commercial; engineering and portfolio pages live in the
+ * Company and Legal. The primary navigation is for researchers; engineering and portfolio pages live in the
  * footer.
  */
 export const REPO = 'https://github.com/ba5eem/Conspectus';
@@ -40,7 +40,7 @@ export function usePageMeta(path: string) {
   }, [path]);
 }
 
-const NAV: [string, string][] = [['/use-cases', 'Use cases'], ['/pricing', 'Pricing'], ['/docs', 'Docs'], ['/demo', 'Demo'], ['/about', 'About']];
+const NAV: [string, string][] = [['/use-cases', 'Use cases'], ['/free', 'Free forever'], ['/docs', 'Docs'], ['/demo', 'Demo'], ['/about', 'About']];
 
 export function SiteHeader({ current, signedIn = false }: { current?: string; signedIn?: boolean }) {
   return (
@@ -56,7 +56,7 @@ export function SiteHeader({ current, signedIn = false }: { current?: string; si
 }
 
 const FOOTER: [string, [string, string][]][] = [
-  ['Product', [['/', 'Overview'], ['/use-cases', 'Use cases'], ['/pricing', 'Pricing'], ['/demo', 'Live demo'], ['/status', 'Status']]],
+  ['Product', [['/', 'Overview'], ['/use-cases', 'Use cases'], ['/free', 'Free forever'], ['/demo', 'Live demo'], ['/status', 'Status']]],
   ['Developers', [['/docs', 'Documentation'], ['/engineering', 'Engineering'], ['/technology', 'Technology'], ['/benchmarks', 'Benchmarks'], [REPO, 'Source code']]],
   ['Company', [['/about', 'About'], ['/hire', 'Hire Baseem'], ['/contact', 'Contact'], [CYCLEBYTE, 'Cyclebyte']]],
   ['Legal', [['/privacy', 'Privacy'], ['/terms', 'Terms of Service'], ['/security', 'Security'], [`${REPO}/blob/main/LICENSE`, 'License (Apache-2.0)']]],
@@ -68,7 +68,8 @@ export function SiteFooter() {
       <div className="site-foot-brand">
         <A to="/" className="brand"><Logo size={20} /> <span className="brand-word">Conspectus</span></A>
         <p className="small muted">On-demand IoT monitoring and research infrastructure. Conspectus is Latin for view, observation, survey.</p>
-        <p className="small muted">A <a href={CYCLEBYTE} rel="noreferrer">Cyclebyte</a> project · free public beta · open source</p>
+        <p className="small muted">A <a href={CYCLEBYTE} rel="noreferrer">Cyclebyte</a> project · free forever · open source</p>
+        <p className="small muted">Built for people. Not profit. No ads, no tracking, no subscriptions.</p>
       </div>
       {FOOTER.map(([title, links]) => (
         <nav key={title} aria-label={title} className="site-foot-col">

@@ -180,13 +180,13 @@ await client.flush();                   // or client.start(10000)`}</Code>
             <li><strong>Don't resend rejected readings unchanged</strong>: fix the payload or the schema first.</li>
           </ol>
           <div className="site-prose">
-            <p>A device that was out of coverage for an hour can upload its backlog in batches when it reconnects. What counts for the free-beta reporting limit is the spacing of the readings' <em>timestamps</em>, not how fast they arrive.</p>
+            <p>A device that was out of coverage for an hour can upload its backlog in batches when it reconnects. What counts for the reporting limit is the spacing of the readings' <em>timestamps</em>, not how fast they arrive.</p>
             <p>Late readings are placed at their measurement time on the map and in playback, and delayed data never raises a current alarm. Conspectus can't recover readings a device never recorded, so make sure the device stores them.</p>
           </div>
         </div>
       </Section>
 
-      <Section id="limits" title="Limits (free beta)" band>
+      <Section id="limits" title="Limits" band>
         <DataTable head={['Limit', 'Value']} rows={[
           ['Devices per event', 'up to 100 active'],
           ['Reporting rate', 'one reading per device every 10 s, by measurement time (closer than 9 s is rejected with code reporting_interval)'],
@@ -203,7 +203,7 @@ await client.flush();                   // or client.start(10000)`}</Code>
           ['404', 'Wrong event address, or the event no longer exists', 'Use the address shown in the Connect panel'],
           ['409 “not live”', 'The event hasn’t reached preflight yet, or has ended', 'Check the event schedule; keep readings buffered'],
           ['429 rate_limited', 'Too many readings in 10 seconds', 'Wait for retryAfterSeconds; send smaller batches; nothing in that request was stored'],
-          ['rejected, code reporting_interval', 'Readings closer than 10 s apart on the free beta', 'Report every 10 s or more; don’t retry these readings'],
+          ['rejected, code reporting_interval', 'Readings closer than 10 s apart', 'Report every 10 s or more; don’t retry these readings'],
           ['rejected with errors', 'The reading doesn’t match your schema (type, range, allowed values)', 'Fix the payload, or adjust the schema in Setup'],
           ['503 with Retry-After', 'Ingestion paused to protect the platform', 'Keep buffering and retry later'],
           ['507', 'The event reached its storage quota', 'Export what you need; reduce reporting frequency or payload size'],

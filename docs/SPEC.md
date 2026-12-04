@@ -117,7 +117,7 @@ Ask only when the work actually reaches the point of needing it:
 
 ### 0.13 Owner update (2026-12-02): reporting interval and export formats
 
-- Free beta and public demo: one reading per device every 10 seconds at most, configurable by product tier; faster reporting is reserved for future paid tiers, shown as "coming soon" on the pricing page without committed limits or billing (ADR 0034).
+- Free beta and public demo: one reading per device every 10 seconds at most, configurable by product tier; configurable by tier (ADR 0034). Paid tiers were dropped by §0.16.
 - **Native Excel (.xlsx) export is removed** from the product. JSON Lines (with the original payloads) is the primary raw telemetry format; CSV, GeoJSON and Parquet are provided for analysis and interoperability (spreadsheet tools open the CSV). This overrides the format list in Section 17 and the Excel mentions elsewhere.
 - Analytics, PDF reports and the complete archive must work for a full free-tier event, with live ingestion unaffected while they run (ADR 0035).
 
@@ -138,6 +138,12 @@ Ask only when the work actually reaches the point of needing it:
 - Milestones I0–I5 in ROADMAP.md. TestFlight and App Store submission only with the owner's go-ahead.
 
 ---
+
+### 0.16 Owner update (2026-12-04): free forever, no pricing (overrides §1, §4, §22 and every commercial mention)
+
+- "Built for people. Not profit. Free forever. No ads. No tracking. No subscriptions. No in-app purchases." (Cyclebyte)
+- Remove every mention of pricing, plans, paid tiers and money from the product, website and app. No "coming soon" offers. Limits still exist and are stated plainly, the same for every account.
+- `/pricing` becomes `/free` (redirected); tiers remain only as a limits mechanism (ADR 0042). Where the original specification says commercial product, paid offerings, subscriptions or a free beta, read: a free, open-source service for researchers.
 
 ## Original Specification — CONSPECTUS Autonomous Product Development
 

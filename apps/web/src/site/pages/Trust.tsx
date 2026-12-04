@@ -115,9 +115,10 @@ export function PrivacyPage({ signedIn }: { signedIn?: boolean }) {
       <Section id="collect" title="What is collected, and why" band>
         <DataTable head={['Information', 'Why', 'How long']} rows={[
           ['Your email address and sign-in times', 'To create your account, sign you in with codes, and send event notifications', 'While your account exists'],
-          ['Sign-in codes and sessions', 'To sign you in; only one-way hashes are stored', 'Codes expire after 10 minutes; sessions after 7 days or when you sign out'],
+          ['Sign-in codes and sessions', 'To sign you in; only one-way hashes are stored', 'Codes expire after 10 minutes; sessions after 7 days on the website and 30 days in the iPhone app, or when you sign out'],
           ['Event details (name, description, schedule, map area, expected devices)', 'To schedule, provision and run your event and to show it in your dashboard', 'Kept with your account after the event is destroyed, as a record next to its deletion receipt'],
           ['Collaborator email addresses you invite', 'To send the invitation and grant access', 'While the membership or account exists'],
+          ['Your phone\'s location, only if you choose to share it from the iPhone app', 'To show you as a device on that event\'s map, with the name you choose; the event\'s owner and team see it. Sent at the event\'s reporting interval while the event is live, including when the app is in the background, until you stop, the owner turns sharing off, you are removed from the event or the event ends', 'Positions already shared stay with that event, like any device\'s data, until the event is destroyed'],
           ['Deletion receipts and an audit log of actions', 'Proof of deletion; security and accountability for changes to events and teams', 'While your account exists; after account deletion, kept without your email address'],
           ['Feedback you send', 'To answer and improve the service; optional technical diagnostics (such as browser version and the page path) are shown to you before sending', 'Until handled; kept for service improvement'],
           ['Rate-limiting counters', 'To prevent abuse of sign-in and ingestion; email addresses and IP addresses are hashed', 'Minutes to hours'],

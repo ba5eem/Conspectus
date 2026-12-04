@@ -689,3 +689,4 @@ p a, li a, td a, .small a, .muted a { text-decoration: underline; text-underline
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .danger-zone form { display: grid; gap: .6rem; max-width: 420px; } .danger-zone label { display: grid; gap: .3rem; }
 .danger-zone button.danger { color: var(--danger); justify-self: start; }
+.location-sharing { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border); }

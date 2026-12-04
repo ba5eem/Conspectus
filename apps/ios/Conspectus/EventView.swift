@@ -2,11 +2,25 @@ import MapKit
 import SwiftUI
 import ConspectusKit
 
-/// Watching one event: live map, devices and alerts. Read-only.
+/// What the map shows: an event you were invited to, or a public demo.
+enum WatchSource: Hashable {
+    case event(EventSummary)
+    case demo(DemoScenario)
+
+    var id: String { switch self { case .event(let e): "event-\(e.id)"; case .demo(let d): "demo-\(d.id)" } }
+    var title: String { switch self { case .event(let e): e.name; case .demo(let d): d.title } }
+    var isDemo: Bool { if case .demo = self { true } else { false } }
+}
+
+/// Watching one event or demo: live map, devices and alerts. Read-only.
 struct EventView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    let event: EventSummary
+    @AppStorage(Settings.mapStyleKey) private var mapStyle = MapStyleChoice.standard
+    let source: WatchSource
+
+    init(event: EventSummary) { source = .event(event) }
+    init(demo: DemoScenario) { source = .demo(demo) }
 
     @State private var state: LiveState?
     @State private var alerts: [EventAlert] = []
@@ -14,13 +28,21 @@ struct EventView: View {
     @State private var updatedAt: Date?
     @State private var schema = EventSchema()
     @State private var fences: [Geofence] = []
-    @State private var feed: LiveFeed?
+    @State private var feed: (any MapFeed)?
+    @State private var tracks: [Track] = []
+    @State private var demo: DemoDetail?
+    @State private var showIntro = true
     @State private var camera: MapCameraPosition = .automatic
     @State private var framed = false
     @State private var selectedId: String?
     @State private var sheet: Panel?
 
-    enum Panel: String, Identifiable { case devices, alerts; var id: String { rawValue } }
+    enum Panel: String, Identifiable { case devices, alerts, about; var id: String { rawValue } }
+
+    /// The invited event, when watching one (nil for a demo).
+    private var event: EventSummary? { if case .event(let e) = source { e } else { nil } }
+    private var isLive: Bool { event.map { $0.phase == .live } ?? true }
+    private var showsMap: Bool { isLive && status != .notLive && status != .noAccess }
 
     private var devices: [Device] { state?.devices.filter { !$0.revoked } ?? [] }
     private var selected: Device? { devices.first { $0.deviceId == selectedId } }
@@ -28,10 +50,13 @@ struct EventView: View {
 
     var body: some View {
         Group {
-            if event.phase == .upcoming {
+            if let event, event.phase == .upcoming {
                 NotLiveView(event: event, ended: false)
-            } else if status == .notLive || event.phase == .ended || event.phase == .failed {
+            } else if let event, status == .notLive || event.phase == .ended || event.phase == .failed {
                 NotLiveView(event: event, ended: true)
+            } else if source.isDemo && status == .noAccess {
+                ContentUnavailableView("Demo not running", systemImage: "pause.circle",
+                                       description: Text("This demonstration has been switched off. Try another one, or check back later."))
             } else if status == .noAccess {
                 ContentUnavailableView("No longer available", systemImage: "lock",
                                        description: Text("Your invitation to this event was removed, or the event was deleted."))
@@ -39,11 +64,16 @@ struct EventView: View {
                 map
             }
         }
-        .navigationTitle(event.name)
+        .navigationTitle(source.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if event.phase == .live && status != .notLive && status != .noAccess {
+            if showsMap {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if source.isDemo {
+                        Button { sheet = .about } label: { Image(systemName: "info.circle") }
+                            .accessibilityLabel("About this demo")
+                            .accessibilityIdentifier("about-demo")
+                    }
                     Button { sheet = .devices } label: { Image(systemName: "list.bullet") }
                         .accessibilityLabel("Devices")
                         .accessibilityIdentifier("devices")
@@ -61,11 +91,13 @@ struct EventView: View {
                 switch panel {
                 case .devices: DeviceList(devices: devices) { selectedId = $0; sheet = nil; focus(on: $0) }
                 case .alerts: AlertList(alerts: alerts, devices: devices)
+                case .about: DemoAbout(title: source.title, description: demo?.description ?? "")
                 }
             }
             .presentationDetents([.medium, .large])
         }
-        .task(id: event.id) { await start() }
+        .task(id: source.id) { await start() }
+        .task(id: source.id) { await followTracks() }
         .onDisappear { feed?.stop(); feed = nil }
         .onChange(of: scenePhase) { _, phase in
             // No live connection in the background; catch up when the app returns.
@@ -81,6 +113,12 @@ struct EventView: View {
                     .foregroundStyle(Theme.accent.opacity(0.12))
                     .stroke(Theme.accent, lineWidth: 1.5)
             }
+            ForEach(tracks) { t in
+                if t.points.count > 1 {
+                    MapPolyline(coordinates: t.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) })
+                        .stroke(trailColor(t.deviceId).opacity(0.55), lineWidth: 2)
+                }
+            }
             ForEach(devices.filter { $0.position != nil }) { d in
                 Annotation(d.displayName, coordinate: CLLocationCoordinate2D(latitude: d.position!.lat, longitude: d.position!.lon), anchor: .center) {
                     DeviceDot(device: d, selected: d.deviceId == selectedId)
@@ -89,13 +127,17 @@ struct EventView: View {
                 .annotationTitles(d.deviceId == selectedId ? .visible : .hidden)
             }
         }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .mapStyle(mapStyle == .satellite ? .hybrid(pointsOfInterest: .excludingAll) : .standard(pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
         .accessibilityIdentifier("event-map")
-        .safeAreaInset(edge: .top) { StatusBanner(status: status, updatedAt: updatedAt, devices: devices).padding(.horizontal) }
+        .safeAreaInset(edge: .top) { StatusBanner(status: status, updatedAt: updatedAt, devices: devices, demo: source.isDemo).padding(.horizontal) }
         .safeAreaInset(edge: .bottom) {
             if let d = selected {
                 DeviceCard(device: d, schema: schema) { selectedId = nil }
+                    .padding(.horizontal).padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if source.isDemo && showIntro {
+                DemoIntro(starting: demo?.live == false && devices.isEmpty) { showIntro = false }
                     .padding(.horizontal).padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -104,23 +146,53 @@ struct EventView: View {
     }
 
     private func start() async {
-        if let c = event.mapCenter, let lat = c.lat, let lon = c.lon {
-            let span = 360 / pow(2, (c.zoom ?? 11)) * 1.5
-            camera = .region(MKCoordinateRegion(center: .init(latitude: lat, longitude: lon), span: .init(latitudeDelta: span, longitudeDelta: span)))
-        }
-        guard event.phase == .live else { return }
-        let svc = EventsService(api: model.api)
-        async let f = try? svc.schema(event.id)
-        async let g = try? svc.geofences(event.id)
-        let feed = LiveFeed(api: model.api, eventId: event.id) { update in
+        let deliver: @MainActor (FeedUpdate) -> Void = { update in
             if let s = update.state { state = s; updatedAt = update.at; frameOnce() }
             if let a = update.alerts { alerts = a }
             status = update.status
         }
-        self.feed = feed
-        feed.start()
-        schema = await f ?? EventSchema()
-        fences = await g ?? []
+        switch source {
+        case .event(let event):
+            center(on: event.mapCenter)
+            guard event.phase == .live else { return }
+            let svc = EventsService(api: model.api)
+            async let f = try? svc.schema(event.id)
+            async let g = try? svc.geofences(event.id)
+            let feed = LiveFeed(api: model.api, eventId: event.id, onUpdate: deliver)
+            self.feed = feed
+            feed.start()
+            schema = await f ?? EventSchema()
+            fences = await g ?? []
+        case .demo(let scenario):
+            let feed = DemoFeed(api: model.api, scenario: scenario.id, onUpdate: deliver)
+            self.feed = feed
+            feed.start()
+            if let d = try? await DemoService(api: model.api).detail(scenario.id) {
+                demo = d
+                schema = d.schema
+                fences = d.geofences
+                if !framed { center(on: d.center) }
+            }
+        }
+    }
+
+    private func center(on c: MapCenter?) {
+        guard let c, let lat = c.lat, let lon = c.lon else { return }
+        let span = 360 / pow(2, (c.zoom ?? 11)) * 1.5
+        camera = .region(MKCoordinateRegion(center: .init(latitude: lat, longitude: lon), span: .init(latitudeDelta: span, longitudeDelta: span)))
+    }
+
+    /// Demo only: device trails for the last 15 minutes, refreshed every 15 seconds.
+    private func followTracks() async {
+        guard case .demo(let scenario) = source else { return }
+        while !Task.isCancelled {
+            if scenePhase == .active, let t = try? await DemoService(api: model.api).tracks(scenario.id) { tracks = t }
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    private func trailColor(_ id: String) -> Color {
+        devices.first { $0.deviceId == id }?.color.flatMap(Color.init(hex:)) ?? Theme.device
     }
 
     /// Fits the map to the devices the first time positions arrive.
@@ -161,6 +233,7 @@ private struct StatusBanner: View {
     let status: FeedStatus
     let updatedAt: Date?
     let devices: [Device]
+    var demo = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { ctx in
@@ -180,6 +253,7 @@ private struct StatusBanner: View {
     private var color: Color {
         switch status {
         case .live: Theme.accent
+        case .polling where demo: Theme.accent
         case .polling, .connecting: .orange
         default: Theme.alert
         }
@@ -189,6 +263,7 @@ private struct StatusBanner: View {
         switch status {
         case .connecting: "Connecting…"
         case .live: "Live"
+        case .polling where demo: "Demo · simulated · \(Freshness.ago(updatedAt, now: now))"
         case .polling: "Updating every few seconds · \(Freshness.ago(updatedAt, now: now))"
         case .offline(let since): "Offline · showing data from \(Freshness.ago(since, now: now))"
         case .notLive: "Event not live"
@@ -211,7 +286,7 @@ private struct DeviceCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(device.displayName).font(.headline)
                     TimelineView(.periodic(from: .now, by: 5)) { ctx in
-                        Text("\(device.online ? "Reporting" : "Not reporting") · \(Freshness.ago(device.lastReceivedAt, now: ctx.date))")
+                        Text("\(device.online ? "Reporting" : "Not reporting") · \(Freshness.ago(device.lastSeen, now: ctx.date))")
                             .font(.caption).foregroundStyle(device.online ? Theme.muted : Theme.alert)
                     }
                 }
@@ -251,7 +326,7 @@ private struct DeviceList: View {
                     DeviceDot(device: d, selected: false)
                     VStack(alignment: .leading) {
                         Text(d.displayName).foregroundStyle(Theme.text)
-                        Text(Freshness.ago(d.lastReceivedAt)).font(.caption).foregroundStyle(Theme.muted)
+                        Text(Freshness.ago(d.lastSeen)).font(.caption).foregroundStyle(Theme.muted)
                     }
                     Spacer()
                     if d.position == nil { Text("No position").font(.caption).foregroundStyle(Theme.muted) }
@@ -296,6 +371,55 @@ private struct AlertRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The first thing you see in a demo: what you're looking at, and how to explore it.
+private struct DemoIntro: View {
+    let starting: Bool
+    let close: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(starting ? "Starting up" : "This is a demo", systemImage: starting ? "hourglass" : "sparkles")
+                    .font(.headline)
+                Spacer()
+                Button(action: close) { Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(Theme.muted) }
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("demo-intro-close")
+            }
+            Text(starting
+                 ? "The simulated devices are getting ready. They appear on the map within a minute or two."
+                 : "These devices are simulated, but their readings travel through Conspectus exactly like a real event's. Tap a dot to see its readings, the list for every device, and the bell for alerts.")
+                .font(.subheadline).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: .rect(cornerRadius: 16))
+        .accessibilityIdentifier("demo-intro")
+    }
+}
+
+private struct DemoAbout: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let description: String
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(description).font(.body)
+                Text("How the demo works").font(.headline)
+                Text("Each simulated device sends a reading every 10 seconds. The readings go through the same pipeline as a real event's: they are checked against the event's schema, stored, placed on the map, and tested against its zones and alert rules.")
+                    .foregroundStyle(Theme.muted)
+                Text("When someone invites you to a real event, you watch it the same way. If they allow it, you can also share your phone's location to the event's map.")
+                    .foregroundStyle(Theme.muted)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 }
 

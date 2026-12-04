@@ -134,6 +134,7 @@ Ask only when the work actually reaches the point of needing it:
 - Build a **native iPhone app** (ADR 0040) that does two things only: a guest invited to an event **watches** it (live map, devices, alerts; read-only), and may **opt in to share the phone's location** as a device on that event, and opt out at any time.
 - Sign-in is the same email code as the website. Apple's reviewers get a fixed code for one review address, limited to a dedicated review event.
 - The Docker-only rule does not apply to the iOS app (Xcode and the simulator on the Mac; device testing with the owner). Server changes for the app stay Docker-only.
+- **Owner update 2026-12-04:** the app also lets anyone, signed in or not, watch the public demos (the same simulations as the website's demo page) to learn how watching works, and has a Settings screen (appearance, map style, account, links). Push notifications for watched events follow I3 (milestone I3b).
 - Milestones I0–I5 in ROADMAP.md. TestFlight and App Store submission only with the owner's go-ahead.
 
 ---

@@ -61,7 +61,7 @@ final class SignInE2ETests: XCTestCase {
         XCTAssertTrue(codeField.waitForExistence(timeout: 10))
         if snapshots { snap(app, "2-code") }
         codeField.typeText(try code(for: email, since: sent))
-        XCTAssertTrue(app.buttons["account"].waitForExistence(timeout: 10), "signed-in home")
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 10), "signed-in home")
         if snapshots { snap(app, "3-home") }
     }
 
@@ -70,7 +70,7 @@ final class SignInE2ETests: XCTestCase {
         var app = launch()
         snap(app, "0-welcome")
         try signIn(app, email: email, snapshots: true)
-        app.buttons["account"].tap()
+        app.buttons["settings"].tap()
         XCTAssertEqual(app.staticTexts["account-email"].label, email)
         snap(app, "4-account")
         app.buttons["Done"].tap()
@@ -80,9 +80,9 @@ final class SignInE2ETests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-server", "local"]
         app.launch()
-        XCTAssertTrue(app.buttons["account"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 10))
 
-        app.buttons["account"].tap()
+        app.buttons["settings"].tap()
         app.buttons["sign-out"].tap()
         XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 10))
     }
@@ -101,8 +101,9 @@ final class SignInE2ETests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap() // back to welcome
         try signIn(app, email: email)
 
-        app.buttons["account"].tap()
-        XCTAssertFalse(app.buttons["delete-account"].isEnabled)
+        app.buttons["settings"].tap()
+        app.buttons["delete-account-link"].tap()
+        XCTAssertFalse(app.buttons["delete-account"].waitForExistence(timeout: 5) && app.buttons["delete-account"].isEnabled)
         let confirm = app.textFields["delete-confirm"]
         confirm.tap()
         confirm.typeText(email)

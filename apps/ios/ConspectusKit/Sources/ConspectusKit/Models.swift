@@ -24,7 +24,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
     }
 }
 
-public struct MapCenter: Codable, Equatable, Sendable {
+public struct MapCenter: Codable, Hashable, Sendable {
     public let lat: Double?
     public let lon: Double?
     public let zoom: Double?
@@ -45,7 +45,7 @@ public enum EventPhase: Sendable, Equatable {
 }
 
 /// An event the signed-in person can see (as owner, or invited as observer, analyst or operator).
-public struct EventSummary: Codable, Identifiable, Equatable, Sendable {
+public struct EventSummary: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     public let description: String?
@@ -58,6 +58,9 @@ public struct EventSummary: Codable, Identifiable, Equatable, Sendable {
     public let mapCenter: MapCenter?
 
     public var phase: EventPhase { EventPhase(state: state) }
+
+    // Identity is the id (a refreshed copy of the same event is the same navigation destination).
+    public func hash(into h: inout Hasher) { h.combine(id) }
 
     /// "Data being collected" vs. the post-event period where devices may still upload but the event is over.
     public var isCollecting: Bool { state == "preflight" || state == "active" }
@@ -84,6 +87,28 @@ public struct Device: Codable, Identifiable, Equatable, Sendable {
 
     public var id: String { deviceId }
     public var displayName: String { (name?.isEmpty == false ? name : nil) ?? deviceId }
+    /// When the device was last heard from (received time, or measured time where only that is known).
+    public var lastSeen: Date? { lastReceivedAt ?? lastMeasuredAt }
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceId, name, revoked, position, lastMeasuredAt, lastReceivedAt, values, online, color, simulated, groupIds
+    }
+
+    // The public demo sends a reduced device (no revoked, received time or colour), so those are optional.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        deviceId = try c.decode(String.self, forKey: .deviceId)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        revoked = try c.decodeIfPresent(Bool.self, forKey: .revoked) ?? false
+        position = try c.decodeIfPresent(Position.self, forKey: .position)
+        lastMeasuredAt = try c.decodeIfPresent(Date.self, forKey: .lastMeasuredAt)
+        lastReceivedAt = try c.decodeIfPresent(Date.self, forKey: .lastReceivedAt)
+        values = try c.decodeIfPresent([String: JSONValue].self, forKey: .values) ?? [:]
+        online = try c.decodeIfPresent(Bool.self, forKey: .online) ?? false
+        color = try c.decodeIfPresent(String.self, forKey: .color)
+        simulated = try c.decodeIfPresent(Bool.self, forKey: .simulated)
+        groupIds = try c.decodeIfPresent([String].self, forKey: .groupIds)
+    }
 }
 
 public struct LiveCounts: Codable, Equatable, Sendable {
@@ -109,6 +134,12 @@ public struct EventAlert: Codable, Identifiable, Equatable, Sendable {
     public let measuredAt: Date?
 
     public var isCurrent: Bool { status != "resolved" && !historical }
+
+    public init(id: Int, kind: String, deviceId: String, message: String?, severity: String, status: String,
+                historical: Bool, createdAt: Date, measuredAt: Date?) {
+        self.id = id; self.kind = kind; self.deviceId = deviceId; self.message = message; self.severity = severity
+        self.status = status; self.historical = historical; self.createdAt = createdAt; self.measuredAt = measuredAt
+    }
 }
 
 public struct FieldDef: Codable, Equatable, Sendable {
@@ -130,6 +161,10 @@ public struct Geofence: Codable, Identifiable, Equatable, Sendable {
     public let name: String
     public let active: Bool
     public let geometry: Geometry
+
+    public init(id: String, name: String, active: Bool, geometry: Geometry) {
+        self.id = id; self.name = name; self.active = active; self.geometry = geometry
+    }
 
     /// The outer ring as (lat, lon) pairs; GeoJSON stores (lon, lat).
     public var ring: [(lat: Double, lon: Double)] {

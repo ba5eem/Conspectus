@@ -20,6 +20,7 @@ struct RootView: View {
 
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
@@ -61,6 +62,12 @@ struct WelcomeView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
+                NavigationLink { DemoListView() } label: {
+                    Label("Try a demo, no account needed", systemImage: "play.circle")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("try-demo")
                 #if DEBUG
                 ServerPicker()
                 #endif
@@ -69,6 +76,15 @@ struct WelcomeView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: 520)
         }
+        .overlay(alignment: .topTrailing) {
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape").font(.title3).foregroundStyle(Theme.muted).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("welcome-settings")
+            .padding(.trailing, 8)
+        }
+        .sheet(isPresented: $showSettings) { SettingsView(user: nil) }
         .toolbar(.hidden, for: .navigationBar)
     }
 }

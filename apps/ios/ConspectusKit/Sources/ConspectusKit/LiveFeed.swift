@@ -24,17 +24,28 @@ struct LiveSnapshot: Decodable {
     let alerts: [EventAlert]?
 }
 
+/// One delivery from a feed: new map state and/or alerts, and how fresh they are.
+public struct FeedUpdate: Sendable {
+    public let state: LiveState?
+    public let alerts: [EventAlert]?
+    public let status: FeedStatus
+    public let at: Date
+}
+
+/// Something that keeps a map current: an invited event (`LiveFeed`) or a public demo (`DemoFeed`).
+@MainActor
+public protocol MapFeed: AnyObject {
+    func start()
+    func stop()
+    func refresh() async
+}
+
 /// Keeps an event's map state current: WebSocket push like the website, with polling as the fallback,
 /// reconnecting with backoff (1 s → 15 s). Close codes 4401 (session ended) and 4409 (event not live)
 /// stop reconnecting. Deliveries go to `onUpdate` on the main actor.
 @MainActor
-public final class LiveFeed {
-    public struct Update: Sendable {
-        public let state: LiveState?
-        public let alerts: [EventAlert]?
-        public let status: FeedStatus
-        public let at: Date
-    }
+public final class LiveFeed: MapFeed {
+    public typealias Update = FeedUpdate
 
     private let api: APIClient
     private let eventId: String

@@ -5,7 +5,8 @@ import ConspectusKit
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     let user: User
-    @State private var showAccount = false
+    @State private var showSettings = false
+    @State private var catalog = DemoCatalog()
     @State private var events: [EventSummary]?
     @State private var error: String?
 
@@ -14,6 +15,18 @@ struct HomeView: View {
             List {
                 if let error {
                     Section { Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(Theme.alert) }
+                }
+                if events?.isEmpty == true {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("No invitations yet", systemImage: "envelope.open").font(.headline)
+                            Text("When someone invites \(user.email) to an event, it appears here. Pull down to check again. Meanwhile, try a demo below.")
+                                .font(.subheadline).foregroundStyle(Theme.muted)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("no-events")
+                    }
                 }
                 if let events {
                     ForEach(EventsService.sections(events), id: \.title) { section in
@@ -25,32 +38,31 @@ struct HomeView: View {
                         }
                     }
                 }
-            }
-            .overlay {
-                if events == nil && error == nil {
-                    ProgressView()
-                } else if events?.isEmpty == true {
-                    ContentUnavailableView {
-                        Label("No events yet", systemImage: "map")
-                    } description: {
-                        Text("When someone invites \(user.email) to an event, it appears here. Pull down to check again.")
+                if events != nil || error != nil {
+                    Section {
+                        DemoRows(catalog: catalog)
+                    } header: {
+                        Text("Try a demo")
+                    } footer: {
+                        Text("Simulated devices with live readings, so you can see how watching an event works.")
                     }
                 }
             }
+            .overlay { if events == nil && error == nil { ProgressView() } }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
-            .refreshable { await load() }
+            .refreshable { async let a: Void = load(); async let b: Void = catalog.load(model.api); _ = await (a, b) }
             .navigationTitle("Events")
             .navigationDestination(for: EventSummary.self) { EventView(event: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
-                        .accessibilityLabel("Account")
-                        .accessibilityIdentifier("account")
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("settings")
                 }
             }
-            .sheet(isPresented: $showAccount) { AccountView(user: user) }
-            .task { await load() }
+            .sheet(isPresented: $showSettings) { SettingsView(user: user) }
+            .task { async let a: Void = load(); async let b: Void = catalog.load(model.api); _ = await (a, b) }
         }
     }
 
@@ -65,10 +77,6 @@ struct HomeView: View {
             self.error = "Couldn't load your events."
         }
     }
-}
-
-extension EventSummary: Hashable {
-    public func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 private struct EventRow: View {
@@ -115,74 +123,5 @@ struct PhaseBadge: View {
             .padding(.horizontal, 8).padding(.vertical, 3)
             .foregroundStyle(color)
             .background(color.opacity(0.14), in: .capsule)
-    }
-}
-
-/// Account: sign out, or delete the account (App Store guideline 5.1.1(v)).
-struct AccountView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let user: User
-    @State private var confirm = ""
-    @State private var askDelete = false
-    @State private var busy = false
-    @State private var error: String?
-
-    private var confirmed: Bool { AuthService.normalize(confirm) == user.email }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Signed in as") {
-                    Text(user.email).accessibilityIdentifier("account-email")
-                    Button("Sign out") {
-                        Task { await model.signOut() }
-                    }
-                    .accessibilityIdentifier("sign-out")
-                }
-                Section {
-                    TextField("Type your email address to confirm", text: $confirm)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("delete-confirm")
-                    Button("Delete my account", role: .destructive) { askDelete = true }
-                        .disabled(!confirmed || busy)
-                        .accessibilityIdentifier("delete-account")
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.alert)
-                    }
-                } header: {
-                    Text("Delete account")
-                } footer: {
-                    Text("Deletes your account and removes you from every event you were invited to. Readings you already shared stay with those events until each event is deleted. Events you own on the website must be cancelled or deleted first. This can't be undone.")
-                }
-            }
-            .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Delete your Conspectus account?", isPresented: $askDelete, titleVisibility: .visible) {
-                Button("Delete account", role: .destructive, action: delete)
-            } message: {
-                Text("This can't be undone.")
-            }
-        }
-    }
-
-    private func delete() {
-        busy = true; error = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await model.auth.deleteAccount(confirmEmail: confirm)
-                dismiss()
-                model.accountDeleted()
-            } catch let e as APIError {
-                error = e.userMessage
-            } catch {
-                self.error = "Couldn't delete the account. Please try again."
-            }
-        }
     }
 }

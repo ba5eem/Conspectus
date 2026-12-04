@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44) and I1 (#45) merged; I2 on branch ios-i2-watch.
-**Next task:** owner's device test of I1–I2 on their iPhone (needs DEVELOPMENT_TEAM in apps/ios/Config/Local.xcconfig, and a deploy so production has app sessions), then I3 share my location.
+**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44), I1 (#45), I2 (#46) merged and deployed (672ce00); owner signed in on their iPhone. I2b (demo and settings) on branch ios-i2b-demo-settings.
+**Next task:** owner tries I2b on the iPhone, then I3 share my location, then I3b push notifications.
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
@@ -267,4 +267,10 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - ConspectusKit: event, live state, device, alert, schema and geofence models; `EventsService`; `LiveFeed` (live WebSocket with bearer token, 5 s polling fallback, backoff, statuses live/polling/offline/not live/no access/signed out; a 4401 close is re-checked with one poll so a removed invitation isn't mistaken for a sign-out); `EventSchema` readings (schema order, envelope and position fields hidden).
 - App: events list (live/upcoming/ended, time zone shown when it differs), event map (MapKit, device dots, geofences, status banner, device card, devices and alerts sheets), not-live and no-access states; stops the feed in the background.
 - Tests: ConspectusKit 23/23; app unit 1/1; iOS UI end-to-end 3/3 against the local stack (new: owner creates a live event with devices, readings and an alert rule, invites a guest; the app shows it live with 2/2 reporting, device readings, the current alert, and "No longer available" after the invitation is removed). Screenshots reviewed. No server changes.
+
+### 2026-12-04: I2b demo and settings (branch ios-i2b-demo-settings)
+- Owner request after the device test: something to do without an invitation, and a settings page. Scope check agreed: I2b now, push notifications as I3b after I3.
+- Demos: `DemoService`/`DemoFeed` in ConspectusKit read the public `/api/demo` endpoints (no sign-in; polling, readings every 10 s); the watch screen takes an event or a demo, with trails for the last 15 minutes, an intro card and an "about this demo" sheet. Reached from "Try a demo" on the welcome screen and a section in the event list (which replaces the empty state).
+- Settings (gear, signed in or out): appearance system/light/dark, map standard/satellite, account (sign out; delete account moved to its own page), privacy/terms/contact links, version; debug server picker.
+- Tests: ConspectusKit 28/28; app unit 1/1; UI E2E against the local stack 6/6 (new: demo signed out, settings signed out). A value-based NavigationLink inside a pushed view bounced back; demos use destination links.
 

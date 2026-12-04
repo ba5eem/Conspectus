@@ -6,12 +6,14 @@ import ConspectusKit
 @main
 struct ConspectusApp: App {
     @State private var model = AppModel()
+    @AppStorage(Settings.appearanceKey) private var appearance = Appearance.system
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
                 .tint(Theme.accent)
+                .preferredColorScheme(appearance.scheme)
                 .task { await model.restore() }
         }
     }

@@ -91,7 +91,11 @@ function checkField(f: FieldDef, v: unknown): string | null {
 }
 
 /** Validates one telemetry message against an event schema (no code execution: data-driven rules only). */
-export function validateMessage(schema: TelemetrySchema | null, msg: unknown, now: Date = new Date()): MessageValidation {
+/**
+ * `positionOnly`: the message carries only a position (a guest's phone, ADR 0041), so the event's other
+ * required sensor fields are not demanded; types, ranges and unknown-field rules still apply.
+ */
+export function validateMessage(schema: TelemetrySchema | null, msg: unknown, now: Date = new Date(), opts: { positionOnly?: boolean } = {}): MessageValidation {
   const errors: string[] = [];
   if (!isPlainObject(msg)) return { ok: false, errors: ['message must be a JSON object'] };
   const messageId = msg.message_id;
@@ -109,7 +113,7 @@ export function validateMessage(schema: TelemetrySchema | null, msg: unknown, no
     for (const f of schema.fields) {
       const v = msg[f.name];
       if (v === undefined || v === null) {
-        if (f.required) errors.push(`${f.name}: required`);
+        if (f.required && !opts.positionOnly) errors.push(`${f.name}: required`);
         continue;
       }
       const e = checkField(f, v);

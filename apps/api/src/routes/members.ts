@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
 import { loadEventFor, type Need } from '../access.ts';
 import { requireUser } from './auth.ts';
+import { stopSharesFor } from './location.ts';
 
 /**
  * Event team (ADR 0017): the owner invites collaborators by email as event administrator or
@@ -85,6 +86,8 @@ export function registerMembers(app: FastifyInstance, ctx: Ctx): void {
     const email = memberEmail(req);
     const [row] = await ctx.sql`DELETE FROM event_members WHERE event_id = ${ev.id} AND email = ${email} RETURNING role`;
     if (!row) throw new HttpError(404, 'not_found');
+    const [removed] = await ctx.sql`SELECT id FROM users WHERE email = ${email}`;
+    if (removed) await stopSharesFor(ctx, removed.id, ev.id);
     await audit(user.email, 'member.revoked', ev.id, { email, role: row.role });
     return { ok: true };
   });

@@ -25,6 +25,7 @@ import { registerReports } from './routes/reports.ts';
 import { registerArchives } from './routes/archives.ts';
 import { registerLorawan } from './routes/lorawan.ts';
 import { registerMembers } from './routes/members.ts';
+import { registerLocation } from './routes/location.ts';
 import { registerPublic } from './routes/public.ts';
 import { registerAdmin } from './routes/admin.ts';
 import { registerStatus, startStatusSampler } from './routes/status.ts';
@@ -143,6 +144,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerArchives(app, ctx);
   registerLorawan(app, ctx);
   registerMembers(app, ctx);
+  registerLocation(app, ctx);
   registerPublic(app, ctx);
   registerAdmin(app, ctx, runtime);
   // S25: tiered event allowance (reserved / opportunistic / protection) + storage quota; S20 per-device limit.

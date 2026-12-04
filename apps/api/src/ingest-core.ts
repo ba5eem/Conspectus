@@ -76,7 +76,7 @@ export async function storeRejected(db: Sql, deviceId: string | null, rows: { er
 }
 
 /** Optional observer for ingestion counts (set by the app for the admin dashboard, ADR 0019). */
-export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo' | 'sim';
+export type IngestProtocol = 'rest' | 'ws' | 'mqtt' | 'lorawan' | 'demo' | 'sim' | 'phone';
 export interface IngestCounts { accepted: number; rejected: number; duplicates: number; protocol: IngestProtocol }
 let onIngest: ((c: IngestCounts) => void) | null = null;
 /** Counts only (admin dashboard, ADR 0019; Prometheus, ADR 0025): never payloads or device identities. */
@@ -180,7 +180,7 @@ async function refuseTooFrequent(ev: any, db: Sql, device: DeviceIdentity, toIns
   }
 }
 
-export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest'): Promise<IngestSummary> {
+export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, messages: unknown[], protocol: IngestProtocol = 'rest', opts: { positionOnly?: boolean } = {}): Promise<IngestSummary> {
   if (limiter && protocol !== 'demo' && messages.length > 0) await limiter(ev, db, device, messages.length);
   const [schemaRow] = await db`SELECT version, definition FROM schema_versions ORDER BY version DESC LIMIT 1`;
   const now = new Date();
@@ -196,7 +196,7 @@ export async function ingestMessages(ev: any, db: Sql, device: DeviceIdentity, m
       rejectedRows.push({ errors, payload: { omitted: errors[0] } });
       return;
     }
-    const v = validateMessage(schemaRow?.definition ?? null, msg, now);
+    const v = validateMessage(schemaRow?.definition ?? null, msg, now, opts);
     const errors = [...v.errors];
     if (v.deviceKey !== undefined && v.deviceKey !== device.device_key) errors.push('device_id does not match the authenticated device');
     if (v.measuredAt) {

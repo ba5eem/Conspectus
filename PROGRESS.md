@@ -1,7 +1,7 @@
 # Progress
 
-**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44), I1 (#45), I2 (#46) merged and deployed (672ce00); owner signed in on their iPhone. I2b (demo and settings) on branch ios-i2b-demo-settings.
-**Next task:** owner tries I2b on the iPhone, then I3 share my location, then I3b push notifications.
+**Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44), I1 (#45), I2 (#46) merged and deployed (672ce00); owner signed in on their iPhone. I2b (#47) and the owner's fixes (#48) merged.
+**Next task:** I3 share my location on branch ios-i3-location (server, website switch and app done; PR, deploy on the owner's go, owner device test), then I3b push notifications.
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
@@ -278,4 +278,10 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Settings sheet stayed dark after switching to Light: preferredColorScheme doesn't reach an open sheet. The theme is now set on the app's windows (overrideUserInterfaceStyle), which also makes "System" return to the phone's setting.
 - Drone demo moved over Venice (centre 45.4399, 12.3263; no-fly zone over St Mark's) so the map shows the city, not open water. A running demo now updates its geofences and map centre to the scenario on the first tick after a deploy instead of waiting for the daily rollover (this was also why production briefly showed an old zone far away). The app keeps demo maps on the scenario view instead of fitting to the devices.
 - Tests: demo and templates integration tests pass; typecheck passes; demo and settings UI tests pass (screenshots: Venice with the zone on St Mark's; settings sheet in light).
+
+### 2026-12-04: I3 share my location (branch ios-i3-location, ADR 0041)
+- Server: migration 0013 (`events.guest_location_sharing`, `location_shares`); `routes/location.ts` (status, opt in/rename, opt out, position upload, owner list and switch); position-only ingestion option and protocol `phone`; shares stop on team removal and account deletion.
+- Website: Team tab "Phone location" switch and current shares; privacy notice row for phone location and the 30-day app session.
+- App: `LocationSharer` (While Using permission, live updates with a background activity session, throttle per interval, stationary re-send, on-disk queue, auto-stop at the end and on 409/404); opt-in sheet, sharing bar with Stop on the map and the home screen.
+- Tests: integration location 5/5 (+ account, collaborators pass); typecheck; ConspectusKit 33/33; UI E2E share test (opt in with permission prompt, position at St Mark's on the owner's map, stop, re-share, owner switch off stops the app). Docker Desktop crashed twice on a full VM disk; removed 135 dangling Conspectus images (labelled) to free 7.5 GB.
 

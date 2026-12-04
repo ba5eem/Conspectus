@@ -1,7 +1,7 @@
 import { A, Section, SitePage } from '../Site';
 
 /**
- * Free forever (owner decision 2026-12-04, ADR 0042). Conspectus has no prices, plans, payments or paid tiers.
+ * Free to use (owner decision 2026-12-04, ADR 0042). Conspectus has no prices, plans, payments or paid tiers.
  * The limits below exist to share one server fairly; they are not an upsell.
  */
 const LIMITS: [string, string][] = [
@@ -15,11 +15,11 @@ const LIMITS: [string, string][] = [
 ];
 
 /** The promise, shown on the home page and on /free. */
-export function FreeForeverPromise() {
+export function FreePromise() {
   return (
     <div className="free-promise" data-testid="free-promise">
       <p className="free-promise-head">Built for people. Not profit.</p>
-      <p className="free-promise-list">Free forever. No ads. No tracking. No subscriptions. No in-app purchases.</p>
+      <p className="free-promise-list">Free to use. No ads. No tracking. No subscriptions. No in-app purchases.</p>
       <p className="free-promise-sig" aria-label="Cyclebyte">C Y C L E B Y T E</p>
     </div>
   );
@@ -27,10 +27,10 @@ export function FreeForeverPromise() {
 
 export function FreePage({ signedIn }: { signedIn?: boolean }) {
   return (
-    <SitePage path="/free" signedIn={signedIn} eyebrow="Free forever" title="Built for people. Not profit."
+    <SitePage path="/free" signedIn={signedIn} eyebrow="Free to use" title="Built for people. Not profit."
       lede={<p>Conspectus is free for everyone, for good. There are no plans to choose, nothing to pay and no payment details to enter: anyone can register and run an event.</p>}>
       <Section id="promise" title="The promise">
-        <FreeForeverPromise />
+        <FreePromise />
       </Section>
       <Section id="limits" title="Fair limits" band>
         <div className="site-prose">

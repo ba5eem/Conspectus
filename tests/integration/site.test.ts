@@ -31,12 +31,12 @@ describe('public website pages', () => {
     expect(await (await fetch(`${API}/docs?x=1#y`)).text()).toContain('<title>Developer documentation · Conspectus</title>');
   });
 
-  it('has no pricing: /pricing redirects to the free-forever page (ADR 0042)', async () => {
+  it('has no pricing: /pricing redirects to the free page (ADR 0042)', async () => {
     const r = await fetch(`${API}/pricing`, { redirect: 'manual' });
     expect(r.status).toBe(301);
     expect(r.headers.get('location')).toBe('/free');
     const free = await (await fetch(`${API}/free`)).text();
-    expect(free).toContain('<title>Free forever · Conspectus</title>');
+    expect(free).toContain('<title>Free to use · Conspectus</title>');
     const sitemap = await (await fetch(`${API}/sitemap.xml`)).text();
     expect(sitemap).not.toContain('/pricing<');
   });

@@ -191,7 +191,7 @@ export function TermsPage({ signedIn }: { signedIn?: boolean }) {
       </Section>
 
       <Section id="use" title="2. Acceptable use" band>
-        <p className="site-prose">Use the service lawfully and for legitimate research, engineering, teaching or field work. Don't track people without the consent or legal authority you need, don't try to access other events, accounts or the infrastructure, don't get around limits or quotas, and don't rely on the service for safety-critical or emergency purposes. Keep your device tokens confidential. The limits are listed on the <A to="/free">free forever page</A> and may change.</p>
+        <p className="site-prose">Use the service lawfully and for legitimate research, engineering, teaching or field work. Don't track people without the consent or legal authority you need, don't try to access other events, accounts or the infrastructure, don't get around limits or quotas, and don't rely on the service for safety-critical or emergency purposes. Keep your device tokens confidential. The limits are listed on the <A to="/free">free page</A> and may change.</p>
       </Section>
 
       <Section id="data" title="3. Your data and your responsibilities">

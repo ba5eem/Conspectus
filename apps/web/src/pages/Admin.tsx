@@ -177,6 +177,7 @@ function Settings({ o, reload, setMsg }: { o: any; reload: () => void; setMsg: (
       <div className="row wrap small">{['drones', 'environment', 'robots', 'search-rescue'].map((id) => (
         <label key={id} className="check"><input type="checkbox" checked={(s.demo?.scenarios ?? []).includes(id)} onChange={(e) => setS({ ...s, demo: { enabled: s.demo?.enabled ?? false, scenarios: e.target.checked ? [...(s.demo?.scenarios ?? []), id] : (s.demo?.scenarios ?? []).filter((x: string) => x !== id) } })} /> {id}</label>
       ))}</div>
+      <label className="check" data-testid="admin-app-review"><input type="checkbox" checked={s.appReview ?? false} disabled={!o.appReviewEmail && !s.appReview} onChange={(e) => setS({ ...s, appReview: e.target.checked })} /> App Store review access {o.appReviewEmail ? <>(<span className="mono">{o.appReviewEmail}</span> signs in with its fixed code and watches a private review event; switch off after approval)</> : '(not configured: set APP_REVIEW_EMAIL and APP_REVIEW_CODE on the server)'}</label>
       <label>Event quota per owner (0 = unlimited)<input type="number" min={0} max={1000} value={s.eventsPerOwner} onChange={(e) => setS({ ...s, eventsPerOwner: Number(e.target.value) })} /></label>
       <button onClick={save} data-testid="admin-save">Save settings</button>
     </div>

@@ -27,6 +27,7 @@ struct ShareBar: View {
             Button(action: ask) {
                 Label("Share my location", systemImage: "location.circle")
                     .font(.headline)
+                    .foregroundStyle(Theme.accentInk) // white on the dark theme's bright teal is too faint
                     .frame(maxWidth: .infinity, minHeight: 46)
             }
             .buttonStyle(.borderedProminent)
@@ -124,7 +125,7 @@ struct ShareLocationSheet: View {
             .navigationTitle("Share my location")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Text("Cancel").foregroundStyle(Theme.text) } } // accent on the grey glass pill is too faint
             }
             .safeAreaInset(edge: .bottom) {
                 Button(action: start) {

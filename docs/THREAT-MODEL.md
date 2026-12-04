@@ -67,6 +67,9 @@ Companion documents: [SECURITY.md](../SECURITY.md) (security model per surface),
 |---|---|---|
 | S: sign-in code brute force | 6 digits, 10 min, single use, lock after 5 attempts, per-email and per-IP limits | `auth.test` |
 | S: session theft | 256-bit tokens, hashed, `HttpOnly`, `SameSite=Lax`, `Secure` in production, host-only cookie | `auth.test`, `routing.test` |
+| S: App Store review code guessed | One configured address only; off unless an administrator switches it on; 10 attempts per 15 min across all clients; constant-time compare; every use audited; the account is an observer of a private review event with simulated data (I4) | `app-review.test` |
+| I: iPhone guest location exposure | Opt-in per event with a stated purpose; positions only to people with access to that event; stopping, the owner's switch, removal and account deletion stop it on the next upload; the review event is private | `location.test`, `app-review.test` |
+| S: stolen app session | 256-bit bearer token in the iOS Keychain (this device only), 30 days, revoked on sign-out and account deletion | `auth.test`, `account.test` |
 | S: cross-site WebSocket hijacking (live push) | Session check before upgrade plus `Origin` check | `live.test` |
 | E: horizontal access to other events | One access check (`access.ts`) on every event route; non-members get 404 | `collaborators.test`, `isolation.test` |
 | E: observer escalation | Role required per route; observers can't export raw data or see tokens | `collaborators.test` |

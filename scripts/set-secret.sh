@@ -2,13 +2,13 @@
 # Run ON THE SERVER (S29b): sets one secret in .env.production from a hidden prompt, so it never appears on screen,
 # in shell history or in process listings.
 #   ssh -t <user>@<server> 'cd /opt/conspectus && sh scripts/set-secret.sh DO_AUTH_TOKEN'
-# Allowed names: DO_AUTH_TOKEN SMTP_USER SMTP_PASSWORD CONSPECTUS_MASTER_KEY POSTGRES_PASSWORD GRAFANA_ADMIN_PASSWORD
+# Allowed names: DO_AUTH_TOKEN SMTP_USER SMTP_PASSWORD CONSPECTUS_MASTER_KEY POSTGRES_PASSWORD GRAFANA_ADMIN_PASSWORD APP_REVIEW_CODE
 set -eu
 cd "$(dirname "$0")/.."
 f=.env.production
 name=${1:?usage: set-secret.sh NAME}
 case "$name" in
-  DO_AUTH_TOKEN|SMTP_USER|SMTP_PASSWORD|CONSPECTUS_MASTER_KEY|POSTGRES_PASSWORD|GRAFANA_ADMIN_PASSWORD) ;;
+  DO_AUTH_TOKEN|SMTP_USER|SMTP_PASSWORD|CONSPECTUS_MASTER_KEY|POSTGRES_PASSWORD|GRAFANA_ADMIN_PASSWORD|APP_REVIEW_CODE) ;;
   *) echo "unknown secret name: $name"; exit 2 ;;
 esac
 [ -f "$f" ] || { echo "$f is missing: run scripts/init-production-env.sh first"; exit 1; }

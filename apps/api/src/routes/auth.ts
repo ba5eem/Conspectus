@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { randomToken, safeEqualHex, sha256, sixDigitCode } from '#shared/crypto.ts';
 import { HttpError, parseBody, rateLimit, type Ctx } from '../context.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
-import { getPlatformSettings } from '../platform.ts';
+import { activeAppReview, getPlatformSettings } from '../platform.ts';
 
 export const SESSION_COOKIE = 'cx_session';
 const CODE_TTL_MIN = 10;
@@ -51,6 +51,8 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
         !(await rateLimit(ctx.redis, `rl:code:email:${sha256(email)}`, PER_EMAIL, 900))) {
       throw new HttpError(429, 'rate_limited', 'too many code requests; try again later');
     }
+    // App Store review address (I4): signs in with its fixed code; no email is sent and no code is stored.
+    if ((await activeAppReview(ctx))?.email === email) { reply.code(202); return { ok: true, expiresInMinutes: CODE_TTL_MIN }; }
     // Operator controls (ADR 0019). The response is the same either way (no account enumeration);
     // the email explains why no code was sent.
     const [existing] = await ctx.sql`SELECT id, suspended_at FROM users WHERE email = ${email}`;
@@ -79,6 +81,14 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
   app.post('/api/auth/verify', async (req, reply: FastifyReply) => {
     const { email, code, client } = parseBody(z.object({ email: emailSchema, code: z.string().regex(/^\d{6}$/), client: z.enum(['web', 'app']).default('web') }), req.body);
     if (!(await rateLimit(ctx.redis, `rl:verify:ip:${req.ip}`, PER_IP * 2, 900))) throw new HttpError(429, 'rate_limited');
+    const active = await activeAppReview(ctx);
+    const review = active?.email === email ? active : null;
+    if (review) {
+      // Few guesses allowed for the fixed code (a million possibilities): 10 per 15 minutes from anywhere.
+      if (!(await rateLimit(ctx.redis, 'rl:verify:app-review', 10, 900))) throw new HttpError(429, 'too_many_attempts', 'too many attempts; try again later');
+      if (!safeEqualHex(sha256(`${email}:${code}`), sha256(`${email}:${review.code}`))) throw new HttpError(401, 'invalid_code', 'code is invalid or expired');
+      return startSession(email, client, reply, true);
+    }
     const [rec] = await ctx.sql`
       SELECT id, code_hash, attempts FROM login_codes
       WHERE email = ${email} AND consumed_at IS NULL AND expires_at > now()
@@ -92,10 +102,15 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
     // Single use: consume atomically.
     const consumed = await ctx.sql`UPDATE login_codes SET consumed_at = now() WHERE id = ${rec.id} AND consumed_at IS NULL RETURNING id`;
     if (!consumed.length) throw new HttpError(401, 'invalid_code', 'code is invalid or expired');
+    return startSession(email, client, reply, false);
+  });
+
+  async function startSession(email: string, client: 'web' | 'app', reply: FastifyReply, review: boolean) {
     const [user] = await ctx.sql`
       INSERT INTO users (email, last_login_at) VALUES (${email}, now())
       ON CONFLICT (email) DO UPDATE SET last_login_at = now() RETURNING id, email, suspended_at`;
     if (user.suspended_at) throw new HttpError(403, 'account_suspended', 'this account is suspended');
+    if (review) await ctx.sql`INSERT INTO audit_log (actor, action, detail) VALUES (${email}, 'auth.app_review_sign_in', ${ctx.sql.json({ client } as any)})`;
     const token = randomToken(32);
     const days = client === 'app' ? APP_SESSION_DAYS : SESSION_DAYS;
     await ctx.sql`INSERT INTO sessions (token_hash, user_id, expires_at)
@@ -106,7 +121,7 @@ export function registerAuth(app: FastifyInstance, ctx: Ctx): void {
       httpOnly: true, sameSite: 'lax', path: '/', secure: ctx.cfg.nodeEnv === 'production', maxAge: SESSION_DAYS * 86400,
     });
     return { user: { id: user.id, email: user.email } };
-  });
+  }
 
   app.get('/api/auth/me', async (req) => { const user = await requireUser(ctx, req); return { user: { ...user, platformAdmin: isPlatformAdmin(user.email) } }; });
 

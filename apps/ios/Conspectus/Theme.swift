@@ -32,7 +32,8 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(Theme.accentInk)
-            .background(Theme.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4), in: .rect(cornerRadius: 12))
+            // Disabled: muted text on a panel (still readable), rather than a faded accent with poor contrast.
+            .foregroundStyle(isEnabled ? Theme.accentInk : Theme.text.opacity(0.8))
+            .background(isEnabled ? Theme.accent.opacity(configuration.isPressed ? 0.8 : 1) : Theme.panel2, in: .rect(cornerRadius: 12))
     }
 }

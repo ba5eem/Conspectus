@@ -22,7 +22,7 @@ describe('event templates', () => {
     const r = await mk({ templateId: 'builtin-drones' });
     expect(r.status).toBe(201);
     expect(r.body.event.template).toEqual({ name: 'Drone search exercise', appliedAt: null });
-    expect(r.body.event.mapCenter).toMatchObject({ lat: 45.4044, lon: 12.305, zoom: 13 }); // from the template (Venice lagoon)
+    expect(r.body.event.mapCenter).toMatchObject({ lat: 45.4399, lon: 12.3263, zoom: 13 }); // from the template (Venice)
     await waitForState(c, r.body.event.id, ['preflight', 'active']);
     await applied(r.body.event.id);
     const schema = (await c.get(`/api/events/${r.body.event.id}/schema`)).body.schema;

@@ -33,6 +33,7 @@ async function currentEvent(ctx: Ctx, scenario: string): Promise<any | null> {
 export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; warn: (o: object, m: string) => void }): () => void {
   const me = randomToken(8);
   const lastAnalytics = new Map<string, number>();
+  const synced = new Set<string>();
   let stopped = false;
   let busy = false;
 
@@ -98,6 +99,14 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
       if (!ev || !LIVE_STATES.includes(ev.state) || ev.state === 'post_event') continue;
       const db = ctx.eventDbs.get(ev, 'ingest');
       await setup(db, sc);
+      if (!synced.has(ev.id)) {
+        // A running demo follows changes to its scenario (a moved area) without waiting for the daily rollover.
+        for (const f of sc.geofences) {
+          await db`UPDATE geofences SET geom = ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: 'Polygon', coordinates: [f.ring] })}), 4326) WHERE name = ${f.name}`;
+        }
+        await ctx.sql`UPDATE events SET map_center_lat = ${sc.center.lat}, map_center_lon = ${sc.center.lon}, map_zoom = ${sc.center.zoom} WHERE id = ${ev.id}`;
+        synced.add(ev.id);
+      }
       const devices = await db`SELECT id, device_key, token_hash FROM devices WHERE revoked_at IS NULL`;
       const now = Date.now();
       for (const d of devices) {

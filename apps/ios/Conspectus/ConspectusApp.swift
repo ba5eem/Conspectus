@@ -13,7 +13,10 @@ struct ConspectusApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.accent)
-                .preferredColorScheme(appearance.scheme)
+                // Set on the windows rather than with preferredColorScheme, so open sheets (Settings) switch too,
+                // and "System" really returns to the phone's setting.
+                .onAppear { Appearance.apply(appearance) }
+                .onChange(of: appearance) { _, a in Appearance.apply(a) }
                 .task { await model.restore() }
         }
     }

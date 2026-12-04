@@ -274,3 +274,8 @@ Docker VM: 58 GB, 6.7 GB free (88% used). Most usage is other projects' images (
 - Settings (gear, signed in or out): appearance system/light/dark, map standard/satellite, account (sign out; delete account moved to its own page), privacy/terms/contact links, version; debug server picker.
 - Tests: ConspectusKit 28/28; app unit 1/1; UI E2E against the local stack 6/6 (new: demo signed out, settings signed out). A value-based NavigationLink inside a pushed view bounced back; demos use destination links.
 
+### 2026-12-04: owner feedback on I2b (branch demo-venice-and-theme)
+- Settings sheet stayed dark after switching to Light: preferredColorScheme doesn't reach an open sheet. The theme is now set on the app's windows (overrideUserInterfaceStyle), which also makes "System" return to the phone's setting.
+- Drone demo moved over Venice (centre 45.4399, 12.3263; no-fly zone over St Mark's) so the map shows the city, not open water. A running demo now updates its geofences and map centre to the scenario on the first tick after a deploy instead of waiting for the daily rollover (this was also why production briefly showed an old zone far away). The app keeps demo maps on the scenario view instead of fitting to the devices.
+- Tests: demo and templates integration tests pass; typecheck passes; demo and settings UI tests pass (screenshots: Venice with the zone on St Mark's; settings sheet in light).
+

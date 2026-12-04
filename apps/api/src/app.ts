@@ -213,7 +213,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       },
     });
   }
-  // There is no pricing (ADR 0042): old links go to the free-forever page.
+  // There is no pricing (ADR 0042): old links go to the free page.
   app.get('/pricing', (_req, reply) => reply.redirect('/free', 301));
   // SPA fallback for client-side routes; JSON 404 for the API.
   app.setNotFoundHandler((req, reply) => {

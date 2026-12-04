@@ -54,9 +54,9 @@ export function AboutPage({ signedIn }: { signedIn?: boolean }) {
         </div>
       </Section>
 
-      <Section id="product" title="Free forever, built for people" band>
+      <Section id="product" title="Free, built for people" band>
         <div className="site-prose">
-          <p>Conspectus is built for people, not profit. It is free forever, with no ads, no tracking, no subscriptions and no in-app purchases. To share one server fairly, every account has the same <A to="/free">clearly stated limits</A> (up to 100 devices, three days of live operation, 48 hours of analysis).</p>
+          <p>Conspectus is built for people, not profit. It is free to use, with no ads, no tracking, no subscriptions and no in-app purchases. To share one server fairly, every account has the same <A to="/free">clearly stated limits</A> (up to 100 devices, three days of live operation, 48 hours of analysis).</p>
           <p>It is developed by <a href={CYCLEBYTE} rel="noreferrer">Cyclebyte</a>. The source code is public, so researchers and their institutions can review exactly how their data is handled.</p>
         </div>
       </Section>

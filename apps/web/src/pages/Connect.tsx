@@ -88,7 +88,7 @@ export function ConnectPanel({ ev }: { ev: any }) {
       <table className="kv small"><tbody>
         <tr><th>HTTPS</th><td><code>POST {ev.ingestUrl}</code></td></tr>
         <tr><th>Test</th><td><code>GET {base}/api/v1/ping</code> (authenticates, stores nothing)</td></tr>
-        {ev.minReportIntervalSeconds > 0 && <tr><th>Rate</th><td data-testid="connect-interval">One reading per device every {ev.minReportIntervalSeconds} s ({ev.tierLabel}), by measurement time. Devices may buffer readings and upload them later in batches. Readings closer together are refused. <a href="/pricing">Faster reporting</a></td></tr>}
+        {ev.minReportIntervalSeconds > 0 && <tr><th>Rate</th><td data-testid="connect-interval">One reading per device every {ev.minReportIntervalSeconds} s ({ev.tierLabel}), by measurement time. Devices may buffer readings and upload them later in batches. Readings closer together are refused. <a href="/free">Why these limits</a></td></tr>}
         <tr><th>WebSocket</th><td><code>{ev.websocketUrl}</code></td></tr>
         <tr><th>MQTT</th><td><code>{ev.mqtt.tlsUrl}</code> · user <code>{ev.mqtt.username}</code> · topic <code>{ev.mqtt.telemetryTopic}</code></td></tr>
         <tr><th>Self-enroll</th><td><code>POST {base}/api/v1/enroll</code> with an enrollment token</td></tr>

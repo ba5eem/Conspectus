@@ -23,7 +23,7 @@ const LAYERS: { id: string; title: string; intro: string; items: Tech[] }[] = [
   ] },
   { id: 'frontend', title: 'Web application', intro: 'A lean single-page app, built at image-build time and served as static files by the API.', items: [
     { name: 'React 19 + Vite', role: 'Single-page app', why: 'No extra runtime container: the built app is static files. An estimated 300+ MB of memory saved compared with a Next.js server.', alt: 'Next.js with server rendering.', adr: '0004' },
-    { name: 'MapLibre GL + OpenFreeMap', role: 'Live operating picture', why: 'Open-source WebGL maps with free, keyless basemaps; satellite and terrain are optional providers configured by the operator, never required.', alt: 'Mapbox GL or Google Maps (keys and usage pricing).', adr: '0030' },
+    { name: 'MapLibre GL + OpenFreeMap', role: 'Live operating picture', why: 'Open-source WebGL maps with free, keyless basemaps; satellite and terrain are optional providers configured by the operator, never required.', alt: 'Mapbox GL or Google Maps (proprietary, need API keys).', adr: '0030' },
     { name: 'Plain CSS design tokens', role: 'Design system', why: 'Light and dark themes from one token set, no CSS build tooling, IBM Plex fonts served by the app itself.', alt: 'Tailwind and a component library.', adr: '0032' },
     { name: 'Dependency-free SVG charts', role: 'Analytics, reports', why: 'The same chart builders render in the browser and in PDF reports; output is escaped and tested.', alt: 'A charting library per surface.' },
   ] },

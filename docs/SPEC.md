@@ -139,9 +139,10 @@ Ask only when the work actually reaches the point of needing it:
 
 ---
 
-### 0.16 Owner update (2026-12-04): free forever, no pricing (overrides §1, §4, §22 and every commercial mention)
+### 0.16 Owner update (2026-12-04): free, no pricing (overrides §1, §4, §22 and every commercial mention)
 
 - "Built for people. Not profit. Free forever. No ads. No tracking. No subscriptions. No in-app purchases." (Cyclebyte)
+- Wording (owner, 2026-12-04, later): say "free" or "free to use", not "free forever": no promise about the future.
 - Remove every mention of pricing, plans, paid tiers and money from the product, website and app. No "coming soon" offers. Limits still exist and are stated plainly, the same for every account.
 - `/pricing` becomes `/free` (redirected); tiers remain only as a limits mechanism (ADR 0042). Where the original specification says commercial product, paid offerings, subscriptions or a free beta, read: a free, open-source service for researchers.
 

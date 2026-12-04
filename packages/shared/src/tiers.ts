@@ -1,6 +1,6 @@
 /**
  * Limit tiers (S27 follow-up, ADR 0034; ADR 0042). Each event belongs to one tier; the tier sets limits that the
- * API enforces. Conspectus is free forever: there are no paid tiers and no prices. `free` holds the standard
+ * API enforces. Conspectus is free to use: there are no paid tiers and no prices. `free` holds the standard
  * limits every account gets, `demo` is the public demo, and `internal` is operator-only (tests, benchmarks,
  * research partners by arrangement); it isn't advertised.
  */

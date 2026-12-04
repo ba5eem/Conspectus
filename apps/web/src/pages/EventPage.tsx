@@ -160,7 +160,7 @@ function MapTab({ ev }: { ev: any }) {
     return (vf.min === '' || v >= Number(vf.min)) && (vf.max === '' || v <= Number(vf.max));
   };
   const shown = (state?.devices ?? []).filter((d: any) => (!groupFilter || d.groupIds?.includes(groupFilter)) && passesValue(d)).map((d: any) => ({ ...d, color: d.color ?? colorOf(d) }));
-  const featureGeo = features.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { name: f.name, kind: f.kind, ...f.style } }));
+  const featureGeo = features.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { ...f.style, id: f.id, name: f.name, kind: f.kind } }));
   const dev = state?.devices.find((d: any) => d.deviceId === selected);
   const units = Object.fromEntries((schema?.fields ?? []).map((f: any) => [f.name, f]));
   return (
@@ -170,7 +170,12 @@ function MapTab({ ev }: { ev: any }) {
           onSelect={setSelected} drawing={false} draft={[]} onDraftPoint={() => {}} popup fieldInfo={units}
           trails={selected && trail.length > 1 ? [{ deviceId: selected, coords: trail }] : []}
           providers={providers} baseStyle={view.baseStyle} terrain={view.terrain} altitude3d={view.altitude3d} cluster={view.cluster}
-          layers={view.layers} features={featureGeo} onMap={setMapRef} onBasemapStatus={setBasemap} autoFit />
+          layers={view.layers} features={featureGeo} onMap={setMapRef} onBasemapStatus={setBasemap} autoFit
+          onDeleteShape={canEdit(ev) ? async (s) => {
+            try { await api.del(`/api/events/${ev.id}/${s.kind === 'geofence' ? 'geofences' : 'map-features'}/${s.id}`); }
+            catch (e) { throw new Error(errorText(e)); }
+            if (s.kind === 'geofence') loadFences(); else loadFeatures();
+          } : undefined} />
         <MapToolbar map={mapRef} ev={ev} providers={providers} view={view} setView={setView} editable={canEdit(ev)} devices={shown}
           onChanged={() => { loadFences(); loadFeatures(); }} basemap={basemap} />
       </div>
@@ -335,18 +340,22 @@ function GeofencesTab({ ev, onTab }: { ev: any; onTab: (t: string) => void }) {
   };
   useEffect(() => { load(); }, [ev.id]);
   const patch = async (g: any, body: object) => { try { await api.patch(`/api/events/${ev.id}/geofences/${g.id}`, body); load(); } catch (e) { setMsg(errorText(e)); } };
+  const remove = async (path: 'geofences' | 'map-features', x: any) => {
+    if (!window.confirm(`Delete "${x.name}"? This cannot be undone.`)) return;
+    try { await api.del(`/api/events/${ev.id}/${path}/${x.id}`); setMsg(''); load(); } catch (e) { setMsg(errorText(e)); }
+  };
   const editable = canEdit(ev);
   return (
     <div className="grid-2">
       <div className="card" data-testid="geofence-list">
         <h3>Geofences</h3>
-        <p className="muted small">Entry and exit raise informational alerts; add rules on the Alerts tab for time in a zone. Disabled geofences stay on the map but never trigger alerts. Draw polygons, circles or rectangles, or import KML/GeoJSON, from the <button className="linkish" onClick={() => onTab('Map')}>Map</button> toolbar.</p>
+        <p className="muted small">Entry and exit raise informational alerts; add rules on the Alerts tab for time in a zone. Disabled geofences stay on the map but never trigger alerts. Draw polygons, circles or rectangles, or import KML/GeoJSON, from the <button className="linkish" onClick={() => onTab('Map')}>Map</button> toolbar. To delete one, click it on the map or use Delete here.</p>
         <table className="grid small"><thead><tr><th>Name</th><th>Active</th><th /></tr></thead>
           <tbody>{fences.map((g) => (
             <tr key={g.id}>
               <td>{editable ? <input defaultValue={g.name} aria-label="Geofence name" onBlur={(e) => e.target.value.trim() && e.target.value !== g.name && patch(g, { name: e.target.value.trim() })} /> : g.name}</td>
               <td><input type="checkbox" checked={g.active} disabled={!editable} onChange={(e) => patch(g, { active: e.target.checked })} aria-label={`${g.name} active`} /></td>
-              <td>{editable && <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/geofences/${g.id}`); load(); }} aria-label={`Delete ${g.name}`}>×</button>}</td>
+              <td>{editable && <button className="ghost small-btn danger-text" onClick={() => remove('geofences', g)} aria-label={`Delete ${g.name}`}>Delete</button>}</td>
             </tr>))}
             {fences.length === 0 && <tr><td colSpan={3} className="muted">None yet.</td></tr>}</tbody></table>
       </div>
@@ -355,7 +364,7 @@ function GeofencesTab({ ev, onTab }: { ev: any; onTab: (t: string) => void }) {
         <p className="muted small">Shown on the map for orientation only; they never trigger alerts.</p>
         <ul className="recent small">{features.map((f) => (
           <li key={f.id}><span className="swatch" style={{ background: f.style?.color ?? '#6250d6' }} /> <strong>{f.name}</strong> <span className="muted">{f.kind}{f.source ? ` · ${f.source}` : ''} · {f.geometry.type}</span>
-            {editable && <button className="ghost small-btn" onClick={async () => { await api.del(`/api/events/${ev.id}/map-features/${f.id}`); load(); }} aria-label={`Delete ${f.name}`}>×</button>}</li>))}
+            {editable && <button className="ghost small-btn danger-text" onClick={() => remove('map-features', f)} aria-label={`Delete ${f.name}`}>Delete</button>}</li>))}
           {features.length === 0 && <li className="muted">None yet.</li>}</ul>
       </div>
       {msg && <p className="error small">{msg}</p>}

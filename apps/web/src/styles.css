@@ -644,6 +644,8 @@ p a, li a, td a, .small a, .muted a { text-decoration: underline; text-underline
 .cx-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--panel); } .cx-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--panel); }
 .device-popup .dp-head { display: flex; align-items: center; gap: .45rem; padding-right: 1.1rem; }
 .device-popup .dp-head strong { font-family: var(--font-mono); font-size: .9rem; overflow-wrap: anywhere; }
+.shape-popup .shape-actions { margin-top: .45rem; } .shape-popup .shape-actions button { font-size: .8rem; padding: .25rem .6rem; }
+.danger-text { color: var(--danger); }
 .dp-status { font-size: .66rem; text-transform: uppercase; letter-spacing: .05em; padding: .05rem .4rem; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
 .dp-status.online { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .dp-status.revoked { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }

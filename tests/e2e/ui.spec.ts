@@ -400,6 +400,44 @@ test('map tools: measure, draw a circle geofence, switch basemap, cluster, impor
   await destroyAll(c);
 });
 
+test('geofences and markers can be deleted: by clicking them on the map, or from the Geofences tab', async ({ page, context }) => {
+  const cookie = await login('e2e-fence-delete@example.test');
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: API }]);
+  const c = client(cookie);
+  await destroyAll(c);
+  const r = await c.post('/api/events', { name: 'E2E delete shapes', slug: `e2e-del-${Date.now().toString(36)}`, startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, mapCenter: { lat: 10.31, lon: 123.97, zoom: 14 } });
+  const ev = await waitForState(c, r.body.event.id, ['preflight', 'active']);
+  // A square zone around the map centre, and a marker away from it.
+  const d = 0.004;
+  expect((await c.post(`/api/events/${ev.id}/geofences`, { name: 'Pit lane', coordinates: [[123.97 - d, 10.31 - d], [123.97 + d, 10.31 - d], [123.97 + d, 10.31 + d], [123.97 - d, 10.31 + d], [123.97 - d, 10.31 - d]] })).status).toBeLessThan(300);
+  expect((await c.post(`/api/events/${ev.id}/map-features`, { kind: 'marker', name: 'Start buoy', geometry: { type: 'Point', coordinates: [123.99, 10.32] } })).status).toBeLessThan(300);
+
+  await page.goto(`/app/events/${ev.id}`);
+  await page.getByRole('tab', { name: 'Map', exact: true }).click();
+  const map = page.getByTestId('map');
+  await expect(map.locator('canvas')).toBeVisible();
+  const box = (await map.boundingBox())!;
+  // Clicking inside the zone opens its pop-up; Delete asks once more before deleting.
+  await expect(async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByTestId('shape-popup')).toContainText('Pit lane', { timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByTestId('shape-delete').click();
+  await expect(page.getByTestId('shape-delete')).toHaveText('Delete for good?');
+  await page.getByTestId('shape-delete').click();
+  await expect(page.getByTestId('shape-popup')).toHaveCount(0);
+  await expect.poll(async () => (await c.get(`/api/events/${ev.id}/geofences`)).body.geofences.length).toBe(0);
+
+  // The Geofences tab deletes too, after a confirmation.
+  await page.getByRole('tab', { name: 'Geofences', exact: true }).click();
+  page.once('dialog', (dlg) => dlg.accept());
+  await page.getByTestId('feature-list').getByRole('button', { name: 'Delete Start buoy' }).click();
+  await expect(page.getByTestId('feature-list')).toContainText('None yet.');
+  expect((await c.get(`/api/events/${ev.id}/map-features`)).body.features).toEqual([]);
+  await destroyAll(c);
+});
+
 test('installable app: service worker controls the page and precaches the offline page', async ({ page }) => {
   const origin = 'http://conspectus.localhost:3000'; // secure context by name (service workers need one)
   await page.goto(`${origin}/`);

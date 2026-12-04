@@ -82,6 +82,35 @@ interface Props {
   /** Pop-up with the device's details when it is clicked (issue #24); field labels and units from the schema. */
   popup?: boolean;
   fieldInfo?: Record<string, { label?: string; unit?: string; warningMin?: number; warningMax?: number; visualization?: string }>;
+  /** When set (and `popup` is on), clicking a geofence or map feature offers to delete it. Ids come from the shapes' `id` property. */
+  onDeleteShape?: (s: Shape) => Promise<void>;
+}
+
+export interface Shape { kind: 'geofence' | 'feature'; id: string; name: string }
+
+/** Pop-up for a clicked geofence, marker, route or overlay: its name and, for editors, a two-step Delete. */
+function shapePopupContent(s: Shape, onDelete: Props['onDeleteShape'], close: () => void): HTMLElement {
+  const el = (tag: string, cls?: string, text?: string) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const root = el('div', 'device-popup shape-popup');
+  root.setAttribute('data-testid', 'shape-popup');
+  const head = el('div', 'dp-head');
+  head.append(el('strong', '', s.name || (s.kind === 'geofence' ? 'Geofence' : 'Map feature')));
+  root.append(head, el('div', 'dp-sub', s.kind === 'geofence' ? 'Geofence' : 'Marker, route or overlay'));
+  if (onDelete) {
+    const btn = el('button', 'small-btn danger-btn', 'Delete') as HTMLButtonElement;
+    btn.type = 'button';
+    btn.setAttribute('data-testid', 'shape-delete');
+    const note = el('div', 'dp-sub');
+    let armed = false;
+    btn.onclick = async () => {
+      if (!armed) { armed = true; btn.textContent = 'Delete for good?'; note.textContent = 'Click again to delete. This cannot be undone.'; return; }
+      btn.disabled = true; btn.textContent = 'Deleting…';
+      try { await onDelete(s); close(); } catch (e) { btn.disabled = false; armed = false; btn.textContent = 'Delete'; note.textContent = e instanceof Error ? e.message : 'Could not delete.'; }
+    };
+    const row = el('div', 'shape-actions'); row.append(btn);
+    root.append(row, note);
+  }
+  return root;
 }
 
 const HIDDEN_FIELDS = new Set(['message_id', 'device_id', 'timestamp', 'latitude', 'longitude', 'lat', 'lon', 'lng']);
@@ -262,6 +291,29 @@ export function MapView(p: Props) {
       const zoom = await (m.getSource('devices') as maplibregl.GeoJSONSource).getClusterExpansionZoom(f.properties!.cluster_id);
       m.easeTo({ center: (f.geometry as any).coordinates, zoom });
     });
+    // Geofences and map features: a pop-up with the name and (for editors) Delete. Devices on top win the click.
+    const SHAPES = ['fences-fill', 'fences-line', 'features-fill', 'features-line', 'features-point'];
+    let shapeClickAt = -1;
+    for (const l of SHAPES) m.on('click', l, (e) => {
+      if (!cb.current.popup || cb.current.drawing || (m as any).__cxToolDraft || shapeClickAt === e.originalEvent.timeStamp) return;
+      shapeClickAt = e.originalEvent.timeStamp; // one pop-up per click, even where layers overlap
+      const onTop = m.queryRenderedFeatures(e.point, { layers: ['devices', 'clusters'].filter((x) => m.getLayer(x)) });
+      if (onTop.length) return;
+      const f = e.features?.[0]; const id = f?.properties?.id;
+      if (!f || !id) return;
+      const shape: Shape = { kind: l.startsWith('fences') ? 'geofence' : 'feature', id: String(id), name: String(f.properties?.name ?? '') };
+      requestAnimationFrame(() => {
+        pop.current?.popup.remove();
+        const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 8, maxWidth: '260px', className: 'cx-popup' }).setLngLat(e.lngLat);
+        popup.setDOMContent(shapePopupContent(shape, cb.current.onDeleteShape, () => popup.remove())).addTo(m);
+        popup.on('close', () => { if (pop.current?.popup === popup) pop.current = null; });
+        pop.current = { id: `shape:${shape.id}`, popup };
+      });
+    });
+    for (const l of [...SHAPES]) {
+      m.on('mouseenter', l, () => { if (cb.current.popup && !cb.current.drawing && !(m as any).__cxToolDraft) m.getCanvas().style.cursor = 'pointer'; });
+      m.on('mouseleave', l, () => { if (!cb.current.drawing && !(m as any).__cxToolDraft) m.getCanvas().style.cursor = ''; });
+    }
     for (const l of ['devices', 'clusters']) {
       m.on('mouseenter', l, () => { if (!cb.current.drawing) m.getCanvas().style.cursor = 'pointer'; });
       m.on('mouseleave', l, () => { if (!cb.current.drawing) m.getCanvas().style.cursor = ''; });
@@ -276,7 +328,7 @@ export function MapView(p: Props) {
   useEffect(() => {
     if (!p.popup || !loaded) return;
     if (p.selected) showPopup(p.selected);
-    else { pop.current?.popup.remove(); pop.current = null; }
+    else if (!pop.current?.id.startsWith('shape:')) { pop.current?.popup.remove(); pop.current = null; }
   }, [p.selected, loaded]);
 
   // Base style changes (a new style drops our layers; 'style.load' reinstalls them).
@@ -325,7 +377,7 @@ export function MapView(p: Props) {
     });
     // Keep an open pop-up on its (moving) device with fresh values.
     const open = pop.current;
-    if (open) {
+    if (open && !open.id.startsWith('shape:')) {
       const d = pts.find((x) => x.deviceId === open.id);
       if (d) open.popup.setLngLat([d.position.lon, d.position.lat]).setDOMContent(popupContent(d, p.fieldInfo));
       else { open.popup.remove(); pop.current = null; }
@@ -365,7 +417,7 @@ export function MapView(p: Props) {
     const m = map.current;
     if (!loaded || !m) return;
     (m.getSource('fences') as maplibregl.GeoJSONSource)?.setData({
-      type: 'FeatureCollection', features: p.geofences.map((g) => ({ type: 'Feature', geometry: g.geometry, properties: { name: g.name, active: g.active !== false } })),
+      type: 'FeatureCollection', features: p.geofences.map((g) => ({ type: 'Feature', geometry: g.geometry, properties: { id: g.id, name: g.name, active: g.active !== false } })),
     });
   }, [loaded, p.geofences]);
 

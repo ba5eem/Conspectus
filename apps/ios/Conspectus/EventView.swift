@@ -32,6 +32,8 @@ struct EventView: View {
     @State private var tracks: [Track] = []
     @State private var demo: DemoDetail?
     @State private var showIntro = true
+    @State private var sharing: SharingStatus?
+    @State private var showShare = false
     @State private var camera: MapCameraPosition = .automatic
     @State private var framed = false
     @State private var selectedId: String?
@@ -140,8 +142,17 @@ struct EventView: View {
                 DemoIntro(starting: demo?.live == false && devices.isEmpty) { showIntro = false }
                     .padding(.horizontal).padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let event {
+                ShareBar(event: event, status: sharing) { showShare = true }
+                    .padding(.horizontal).padding(.bottom, 8)
             }
         }
+        .sheet(isPresented: $showShare) {
+            if let event, let sharing {
+                ShareLocationSheet(event: event, status: sharing, defaultName: defaultName) { Task { await loadSharing() } }
+            }
+        }
+        .task(id: model.sharer.active?.eventId) { await loadSharing() }
         .animation(.snappy, value: selectedId)
     }
 
@@ -175,6 +186,17 @@ struct EventView: View {
                 center(on: d.center)
             }
         }
+    }
+
+    /// Whether this phone can share its location with the event (events only; not demos).
+    private func loadSharing() async {
+        guard let event, event.phase == .live else { return }
+        sharing = try? await LocationService(api: model.api).status(event.id)
+    }
+
+    private var defaultName: String {
+        if case .signedIn(let u) = model.phase { return String(u.email.split(separator: "@").first ?? "").capitalized }
+        return ""
     }
 
     private func center(on c: MapCenter?) {

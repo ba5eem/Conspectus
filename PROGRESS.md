@@ -1,7 +1,7 @@
 # Progress
 
 **Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44), I1 (#45), I2 (#46) merged and deployed (672ce00); owner signed in on their iPhone. I2b (#47) and the owner's fixes (#48) merged.
-**Next task:** "Free, no pricing" shipped (#51, deployed); wording is "free" / "free to use", never "free forever" (owner), with the last pricing links in #52. Then I4 review readiness on branch ios-i4-review (accessibility audit nearly passing; work-in-progress commits).
+**Next task:** I4 review readiness (PR from ios-i4-review): review sign-in and event behind an admin switch, privacy manifest, accessibility audit passing on the whole reviewer path, docs/APP-STORE-REVIEW.md. "Free, no pricing" shipped (#51 deployed; #52 wording "free"/"free to use", not yet deployed).
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 

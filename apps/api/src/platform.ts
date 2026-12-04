@@ -25,6 +25,12 @@ export async function setPlatformSettings(ctx: Ctx, patch: Partial<PlatformSetti
   return getPlatformSettings(ctx);
 }
 
+/** App Store review access is on only when configured (production secrets) and switched on by an administrator. */
+export async function activeAppReview(ctx: Ctx): Promise<{ email: string; code: string } | null> {
+  if (!ctx.cfg.appReview) return null;
+  return (await getPlatformSettings(ctx)).appReview ? ctx.cfg.appReview : null;
+}
+
 export const effectiveMaxConcurrent = (ctx: Ctx, s: PlatformSettings) => s.maxConcurrentEvents ?? ctx.cfg.maxConcurrentEvents;
 
 /** Per-minute ingestion counters in Redis for the admin dashboard (no payloads, just counts). */

@@ -7,7 +7,7 @@ import { applyBlueprint } from './blueprint.ts';
 import { WAKE_CHANNEL } from '#shared/names.ts';
 import { HttpError, rateLimit, type Ctx } from './context.ts';
 import { ingestMessages } from './ingest-core.ts';
-import { getPlatformSettings } from './platform.ts';
+import { activeAppReview, getPlatformSettings } from './platform.ts';
 import { loadAlerts, loadState } from './routes/research.ts';
 
 /**
@@ -23,6 +23,19 @@ const EVENT_HOURS = 24;
 const ANALYTICS_EVERY_MS = 10 * 60_000;
 const LOCK_KEY = 'demo:driver-lock';
 const PUBLIC_RATE = Number(process.env.PUBLIC_RATE_PER_MIN ?? 240);
+
+/**
+ * App Store review event (I4, ADR 0040): while review access is configured, a private copy of the drone demo runs
+ * alongside the public demo, owned by the demo system account, with the review address as an observer. The
+ * reviewer can watch it and share their phone's location without that appearing on any public map.
+ */
+export const REVIEW_SCENARIO = 'app-review';
+function reviewScenario(): DemoScenario {
+  const base = demoScenario('drones')!;
+  return { ...base, id: REVIEW_SCENARIO, title: 'App Review',
+    description: 'A private event for App Review: simulated drones searching the Venice lagoon. Watch the map, devices and alerts, and try sharing your location.' };
+}
+const scenarioFor = (id: string): DemoScenario | undefined => (id === REVIEW_SCENARIO ? reviewScenario() : demoScenario(id));
 
 async function currentEvent(ctx: Ctx, scenario: string): Promise<any | null> {
   const [ev] = await ctx.sql`SELECT * FROM events WHERE is_demo AND demo_scenario = ${scenario} AND state NOT IN ('destroying', 'destroyed')
@@ -48,13 +61,14 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
     const startsAt = new Date(Date.now() + 30_000);
     const endsAt = new Date(startsAt.getTime() + EVENT_HOURS * 3600_000);
     const { provisionAt, expiresAt } = computeWindows(startsAt, endsAt, 30, 60);
+    const review = sc.id === REVIEW_SCENARIO;
     const fields = sc.schema.fields.filter((f) => f.type === 'number' && !['latitude', 'longitude'].includes(f.name)).map((f) => f.name);
     await ctx.sql`
       INSERT INTO events (short_id, owner_id, name, description, slug, timezone, starts_at, ends_at, preflight_seconds, post_event_seconds,
         provision_at, expires_at, expected_devices, map_center_lat, map_center_lon, map_zoom, state, visibility, public_settings, is_demo, demo_scenario, tier, expected_interval_seconds)
-      VALUES (${shortId()}, ${await ownerId()}, ${`Demo: ${sc.title}`}, ${sc.description}, ${`demo-${sc.id}-${shortId().slice(0, 6)}`}, 'UTC',
+      VALUES (${shortId()}, ${await ownerId()}, ${review ? sc.title : `Demo: ${sc.title}`}, ${sc.description}, ${review ? `review-${shortId().slice(0, 6)}` : `demo-${sc.id}-${shortId().slice(0, 6)}`}, 'UTC',
         ${startsAt}, ${endsAt}, 30, 60, ${provisionAt}, ${expiresAt}, ${sc.devices.length}, ${sc.center.lat}, ${sc.center.lon}, ${sc.center.zoom},
-        'scheduled', 'public', ${ctx.sql.json({ fields, alerts: true } as any)}, true, ${sc.id}, 'demo', ${Math.max(10, TICK_MS / 1000)})`;
+        'scheduled', ${review ? 'private' : 'public'}, ${ctx.sql.json({ fields, alerts: true } as any)}, true, ${sc.id}, 'demo', ${Math.max(10, TICK_MS / 1000)})`;
     await ctx.sql`INSERT INTO audit_log (actor, action, detail) VALUES ('demo', 'demo.event_created', ${ctx.sql.json({ scenario: sc.id } as any)})`;
     await ctx.redis.publish(WAKE_CHANNEL, '1').catch(() => 0);
     log.info(`demo: created event for ${sc.id}`);
@@ -76,7 +90,9 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
     if (!got && (await ctx.redis.get(LOCK_KEY)) !== me) return;
     await ctx.redis.pexpire(LOCK_KEY, TICK_MS * 3);
     const settings = await getPlatformSettings(ctx);
-    const wanted = new Set(settings.demo.enabled ? settings.demo.scenarios : []);
+    const wanted = new Set<string>(settings.demo.enabled ? settings.demo.scenarios : []);
+    const review = await activeAppReview(ctx);
+    if (review) wanted.add(REVIEW_SCENARIO);
     // Stop scenarios that are no longer wanted.
     const stale = await ctx.sql`SELECT id, demo_scenario FROM events WHERE is_demo AND state NOT IN ('destroying', 'destroyed') AND destroy_requested_at IS NULL`;
     for (const e of stale) {
@@ -87,9 +103,14 @@ export function startDemoManager(ctx: Ctx, log: { info: (m: string) => void; war
       }
     }
     for (const id of wanted) {
-      const sc = demoScenario(id);
+      const sc = scenarioFor(id);
       if (!sc) continue;
       const ev = await currentEvent(ctx, id);
+      // The review address is an observer of every review event (also after account deletion and sign-in again).
+      if (id === REVIEW_SCENARIO && ev && review) {
+        await ctx.sql`INSERT INTO event_members (event_id, email, role, invited_by) VALUES (${ev.id}, ${review.email}, 'observer', ${DEMO_OWNER})
+          ON CONFLICT (event_id, email) DO NOTHING`;
+      }
       // Roll over ahead of the end so the demo never goes dark.
       const endingSoon = ev && new Date(ev.ends_at).getTime() - Date.now() < 10 * 60_000;
       if (!ev || ev.state === 'post_event' || ev.state === 'failed' || endingSoon) {

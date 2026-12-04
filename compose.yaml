@@ -30,6 +30,9 @@ x-app-env: &app-env
   # Product tiers (ADR 0034): minimum seconds between readings of one device, by measurement time.
   FREE_MIN_REPORT_INTERVAL_S: ${FREE_MIN_REPORT_INTERVAL_S:-10}
   DEMO_MIN_REPORT_INTERVAL_S: ${DEMO_MIN_REPORT_INTERVAL_S:-10}
+  # Development only: a fixed review address and code for the App Store review tests (production sets its own secret).
+  APP_REVIEW_EMAIL: ${APP_REVIEW_EMAIL:-app-review@example.test}
+  APP_REVIEW_CODE: ${APP_REVIEW_CODE:-424242}
   # Capacity management (S25, ADR 0031)
   EVENT_STORAGE_QUOTA_MB: ${EVENT_STORAGE_QUOTA_MB:-4096}
   RESERVATION_MAX_DAYS_AHEAD: ${RESERVATION_MAX_DAYS_AHEAD:-90}

@@ -38,6 +38,11 @@ export interface Config {
   eventDbImage: string;
   eventWorkerImage: string;
   orchestratorIntervalMs: number;
+  /**
+   * App Store review access (I4, ADR 0040): one review address that signs in with a fixed six-digit code, and a
+   * private review event. Off unless both are set (production secrets only). Remove either to switch it off.
+   */
+  appReview: { email: string; code: string } | null;
   /** Standard limits for every account (SPEC §4, ADR 0042), enforced on the server. The key keeps its historical name. */
   beta: { maxLiveSeconds: number; maxDevicesPerEvent: number; maxOverlappingEventsPerAccount: number };
   /** Basic ingestion protection (S20): messages per 10 s window, per device and per event. */
@@ -73,6 +78,7 @@ export function loadConfig(): Config {
     eventDbImage: env('EVENT_DB_IMAGE', 'conspectus/postgis:dev'),
     eventWorkerImage: env('EVENT_WORKER_IMAGE', 'conspectus/app:dev'),
     orchestratorIntervalMs: Number(env('ORCHESTRATOR_INTERVAL_MS', '2000')),
+    appReview: appReviewFrom(process.env),
     beta: {
       maxLiveSeconds: Number(env('BETA_MAX_LIVE_HOURS', '72')) * 3600,
       maxDevicesPerEvent: Number(env('BETA_MAX_DEVICES_PER_EVENT', '100')),
@@ -83,4 +89,12 @@ export function loadConfig(): Config {
       perEventPer10s: Number(env('INGEST_EVENT_MSGS_PER_10S', '3000')),
     },
   };
+}
+
+/** App Store review access, only when a valid address and a six-digit code are both configured. */
+export function appReviewFrom(e: Record<string, string | undefined>): { email: string; code: string } | null {
+  const email = (e.APP_REVIEW_EMAIL ?? '').trim().toLowerCase();
+  const code = (e.APP_REVIEW_CODE ?? '').trim();
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !/^\d{6}$/.test(code)) return null;
+  return { email, code };
 }

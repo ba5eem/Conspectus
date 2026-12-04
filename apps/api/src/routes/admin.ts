@@ -79,6 +79,7 @@ export function registerAdmin(app: FastifyInstance, ctx: Ctx, rt: Runtime): void
     return {
       generatedAt: now.toISOString(),
       settings, maxConcurrentEvents: maxConcurrent,
+      appReviewEmail: ctx.cfg.appReview?.email ?? null, // the code itself is never returned
       events: events.map((e: any) => ({
         id: e.id, slug: e.slug, name: e.name, owner: e.owner, members: e.members, state: e.state, visibility: e.visibility,
         startsAt: e.starts_at, endsAt: e.ends_at, provisionAt: e.provision_at, expiresAt: e.expires_at, provisionMs: e.provision_ms, teardownMs: e.teardown_ms,

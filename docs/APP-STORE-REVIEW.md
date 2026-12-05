@@ -67,6 +67,8 @@ Apple asked (2026-12-05) for a device screen recording and answers on purpose, a
 
 ## After approval
 
+App Store: **Conspectus by Cyclebyte**, version 1.0, Apple ID 6843213993 (`https://apps.apple.com/app/id6843213993`).
+
 Put the app's Apple ID (App Store Connect → App Information) in `IOS_APP_ID` in `packages/shared/src/site.ts` and deploy: the home page then shows the "Follow the event from the field" section, the footer an "iPhone app" link, and Safari on iPhone its App Store banner.
 
 ## How it was tested

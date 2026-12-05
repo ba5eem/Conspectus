@@ -204,6 +204,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (existsSync(webDist)) {
     await app.register(fastifyStatic, {
       root: webDist, wildcard: false, cacheControl: false, // explicit headers below
+      index: false, // "/" goes to the page handler below, which adds the home page's meta tags
       setHeaders(res, path) {
         // Service worker and manifest must always be revalidated; hashed assets are immutable (ADR 0024).
         if (path.endsWith('sw.js') || path.endsWith('.webmanifest') || path.endsWith('index.html') || path.endsWith('offline.html')) res.header('cache-control', 'no-cache');

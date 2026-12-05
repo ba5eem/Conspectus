@@ -20,11 +20,12 @@ What the iPhone app needs for Apple's review, and the owner's steps. Submitting 
 
 ## Privacy "nutrition label" answers (App Store Connect → App Privacy)
 
-- **Tracking:** No. The app does not track people across apps or websites, and has no third-party SDKs.
+- **Tracking:** No. The app does not track people across apps or websites. It contains no third-party code (only Apple frameworks), so no partner collects data through it. Resend, which sends sign-in emails, runs on the server on our behalf.
 - **Data collected:**
   - **Contact info → Email address.** Linked to the person. Purpose: App functionality (sign-in, event invitations). Not used for tracking.
+  - **Contact info → Name.** Linked to the person. Purpose: App functionality. The display name a person chooses when sharing their location (often their real name), shown on that event's map. Not used for tracking.
   - **Location → Precise location.** Linked to the person. Purpose: App functionality. Collected only while the person chooses to share their location with an event; shown on that event's map to the people with access. Not used for tracking.
-- **Not collected:** name, phone, contacts, photos, health, financial info, browsing history, search history, identifiers for advertising, usage data, diagnostics, purchases.
+- **Not collected:** phone, contacts, photos, health, financial info, browsing history, search history, identifiers for advertising, usage data, diagnostics, purchases.
 
 ## Turning review access on (owner, before submitting)
 
@@ -54,6 +55,19 @@ The code allows 10 attempts per 15 minutes in total, and every review sign-in is
 > Account deletion: Settings (gear icon) → Delete account.
 >
 > Conspectus is free, with no ads, tracking, subscriptions or in-app purchases.
+
+## Store listing (as submitted, 2026-12-05)
+
+- **Promotional text:** Watch live research events on a map: drones, sensors and field teams as they report. Share your location with an event only when you choose. Free to use, no ads.
+- **Keywords:** live map,field research,GPS,sensors,IoT,drones,telemetry,location sharing,geofence,science,lab
+- **Support URL:** https://conspectus.cyclebyte.dev · **Privacy policy:** https://conspectus.cyclebyte.dev/privacy · **Price:** Free
+- **Description:** Conspectus puts live research events in your pocket. When someone invites you to their event, you can follow it on a live map: drones, environmental sensors, robots and field teams, updating as their readings arrive. Sections: watch an event live (map, alerts, who is reporting); share your location only if you choose (your name, stop any time, visible only to the event's people); try it without an account (demos); simple private sign-in (one-time email code, delete in Settings); built for people, not profit (free to use, no ads, no tracking, no subscriptions, no in-app purchases). Organisers run events at conspectus.cyclebyte.dev; the app is for the people they invite.
+
+Apple asked (2026-12-05) for a device screen recording and answers on purpose, access, external services (our server on DigitalOcean, Resend for sign-in email, Apple MapKit and Core Location), regional differences (none; English) and regulated content (none). The recording shows: launch, demo, sign-in (creates the account), event map/devices/alerts, sharing and stopping, Settings, account deletion.
+
+## After approval
+
+Put the app's Apple ID (App Store Connect → App Information) in `IOS_APP_ID` in `packages/shared/src/site.ts` and deploy: the home page then shows the "Follow the event from the field" section, the footer an "iPhone app" link, and Safari on iPhone its App Store banner.
 
 ## How it was tested
 

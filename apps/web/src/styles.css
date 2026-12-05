@@ -691,3 +691,16 @@ p a, li a, td a, .small a, .muted a { text-decoration: underline; text-underline
 .danger-zone form { display: grid; gap: .6rem; max-width: 420px; } .danger-zone label { display: grid; gap: .3rem; }
 .danger-zone button.danger { color: var(--danger); justify-self: start; }
 .location-sharing { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+
+/* Home page: the iPhone app (shown once IOS_APP_ID is set in packages/shared/src/site.ts). */
+.lp-app { align-items: center; }
+.lp-app-eyebrow { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 var(--sp-2); }
+.lp-app-points { list-style: none; padding: 0; margin: var(--sp-4) 0; display: grid; gap: var(--sp-2); }
+.lp-app-points li::before { content: "✓"; color: var(--accent); font-weight: 700; margin-right: .6rem; }
+.lp-app-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.lp-app-phone { margin: 0; display: flex; justify-content: center; }
+.lp-app-phone img { width: min(100%, 280px); height: auto; border-radius: 2.2rem; border: 8px solid var(--ink); box-shadow: 0 24px 48px rgba(0, 0, 0, .25); }
+.lp-app-dark { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lp-app-light { display: none; } :root:not([data-theme="light"]) .lp-app-dark { display: block; } }
+:root[data-theme="dark"] .lp-app-light { display: none; }
+:root[data-theme="dark"] .lp-app-dark { display: block; }

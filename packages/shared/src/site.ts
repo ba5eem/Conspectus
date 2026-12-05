@@ -38,6 +38,13 @@ export const SITE_PAGES: SitePage[] = [
     description: 'Current status and recent uptime of the Conspectus services.' },
 ];
 
+/**
+ * The iPhone app's App Store ID (App Store Connect → App Information → Apple ID, digits only). While it is null, the
+ * website shows no "get the app" section or link and no Safari app banner; set it once the app is on the App Store.
+ */
+export const IOS_APP_ID: string | null = null;
+export const iosAppUrl = (id: string | null = IOS_APP_ID) => (id ? `https://apps.apple.com/app/id${id}` : null);
+
 export const sitePage = (path: string): SitePage | undefined => SITE_PAGES.find((p) => p.path === path);
 
 /** Puts a page's title, description and canonical URL into the app's index.html (escaped). */
@@ -45,7 +52,9 @@ const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 export function withPageMeta(html: string, page: { path: string; title: string; description: string }, base: string): string {
   const t = escHtml(page.title), d = escHtml(page.description);
   return html
-    .replace(/<title>[^<]*<\/title>/, `<title>${t}</title>\n    <link rel="canonical" href="${escHtml(base + page.path)}" />`)
+    .replace(/<title>[^<]*<\/title>/, `<title>${t}</title>\n    <link rel="canonical" href="${escHtml(base + page.path)}" />`
+      // Safari on iPhone shows its own "Open in the App Store" banner for this tag.
+      + (IOS_APP_ID ? `\n    <meta name="apple-itunes-app" content="app-id=${escHtml(IOS_APP_ID)}" />` : ''))
     .replace(/(<meta name="description" content=")[^"]*/, `$1${d}`)
     .replace(/(<meta property="og:title" content=")[^"]*/, `$1${t}`)
     .replace(/(<meta property="og:description" content=")[^"]*/, `$1${d}`);

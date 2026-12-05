@@ -3,6 +3,7 @@ import { navigate } from '../api';
 import { Logo } from '../Logo';
 import { ThemeToggle } from '../theme';
 import { SiteFooter } from '../site/Site';
+import { iosAppUrl } from '#shared/site.ts';
 
 /**
  * Public landing page (S26, redesigned for issue #33): less reading, more showing. An animated operating
@@ -95,6 +96,29 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <div className="lp2-head"><h2 id="dash-title">Watch your experiment as it happens</h2><p className="muted">Readings, alerts and battery levels update live for everyone on your team.</p></div>
           <MiniDashboard />
         </section>
+
+        {iosAppUrl() && (
+          <section id="iphone" className="lp-section lp-split lp-app" aria-labelledby="app-title">
+            <div>
+              <p className="lp-app-eyebrow">iPhone app</p>
+              <h2 id="app-title">Follow the event from the field</h2>
+              <p>Invited to an event? Watch its live map, devices and alerts on your iPhone. If the organiser allows it, share your own location so the team can see where everyone is, and stop whenever you like.</p>
+              <ul className="lp-app-points">
+                <li>Live map, devices and alerts</li>
+                <li>Share your location only when you choose</li>
+                <li>Try the demos without an account</li>
+              </ul>
+              <p className="lp-app-cta">
+                <a className="button" href={iosAppUrl()!} rel="noreferrer" data-testid="get-ios-app">Get the iPhone app</a>
+                <span className="small muted">Free to use · iOS 18 or later</span>
+              </p>
+            </div>
+            <figure className="lp-app-phone">
+              <img className="lp-app-light" src="/img/app-demo-light.jpg" alt="The Conspectus iPhone app showing simulated drones on a live map of Venice" width="461" height="1000" loading="lazy" />
+              <img className="lp-app-dark" src="/img/app-demo-dark.jpg" alt="" width="461" height="1000" loading="lazy" />
+            </figure>
+          </section>
+        )}
 
         <section id="capabilities" className="lp-section" aria-labelledby="cap-title">
           <h2 id="cap-title">Everything a field study needs</h2>

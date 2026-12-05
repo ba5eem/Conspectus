@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { navigate } from '../api';
 import { Logo } from '../Logo';
 import { ThemeToggle } from '../theme';
-import { SITE_PAGES } from '#shared/site.ts';
+import { SITE_PAGES, iosAppUrl } from '#shared/site.ts';
 
 /**
  * Public website layout (S32): the landing page's header and a footer organised into Product, Developers,
@@ -56,7 +56,7 @@ export function SiteHeader({ current, signedIn = false }: { current?: string; si
 }
 
 const FOOTER: [string, [string, string][]][] = [
-  ['Product', [['/', 'Overview'], ['/use-cases', 'Use cases'], ['/free', 'Free'], ['/demo', 'Live demo'], ['/status', 'Status']]],
+  ['Product', [['/', 'Overview'], ['/use-cases', 'Use cases'], ['/free', 'Free'], ['/demo', 'Live demo'], ...(iosAppUrl() ? [[iosAppUrl()!, 'iPhone app'] as [string, string]] : []), ['/status', 'Status']]],
   ['Developers', [['/docs', 'Documentation'], ['/engineering', 'Engineering'], ['/technology', 'Technology'], ['/benchmarks', 'Benchmarks'], [REPO, 'Source code']]],
   ['Company', [['/about', 'About'], ['/hire', 'Hire Baseem'], ['/contact', 'Contact'], [CYCLEBYTE, 'Cyclebyte']]],
   ['Legal', [['/privacy', 'Privacy'], ['/terms', 'Terms of Service'], ['/security', 'Security'], [`${REPO}/blob/main/LICENSE`, 'License (Apache-2.0)']]],

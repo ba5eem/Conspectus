@@ -28,6 +28,8 @@ describe('public website pages', () => {
 
   it('tolerates a trailing slash and query strings', async () => {
     expect(await (await fetch(`${API}/about/`)).text()).toContain('<title>About Conspectus</title>');
+    // The home page gets its meta tags too (it used to be served as the raw index.html).
+    expect(await (await fetch(`${API}/`)).text()).toContain(`<link rel="canonical" href="${process.env.PUBLIC_BASE_URL ?? 'http://conspectus.localhost:8080'}/" />`);
     expect(await (await fetch(`${API}/docs?x=1#y`)).text()).toContain('<title>Developer documentation · Conspectus</title>');
   });
 

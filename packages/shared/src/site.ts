@@ -42,7 +42,7 @@ export const SITE_PAGES: SitePage[] = [
  * The iPhone app's App Store ID (App Store Connect → App Information → Apple ID, digits only). While it is null, the
  * website shows no "get the app" section or link and no Safari app banner; set it once the app is on the App Store.
  */
-export const IOS_APP_ID: string | null = null;
+export const IOS_APP_ID: string | null = "6843213993";
 export const iosAppUrl = (id: string | null = IOS_APP_ID) => (id ? `https://apps.apple.com/app/id${id}` : null);
 
 export const sitePage = (path: string): SitePage | undefined => SITE_PAGES.find((p) => p.path === path);

@@ -28,9 +28,42 @@ variable "ssh_key_fingerprints" {
 }
 
 variable "ssh_allowed_cidrs" {
-  description = "Sources allowed to reach SSH. Keys only and rate-limited on the host; narrow to your address if it is static."
+  description = "Management sources allowed to reach SSH (#77): your static address or VPN egress, e.g. [\"203.0.113.10/32\"]. Required; there is no default. Opening SSH to the whole internet also needs ssh_open_to_internet = true."
   type        = list(string)
-  default     = ["0.0.0.0/0", "::/0"]
+  validation {
+    condition     = length(var.ssh_allowed_cidrs) > 0 && alltrue([for c in var.ssh_allowed_cidrs : can(cidrhost(c, 0))])
+    error_message = "ssh_allowed_cidrs must list at least one valid CIDR."
+  }
+  validation {
+    condition     = var.ssh_open_to_internet || !anytrue([for c in var.ssh_allowed_cidrs : endswith(c, "/0")])
+    error_message = "SSH open to the internet (a /0 source) needs ssh_open_to_internet = true. Prefer specific management addresses."
+  }
+}
+
+variable "ssh_open_to_internet" {
+  description = "Explicit opt-in to allow SSH from any address (keys only and rate-limited on the host). Off by default."
+  type        = bool
+  default     = false
+}
+
+variable "egress_tcp_ports" {
+  description = "Outbound TCP ports the host and its containers need (#77): DNS, HTTP/HTTPS (packages, images, ACME, tiles, backups) and SMTP submission. Add a port only for a service that needs it."
+  type        = list(string)
+  default     = ["53", "80", "443", "465", "587"]
+  validation {
+    condition     = alltrue([for p in var.egress_tcp_ports : can(regex("^[0-9]{1,5}$", p))])
+    error_message = "List single ports, not ranges."
+  }
+}
+
+variable "egress_udp_ports" {
+  description = "Outbound UDP ports: DNS and NTP."
+  type        = list(string)
+  default     = ["53", "123"]
+  validation {
+    condition     = alltrue([for p in var.egress_udp_ports : can(regex("^[0-9]{1,5}$", p))])
+    error_message = "List single ports, not ranges."
+  }
 }
 
 variable "domain" {

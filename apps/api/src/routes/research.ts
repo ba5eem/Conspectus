@@ -93,7 +93,7 @@ export async function loadAlerts(db: any, status?: string, id?: number) {
     receivedAt: a.received_at, value: a.value, message: a.message, createdAt: a.created_at,
     severity: a.severity ?? 'warning', status: a.status ?? 'open', historical: !!a.historical,
     acknowledgedAt: a.acknowledged_at ?? null, acknowledgedBy: a.acknowledged_by ?? null, resolvedAt: a.resolved_at ?? null, resolution: a.resolution ?? null,
-    otherDeviceId: a.other_device_key ?? null,
+    otherDeviceId: a.other_device_key ?? null, field: a.field ?? null,
   }));
 }
 

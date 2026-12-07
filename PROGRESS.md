@@ -3,6 +3,7 @@
 **Current milestone:** iOS guest app I0–I5 (SPEC §0.15, ADR 0040). I0 (#44), I1 (#45), I2 (#46) merged and deployed (672ce00); owner signed in on their iPhone. I2b (#47) and the owner's fixes (#48) merged.
 **Next task:** I5: app submitted to App Store review (2026-12-05; "Conspectus by Cyclebyte", Apple ID 6843213993). I4 (#53), the website app section (#54, hidden) and "free" wording (#52) are merged and deployed (ed2568d). On approval: merge the draft PR that sets IOS_APP_ID and deploy. Website reference version: tag site-v1.
 **Also open:** load benchmark on the Droplet (scripts/bench.sh needs a plan for 1 vCPU); owner opens registration when ready.
+**Audit batch (2026-12-07):** owner asked to resolve and close issues #56–#79 (audit CX-01…CX-24); that request authorizes pushing branch `main-md84x1` and PR #80 under §0.12. All 24 fixed in commits with `Fixes #n` lines. New ADRs 0043 (security release gate), 0044 (participant privacy), 0045 (public alerts/caching), 0046 (firewall defaults). Next: full suite, CI green on PR #80, merge. iOS (#59, #76) is validated only by the CI macOS job; on-device checks are listed in apps/ios/README.md.
 **Working mode (§0.12):** local commits only, no pushes or PRs; validate with `docker compose run --rm test` (rebuild first: source is baked into the image; typecheck fast path `docker compose run --rm tools npx tsc -p tsconfig.json`). Visual harness: TESTING.md.
 
 ## Log

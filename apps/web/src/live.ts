@@ -6,7 +6,7 @@ export type LiveMode = 'connecting' | 'live' | 'polling';
 /**
  * Map state for an event: pushed over /api/events/:id/live (ADR 0010), with 2 s polling as the
  * fallback while the socket is down. Reconnects with backoff (1 s → 15 s); a close for an event
- * that is no longer live (4409) or an ended session (4401) stops reconnecting.
+ * that is no longer live (4409), an ended session (4401) or a refused network or role (4403) stops reconnecting.
  */
 export function useLiveState(eventId: string) {
   const [state, setState] = useState<any>(null);
@@ -45,7 +45,7 @@ export function useLiveState(eventId: string) {
       ws.onclose = (e) => {
         ws = null;
         setModeBoth('polling');
-        if (stopped || e.code === 4401 || e.code === 4409) return;
+        if (stopped || e.code === 4401 || e.code === 4403 || e.code === 4409) return;
         reconnect = setTimeout(connect, retry);
         retry = Math.min(retry * 2, 15_000);
       };

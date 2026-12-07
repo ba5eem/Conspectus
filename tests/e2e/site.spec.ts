@@ -47,6 +47,33 @@ test('navigation between pages stays in the app and updates the title', async ({
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/docs$/);
 });
 
+test('the landing page does not download the map; a route chunk that fails to load shows a retry (#70)', async ({ page }) => {
+  const scripts: string[] = [];
+  page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(r.url()); });
+  await page.goto('/');
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  expect(scripts.some((u) => /MapView|EventPage|Dashboard|Admin/.test(u))).toBe(false);
+  await page.route(/\/assets\/Login-[^/]+\.js$/, (r) => r.abort('internetdisconnected'));
+  await page.goto('/login');
+  await expect(page.getByTestId('chunk-error')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
+test('keyboard users can reach and scroll the landing-page telemetry example at phone width (#75)', async ({ page }) => {
+  await page.setViewportSize(SIZES.mobile);
+  await page.goto('/');
+  const code = page.getByRole('region', { name: 'Example telemetry message' });
+  await expect(code).toHaveAttribute('tabindex', '0');
+  expect(await code.evaluate((el: any) => el.scrollWidth > el.clientWidth)).toBe(true); // clipped at this width
+  await code.focus();
+  await expect(code).toBeFocused();
+  const outline = await code.evaluate((el: any) => (globalThis as any).getComputedStyle(el).outlineStyle);
+  expect(outline).not.toBe('none');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('End');
+  await expect.poll(() => code.evaluate((el: any) => el.scrollLeft)).toBeGreaterThan(0);
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`accessibility (${theme}): no serious or critical axe violations`, async ({ page }) => {
     await setTheme(page, theme);

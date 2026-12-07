@@ -70,6 +70,21 @@ struct LocationServiceTests {
         #expect(StubProtocol.last("/api/events/e1/location-sharing")?.httpMethod == "DELETE")
     }
 
+    /// #59: the heartbeat asks whether sharing is on; it never uploads a position.
+    @Test func livenessNeverUploads() async {
+        let status = { (sharing: Bool) in #"{"available":true,"reason":null,"message":null,"sharing":\#(sharing),"name":"Ada","deviceId":"phone-1","since":null,"intervalSeconds":20,"endsAt":"2026-12-05T08:00:00.000Z"}"# }
+        let svc = LocationService(api: stubbedClient(token: "t"))
+        StubProtocol.reset(["GET /api/events/e1/location-sharing": (200, status(true))])
+        #expect(await svc.liveness("e1") == .sharing(intervalSeconds: 20))
+        StubProtocol.reset(["GET /api/events/e1/location-sharing": (200, status(false))])
+        #expect(await svc.liveness("e1") == .stopped(APIError(status: 409, code: "not_sharing")))
+        StubProtocol.reset(["GET /api/events/e1/location-sharing": (503, #"{"error":"unavailable"}"#)])
+        #expect(await svc.liveness("e1") == .unknown)
+        StubProtocol.reset(["GET /api/events/e1/location-sharing": (403, #"{"error":"sharing_off"}"#)])
+        if case .stopped(let e) = await svc.liveness("e1") { #expect(e.code == "sharing_off") } else { Issue.record("expected stopped") }
+        #expect(StubProtocol.last("/api/events/e1/locations") == nil)
+    }
+
     @Test func finalErrors() {
         #expect(LocationService.isFinal(APIError(status: 409, code: "not_sharing", message: "")))
         #expect(LocationService.isFinal(APIError(status: 404, code: "not_found", message: "")))

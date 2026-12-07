@@ -1,0 +1,4 @@
+{
+  "$comment": "Accepted high/critical findings for the release gate (#68, ADR 0043). Each entry needs an id (GHSA/CVE), a reason, an owner and an expiry date (YYYY-MM-DD, at most 90 days ahead). Expired entries fail the gate.",
+  "exceptions": []
+}

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { minIntervalFor } from '#shared/tiers.ts';
 import { HttpError, parseBody, type Ctx } from '../context.ts';
 import { loadEventFor, type Need } from '../access.ts';
@@ -23,6 +23,50 @@ const MAX_POINTS = 100;
 const DEFAULT_INTERVAL_S = 30;
 
 const nameSchema = z.string().trim().min(1).max(60);
+/**
+ * Participants' phones are known from location_shares (kept, without the person, after account deletion) and,
+ * as a second marker inside the event database, by this fixed description on a phone-* device. Never shown on
+ * public pages (#56).
+ */
+export const PARTICIPANT_DESCRIPTION = 'Shared from the Conspectus iPhone app by an event participant.';
+/** One stable device per person and event, so repeated or concurrent opt-ins converge on it (#60). */
+const deviceKeyFor = (eventId: string, userId: string) => `phone-${createHash('sha256').update(`${eventId}:${userId}`).digest('hex').slice(0, 10)}`;
+const HOLDS_DEVICES = ['preflight', 'active', 'post_event'];
+
+/**
+ * Device keys of participants' phones on an event, past and present: the location_shares rows (kept, without
+ * the person, after account deletion) plus devices marked in the event database. Public views exclude them.
+ */
+export async function participantDeviceKeys(ctx: Ctx, ev: any, db: any): Promise<Set<string>> {
+  const keys = new Set<string>((await ctx.sql`SELECT device_key FROM location_shares WHERE event_id = ${ev.id}`).map((r: any) => r.device_key));
+  const marked = await db`SELECT device_key FROM devices WHERE description = ${PARTICIPANT_DESCRIPTION} AND device_key LIKE 'phone-%'`;
+  for (const r of marked) keys.add(r.device_key);
+  return keys;
+}
+
+/**
+ * Brings the two stores into agreement (#60): the control database says who is sharing (location_shares), the
+ * event database holds the devices. A share is active only if its device exists and isn't revoked; a phone
+ * device is unrevoked only while its share is active. Safe to repeat; run after every transition and
+ * periodically, so a transition interrupted between the two stores converges.
+ */
+export async function reconcileShares(ctx: Ctx, ev: any): Promise<{ stopped: number; revoked: number }> {
+  if (!HOLDS_DEVICES.includes(ev.state)) return { stopped: 0, revoked: 0 };
+  const db = ctx.eventDbs.get(ev);
+  const shares = await ctx.sql`SELECT device_key, stopped_at FROM location_shares WHERE event_id = ${ev.id}`;
+  const active = new Set<string>(shares.filter((r: any) => !r.stopped_at).map((r: any) => r.device_key));
+  const devices = await db`SELECT device_key, revoked_at FROM devices WHERE device_key IN ${db([...shares.map((r: any) => r.device_key), ''])}
+    OR (description = ${PARTICIPANT_DESCRIPTION} AND device_key LIKE 'phone-%')`;
+  const usable = new Set<string>(devices.filter((d: any) => !d.revoked_at).map((d: any) => d.device_key));
+  let stopped = 0, revoked = 0;
+  for (const key of active) {
+    if (usable.has(key)) continue;
+    stopped += (await ctx.sql`UPDATE location_shares SET stopped_at = now() WHERE event_id = ${ev.id} AND device_key = ${key} AND stopped_at IS NULL RETURNING 1`).length;
+  }
+  const stray = [...usable].filter((k) => !active.has(k));
+  if (stray.length) revoked = (await db`UPDATE devices SET revoked_at = now() WHERE device_key IN ${db(stray)} AND revoked_at IS NULL RETURNING 1`).length;
+  return { stopped, revoked };
+}
 const pointSchema = z.object({
   id: z.string().min(1).max(64).regex(/^[A-Za-z0-9._:-]+$/),
   t: z.string().datetime({ offset: true }),
@@ -63,19 +107,45 @@ export function registerLocation(app: FastifyInstance, ctx: Ctx): void {
     return s ?? null;
   }
 
-  /** Revokes the share's device so it stops counting against the device limit; its readings stay. */
+  /**
+   * Stops a share. The device is revoked first (it stops counting against the device limit; its readings stay),
+   * then the share is marked stopped, so an interruption leaves at worst a stopped device with an active share,
+   * which reconcileShares() repairs. Repeating it is harmless.
+   */
   async function stopShare(ev: any, userId: string): Promise<boolean> {
-    const [s] = await ctx.sql`UPDATE location_shares SET stopped_at = now() WHERE event_id = ${ev.id} AND user_id = ${userId} AND stopped_at IS NULL RETURNING device_key`;
+    const [s] = await ctx.sql`SELECT device_key FROM location_shares WHERE event_id = ${ev.id} AND user_id = ${userId} AND stopped_at IS NULL`;
     if (!s) return false;
-    if (COLLECTING.includes(ev.state) || ev.state === 'post_event') {
-      await ctx.eventDbs.get(ev)`UPDATE devices SET revoked_at = now() WHERE device_key = ${s.device_key} AND revoked_at IS NULL`.catch(() => {});
+    if (HOLDS_DEVICES.includes(ev.state)) await ctx.eventDbs.get(ev)`UPDATE devices SET revoked_at = now() WHERE device_key = ${s.device_key} AND revoked_at IS NULL`;
+    const r = await ctx.sql`UPDATE location_shares SET stopped_at = now() WHERE event_id = ${ev.id} AND user_id = ${userId} AND device_key = ${s.device_key} AND stopped_at IS NULL RETURNING 1`;
+    return r.length > 0;
+  }
+
+  /**
+   * The person's one device on this event, created on first opt-in and reactivated (renamed, unrevoked) after
+   * that. Concurrent calls converge: the key is deterministic and creation is conflict-safe.
+   */
+  async function ensureDevice(ev: any, db: any, key: string, name: string): Promise<void> {
+    const [d] = await db`SELECT revoked_at FROM devices WHERE device_key = ${key}`;
+    if (!d) {
+      try { await createDevice(ctx, db, { deviceId: key, name, description: PARTICIPANT_DESCRIPTION } as any); return; }
+      catch (e) { if (!(e instanceof HttpError && e.code === 'device_exists')) throw e; } // a concurrent call made it
     }
-    return true;
+    await db.begin(async (tx: any) => {
+      await tx`SELECT pg_advisory_xact_lock(7101)`; // same lock as createDevice: the device limit applies to reactivation
+      const [cur] = await tx`SELECT revoked_at FROM devices WHERE device_key = ${key} FOR UPDATE`;
+      if (cur?.revoked_at) {
+        const [{ n }] = await tx`SELECT count(*)::int AS n FROM devices WHERE revoked_at IS NULL`;
+        const max = ctx.cfg.beta.maxDevicesPerEvent;
+        if (n >= max) throw new HttpError(409, 'beta_limit', `events can have at most ${max} active devices (revoke unused devices to free a slot)`, { limit: 'devices', max });
+      }
+      await tx`UPDATE devices SET name = ${name}, revoked_at = NULL, description = ${PARTICIPANT_DESCRIPTION} WHERE device_key = ${key}`;
+    });
   }
 
   /** The caller's sharing state for this event. */
   app.get('/api/events/:id/location-sharing', async (req) => {
     const { user, ev } = await scope(req, 'view');
+    await reconcileShares(ctx, ev).catch(() => {}); // repairs an interrupted transition before reporting the state
     const share = await activeShare(ev, user.id);
     const why = await unavailable(ev);
     return {
@@ -92,18 +162,18 @@ export function registerLocation(app: FastifyInstance, ctx: Ctx): void {
     const why = await unavailable(ev);
     if (why) throw new HttpError(409, why.code, why.message);
     const db = ctx.eventDbs.get(ev);
-    const existing = await activeShare(ev, user.id);
-    if (existing) {
-      await ctx.sql`UPDATE location_shares SET name = ${name} WHERE event_id = ${ev.id} AND user_id = ${user.id}`;
-      await db`UPDATE devices SET name = ${name} WHERE device_key = ${existing.device_key}`;
-      return { sharing: true, name, deviceId: existing.device_key, intervalSeconds: intervalFor(ev) };
-    }
-    const deviceId = `phone-${randomUUID().slice(0, 8)}`;
-    await createDevice(ctx, db, { deviceId, name, description: 'Shared from the Conspectus iPhone app by an event participant.' } as any);
+    // The person's device key: the one they used before on this event, else a deterministic one (#60).
+    const [prev] = await ctx.sql`SELECT device_key, stopped_at FROM location_shares WHERE event_id = ${ev.id} AND user_id = ${user.id}`;
+    const deviceId: string = prev?.device_key ?? deviceKeyFor(ev.id, user.id);
+    const starting = !prev || prev.stopped_at !== null;
+    // Device first, then the share: an interruption leaves an unshared device, which reconcileShares() revokes
+    // and the next opt-in reactivates. Both steps are idempotent, so a retry converges.
+    await ensureDevice(ev, db, deviceId, name);
     await ctx.sql`
       INSERT INTO location_shares (event_id, user_id, device_key, name) VALUES (${ev.id}, ${user.id}, ${deviceId}, ${name})
-      ON CONFLICT (event_id, user_id) DO UPDATE SET device_key = EXCLUDED.device_key, name = EXCLUDED.name, started_at = now(), stopped_at = NULL`;
-    await audit(user.email, 'location.sharing_started', ev.id, { deviceId });
+      ON CONFLICT (event_id, user_id) WHERE user_id IS NOT NULL
+      DO UPDATE SET name = EXCLUDED.name, started_at = CASE WHEN location_shares.stopped_at IS NULL THEN location_shares.started_at ELSE now() END, stopped_at = NULL`;
+    if (starting) await audit(user.email, 'location.sharing_started', ev.id, { deviceId });
     return { sharing: true, name, deviceId, intervalSeconds: intervalFor(ev) };
   });
 
@@ -156,23 +226,39 @@ export function registerLocation(app: FastifyInstance, ctx: Ctx): void {
     await ctx.sql`UPDATE events SET guest_location_sharing = ${allowed} WHERE id = ${ev.id}`;
     let stopped = 0;
     if (!allowed) {
-      const active = await ctx.sql`SELECT user_id FROM location_shares WHERE event_id = ${ev.id} AND stopped_at IS NULL`;
+      const active = await ctx.sql`SELECT user_id FROM location_shares WHERE event_id = ${ev.id} AND stopped_at IS NULL AND user_id IS NOT NULL`;
       for (const a of active) if (await stopShare(ev, a.user_id)) stopped++;
+      await ctx.sql`UPDATE location_shares SET stopped_at = now() WHERE event_id = ${ev.id} AND stopped_at IS NULL`; // pseudonymized rows
+      await reconcileShares(ctx, ev);
     }
     await audit(user.email, allowed ? 'location.sharing_allowed' : 'location.sharing_disallowed', ev.id, { stopped });
     return { allowed, stopped };
   });
 }
 
-/** Stops a person's shares on one event (removed from the team) or all events (account deletion). */
+/**
+ * Stops a person's shares on one event (removed from the team) or all events (account deletion). The share is
+ * marked stopped first here (access is being withdrawn, so uploads must stop at once); reconcileShares()
+ * revokes the device now, or later if the event database can't be reached.
+ */
 export async function stopSharesFor(ctx: Ctx, userId: string, eventId?: string): Promise<void> {
   const rows = await ctx.sql`
     UPDATE location_shares SET stopped_at = now() WHERE user_id = ${userId} AND stopped_at IS NULL ${eventId ? ctx.sql`AND event_id = ${eventId}` : ctx.sql``}
-    RETURNING event_id, device_key`;
-  for (const r of rows) {
-    const [ev] = await ctx.sql`SELECT * FROM events WHERE id = ${r.event_id}`;
-    if (ev && ['preflight', 'active', 'post_event'].includes(ev.state)) {
-      await ctx.eventDbs.get(ev)`UPDATE devices SET revoked_at = now() WHERE device_key = ${r.device_key} AND revoked_at IS NULL`.catch(() => {});
-    }
+    RETURNING event_id`;
+  for (const id of new Set(rows.map((r: any) => r.event_id))) {
+    const [ev] = await ctx.sql`SELECT * FROM events WHERE id = ${id}`;
+    if (ev) await reconcileShares(ctx, ev).catch(() => { /* the periodic reconciler retries */ });
   }
+}
+
+/** Every 5 minutes: reconcile shares on live events, so interrupted transitions converge without a request. */
+export function startShareReconciler(ctx: Ctx, log: { warn: (o: object, m: string) => void }): () => void {
+  const run = async () => {
+    if (!(await ctx.redis.set('reconcile:shares:lock', '1', 'PX', 240_000, 'NX').catch(() => null))) return;
+    const evs = await ctx.sql`SELECT e.* FROM events e WHERE e.state IN ${ctx.sql(HOLDS_DEVICES)} AND EXISTS (SELECT 1 FROM location_shares s WHERE s.event_id = e.id)`;
+    for (const ev of evs) await reconcileShares(ctx, ev).catch((e) => log.warn({ eventId: ev.id, err: (e as Error).message }, 'share reconciliation failed'));
+  };
+  const t = setInterval(() => void run().catch(() => {}), 300_000);
+  t.unref();
+  return () => clearInterval(t);
 }

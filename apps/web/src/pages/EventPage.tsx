@@ -646,7 +646,7 @@ function DataTab({ ev }: { ev: any }) {
         <p className="small"><a href={ev.eventUrl}>{ev.eventUrl}</a> <span className="muted">(device endpoints below live on this host; it opens this dashboard for you)</span></p>
         <h3>Send telemetry</h3>
         <p className="muted small">HTTPS REST. A 200 response with <code>accepted</code> means the message is durably stored. Re-sending the same <code>message_id</code> is safe (reported as <code>duplicate</code>). Batch up to 500 with <code>{'{"messages": [...]}'}</code>.</p>
-        <pre className="mono small">{curl}</pre>
+        <pre className="mono small" tabIndex={0} role="region" aria-label="Example request">{curl}</pre>
         <h3>Send telemetry over MQTT</h3>
         <table className="kv"><tbody>
           <tr><th>Broker</th><td><code>{ev.mqtt.url}</code> · TLS <code>{ev.mqtt.tlsUrl}</code></td></tr>

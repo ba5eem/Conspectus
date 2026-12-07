@@ -54,6 +54,8 @@ class FlushResult:
     remaining: int = 0
     requests: int = 0
     errors: list[str] = field(default_factory=list)
+    #: True when the flush ended because ``deadline_s`` passed (data may remain buffered).
+    deadline_reached: bool = False
 
 
 def _now_iso() -> str:
@@ -172,13 +174,38 @@ class Client:
     def flush(self, max_attempts: int = 8, deadline_s: float | None = None) -> FlushResult:
         """Sends everything buffered. Retries transient failures with exponential backoff and jitter.
 
-        Returns when the buffer is empty, after ``max_attempts`` consecutive transient failures, or at
-        ``deadline_s``. Raises :class:`ConspectusAuthError` for credential/event problems.
+        Returns when the buffer is empty, after ``max_attempts`` consecutive failed attempts, or at
+        ``deadline_s`` (checked before every request after the first, and before every wait). A response that acknowledges
+        none of the messages sent (empty, unknown IDs or unknown statuses) counts as a failed attempt and
+        backs off like a transient error, so a misbehaving server or adapter cannot cause a hot resend
+        loop. Unsent messages stay buffered. Raises :class:`ConspectusAuthError` for credential/event problems.
         """
         res = FlushResult()
         failures = 0
         deadline = time.monotonic() + deadline_s if deadline_s else None
+
+        def past_deadline() -> bool:
+            if deadline is not None and time.monotonic() >= deadline:
+                res.deadline_reached = True
+                return True
+            return False
+
+        def back_off(retry_after: float | None) -> bool:
+            """Counts a failed attempt and waits; False means stop (attempts or deadline exhausted)."""
+            nonlocal failures
+            failures += 1
+            self.stats["retries"] += 1
+            if failures >= max_attempts or past_deadline():
+                return False
+            delay = retry_after if retry_after is not None else min(self.backoff_max, self.backoff_initial * (2 ** (failures - 1))) * (0.5 + random.random() / 2)
+            if deadline is not None:
+                delay = min(delay, max(0.0, deadline - time.monotonic()))
+            self._sleep(delay)
+            return not past_deadline()
+
         while True:
+            if res.requests and past_deadline():  # the first request is always made; the deadline bounds retrying
+                break
             with self._lock:
                 rows = self._db.execute("SELECT message_id, body FROM outbox ORDER BY seq LIMIT ?", (self._batch,)).fetchall()
             if not rows:
@@ -188,39 +215,50 @@ class Client:
             try:
                 outcome = self._transport.send(batch)
             except _Transient as t:
-                failures += 1
-                self.stats["retries"] += 1
                 res.errors.append(str(t))
                 if t.limit:  # a batch bigger than the allowance would never fit: send smaller ones
                     self._batch = max(1, min(self._batch, t.limit // 2))
-                if failures >= max_attempts or (deadline and time.monotonic() > deadline):
+                if not back_off(t.retry_after):
                     break
-                delay = t.retry_after if t.retry_after is not None else min(self.backoff_max, self.backoff_initial * (2 ** (failures - 1)))
-                self._sleep(delay * (0.5 + random.random() / 2) if t.retry_after is None else delay)
+                continue
+            if self._apply(outcome, {m["message_id"] for m in batch}, res) == 0:
+                res.errors.append("no progress: the response acknowledged none of the messages sent")
+                if not back_off(None):
+                    break
                 continue
             failures = 0
-            self._apply(outcome, res)
         res.remaining = self.buffered()
         return res
 
-    def _apply(self, results: Iterable[dict], res: FlushResult) -> None:
+    def _apply(self, results: Iterable[dict] | None, sent: set[str], res: FlushResult) -> int:
+        """Applies acknowledgements for messages in ``sent``; returns how many left the outbox.
+
+        Results for IDs that were not sent, repeated results for one ID and unknown statuses are ignored.
+        """
+        handled: set[str] = set()
         with self._lock:
-            for r in results:
-                mid = r.get("message_id")
-                if mid is None:
+            for r in results or []:
+                if not isinstance(r, dict):
                     continue
-                if r["status"] in ("accepted", "duplicate"):
+                mid = r.get("message_id")
+                if mid is None or mid not in sent or mid in handled:
+                    continue
+                status = r.get("status")
+                if status in ("accepted", "duplicate"):
+                    handled.add(mid)
                     self._db.execute("DELETE FROM outbox WHERE message_id = ?", (mid,))
-                    key = "accepted" if r["status"] == "accepted" else "duplicates"
+                    key = "accepted" if status == "accepted" else "duplicates"
                     setattr(res, key, getattr(res, key) + 1)
                     self.stats[key] += 1
-                elif r["status"] == "rejected":
+                elif status == "rejected":
+                    handled.add(mid)
                     row = self._db.execute("SELECT body FROM outbox WHERE message_id = ?", (mid,)).fetchone()
                     if row:
                         self._db.execute("INSERT OR REPLACE INTO dead_letter (message_id, body, errors, at) VALUES (?, ?, ?, ?)", (mid, row[0], json.dumps(r.get("errors", [])), _now_iso()))
                         self._db.execute("DELETE FROM outbox WHERE message_id = ?", (mid,))
                     res.rejected += 1
                     self.stats["rejected"] += 1
+        return len(handled)
 
     # ---- background sending ----
     def start(self, interval_s: float = 5.0) -> None:

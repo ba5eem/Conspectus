@@ -75,6 +75,29 @@ describe('map features and imports', () => {
     expect(st.altitude).toBe(42); // altitude for map labels and 3D columns
   });
 
+  it('keeps interior rings: a point in a hole is outside, a point between the rings is inside (#74)', async () => {
+    const outer = [[125, 11], [125.02, 11], [125.02, 11.02], [125, 11.02], [125, 11]];
+    const hole = [[125.005, 11.005], [125.015, 11.005], [125.015, 11.015], [125.005, 11.015], [125.005, 11.005]];
+    const imp = await c.post(`/api/events/${ev.id}/geofences/import`, { geofences: [{ name: 'Ring with exclusion', geometry: { type: 'Polygon', coordinates: [outer, hole] } }] });
+    expect(imp.status).toBe(201);
+    const fence = imp.body.geofences[0];
+    expect(fence.geometry.coordinates).toHaveLength(2); // the hole survives the import
+    // a hole outside the shell is invalid and refused, not silently dropped
+    const bad = await c.post(`/api/events/${ev.id}/geofences/import`, { geofences: [{ name: 'Bad hole', geometry: { type: 'Polygon', coordinates: [outer, [[126, 12], [126.01, 12], [126.01, 12.01], [126, 12]]] } }] });
+    expect(bad.body.error).toBe('invalid_geometry');
+    await c.put(`/api/events/${ev.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'alt', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon', altitude: 'alt' } });
+    const inHole = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'in-hole' })).body.device.token;
+    const between = (await c.post(`/api/events/${ev.id}/devices`, { deviceId: 'between-rings' })).body.device.token;
+    await ingest(ev.slug, inHole, { message_id: 'h1', timestamp: new Date().toISOString(), lat: 11.01, lon: 125.01 });
+    await ingest(ev.slug, between, { message_id: 'b1', timestamp: new Date().toISOString(), lat: 11.002, lon: 125.002 });
+    await waitFor(async () => (await c.get(`/api/events/${ev.id}/state`)).body.counts.pending === 0, 20_000, 200, 'processing');
+    const alerts = await waitFor(async () => {
+      const list = (await c.get(`/api/events/${ev.id}/alerts?status=`)).body.alerts.filter((a: any) => a.geofenceId === fence.id);
+      return list.some((a: any) => a.deviceId === 'between-rings') ? list : null;
+    }, 20_000, 300, 'enter alert for the device between the rings');
+    expect(alerts.some((a: any) => a.deviceId === 'in-hole')).toBe(false);
+  });
+
   it('device icon, colour, manual location and interval can be edited; observers cannot edit map data', async () => {
     const r = await c.patch(`/api/events/${ev.id}/devices/drone-1`, { icon: 'triangle', color: '#eb6834', expectedIntervalSeconds: 10 });
     expect(r.body.device).toMatchObject({ icon: 'triangle', color: '#eb6834', expectedIntervalSeconds: 10 });

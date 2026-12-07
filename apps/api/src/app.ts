@@ -34,9 +34,11 @@ import { registerDemo, startDemoManager } from './demo.ts';
 import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
+import { startAuthRetention } from './retention.ts';
+import { startShareReconciler } from './routes/location.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
-import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
+import { forgetAccepted, setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
+import { forgetEventLoad, registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
 import { mapProvidersFromEnv } from '#shared/mapproviders.ts';
@@ -151,6 +153,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   setIngestLimiter(tieredIngestLimiter(ctx, ctx.cfg.ingestLimits.perDevicePer10s));
   setLimitsUrl(`${ctx.cfg.publicBaseUrl}/free`);
   ctx.eventDbs.log = (level, obj, msg) => app.log[level](obj, msg);
+  // Release pools and per-event counters once an event stops being live, even if no request notices (#73).
+  ctx.eventDbs.stateOf = async (ids) => new Map((await ctx.sql`SELECT id, state FROM events WHERE id IN ${ctx.sql(ids)}`).map((r: any) => [r.id, r.state]));
+  ctx.eventDbs.onEvict(forgetAccepted);
+  ctx.eventDbs.onEvict(forgetEventLoad);
   registerCapacity(app, ctx);
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);
@@ -162,6 +168,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (process.env.WAITLIST_MATCHER !== 'false') app.addHook('onReady', async () => { stopWaitlist = startWaitlistMatcher(ctx, app.log); });
   let stopSim: (() => void) | null = null;
   if (process.env.SIM_RUNNER !== 'false') app.addHook('onReady', async () => { stopSim = startSimulationRunner(ctx, app.log); });
+  let stopShares: (() => void) | null = null;
+  if (process.env.SHARE_RECONCILER !== 'false') app.addHook('onReady', async () => { stopShares = startShareReconciler(ctx, app.log); });
+  let stopRetention: (() => void) | null = null;
+  if (process.env.AUTH_RETENTION !== 'false') app.addHook('onReady', async () => { stopRetention = startAuthRetention(ctx, app.log); });
   let stopSampler: (() => void) | null = null;
   if (process.env.STATUS_SAMPLER !== 'false') app.addHook('onReady', async () => { stopSampler = startStatusSampler(ctx, app.log); });
 
@@ -239,6 +249,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     proxies.stop();
     metricsServer?.close();
     stopSampler?.();
+    stopRetention?.();
+    stopShares?.();
     stopDemo?.();
     stopSim?.();
     stopWaitlist?.();

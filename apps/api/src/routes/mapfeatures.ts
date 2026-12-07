@@ -94,28 +94,33 @@ export function registerMapFeatures(app: FastifyInstance, ctx: Ctx): void {
     return { ok: true };
   });
 
-  /** Geofences from an import (polygons only, each validated; all or nothing). */
+  /**
+   * Geofences from an import (polygons only, each validated; all or nothing). Every ring is kept: interior
+   * rings are holes (exclusion zones), so a point in a hole is outside the geofence (#74). A MultiPolygon
+   * becomes one geofence per polygon, each with its own holes.
+   */
   app.post('/api/events/:id/geofences/import', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const { db } = await scope(req, 'edit');
     const b = parseBody(z.object({ geofences: z.array(z.object({ name: z.string().trim().min(1).max(80), geometry })).min(1).max(LIMITS.fencesPerImport) }), req.body);
-    const polys: { name: string; ring: [number, number][] }[] = [];
+    const polys: { name: string; rings: [number, number][][] }[] = [];
     for (const g of b.geofences) {
       const rings = g.geometry.type === 'Polygon' ? [g.geometry.coordinates] : g.geometry.type === 'MultiPolygon' ? g.geometry.coordinates : null;
       if (!rings) throw new HttpError(400, 'invalid_geometry', `${g.name}: geofences must be polygons (got ${g.geometry.type})`);
-      rings.forEach((r, i) => polys.push({ name: rings.length > 1 ? `${g.name} ${i + 1}` : g.name, ring: r[0] as [number, number][] })); // outer ring
+      rings.forEach((r, i) => polys.push({ name: rings.length > 1 ? `${g.name} ${i + 1}` : g.name, rings: r as [number, number][][] }));
     }
     const [{ n }] = await db`SELECT count(*)::int AS n FROM geofences`;
     if (n + polys.length > LIMITS.geofencesPerEvent) throw new HttpError(409, 'too_many_geofences', `at most ${LIMITS.geofencesPerEvent} geofences per event`);
     for (const p of polys) {
-      if (p.ring.length > LIMITS.verticesPerFeature) throw new HttpError(400, 'invalid_geometry', `${p.name}: too many vertices`);
-      const closed = p.ring[0][0] === p.ring.at(-1)![0] && p.ring[0][1] === p.ring.at(-1)![1] ? p.ring : [...p.ring, p.ring[0]];
-      p.ring = closed;
-      await assertValid(db, { type: 'Polygon', coordinates: [closed] }, p.name);
+      if (p.rings.reduce((n, r) => n + r.length, 0) > LIMITS.verticesPerFeature) throw new HttpError(400, 'invalid_geometry', `${p.name}: too many vertices`);
+      if (p.rings.some((r) => r.length < 3)) throw new HttpError(400, 'invalid_geometry', `${p.name}: every ring needs at least 3 points`);
+      p.rings = p.rings.map((r) => (r[0][0] === r.at(-1)![0] && r[0][1] === r.at(-1)![1] ? r : [...r, r[0]]));
+      // ST_IsValid also rejects holes outside the shell, overlapping holes and self-intersections.
+      await assertValid(db, { type: 'Polygon', coordinates: p.rings }, p.name);
     }
     const rows = await db.begin(async (tx: any) => {
       const out = [];
       for (const p of polys) {
-        const [r] = await tx`INSERT INTO geofences (name, geom) VALUES (${p.name}, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: 'Polygon', coordinates: [p.ring] })}), 4326))
+        const [r] = await tx`INSERT INTO geofences (name, geom) VALUES (${p.name}, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: 'Polygon', coordinates: p.rings })}), 4326))
           RETURNING id, name, active, ST_AsGeoJSON(geom)::json AS geometry`;
         out.push(r);
       }

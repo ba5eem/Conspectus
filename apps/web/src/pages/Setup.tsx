@@ -131,7 +131,7 @@ export function InspectorPanel({ ev }: { ev: any }) {
                 <span className="muted"> {relative(m.receivedAt)}{m.kind === 'accepted' && m.delaySeconds > 5 ? ` · ${m.delaySeconds} s delay` : ''}{m.test ? ' · test' : ''}</span>
               </button>
               {m.kind === 'rejected' && <div className="error small">{(m.errors ?? []).join('; ')}</div>}
-              {open === `${i}` && m.payload && <pre className="mono small">{JSON.stringify(m.payload, null, 2)}</pre>}
+              {open === `${i}` && m.payload && <pre className="mono small" tabIndex={0} role="region" aria-label="Message payload">{JSON.stringify(m.payload, null, 2)}</pre>}
             </li>))}
             {d && d.recent.length === 0 && <li className="muted small">No messages yet. Use GET /api/v1/ping to test a device token, then send one message.</li>}</ul>
         </div>

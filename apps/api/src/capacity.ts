@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { randomToken } from '#shared/crypto.ts';
-import { CAPACITY_STATES, DEFAULT_POST_EVENT_SECONDS, LIVE_STATES, computeWindows, overlaps } from '#shared/lifecycle.ts';
+import { CAPACITY_STATES, DEFAULT_POST_EVENT_SECONDS, LIVE_STATES, computeWindows, peakOccupancy } from '#shared/lifecycle.ts';
 import { statsToken } from '#shared/platform.ts';
 import { HttpError, UUID_RE, parseBody, type Ctx } from './context.ts';
 import { effectiveMaxConcurrent, getPlatformSettings } from './platform.ts';
@@ -64,6 +64,9 @@ async function platformLoad(ctx: Ctx) {
   return platformCache;
 }
 const eventCache = new Map<string, { at: number; backlog: number; bytes: number; bytesAt: number }>();
+/** Releases the cached load of an event whose environment is gone (#73). */
+export function forgetEventLoad(eventId: string): void { eventCache.delete(eventId); }
+export const eventLoadCacheSize = () => eventCache.size;
 async function eventLoad(ev: any, db: any) {
   const hit = eventCache.get(ev.id);
   if (hit && Date.now() - hit.at < 5000) return hit;
@@ -117,10 +120,23 @@ export function tieredIngestLimiter(ctx: Ctx, perDevicePer10s: number) {
 
 // ---- Scheduling ----
 interface Win { provisionAt: Date; expiresAt: Date; owner?: string }
-async function holdings(ctx: Ctx, from: Date, to: Date): Promise<Win[]> {
-  const rows = await ctx.sql`SELECT provision_at, expires_at, owner_id FROM events
-    WHERE state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${to} AND expires_at > ${from}`;
+/** Windows holding capacity that intersect [from, to). Pass a transaction to read under the admission lock. */
+export async function holdings(sql: any, from: Date, to: Date): Promise<Win[]> {
+  const rows = await sql`SELECT provision_at, expires_at, owner_id FROM events
+    WHERE state IN ${sql(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${to} AND expires_at > ${from}`;
   return rows.map((r: any) => ({ provisionAt: r.provision_at, expiresAt: r.expires_at, owner: r.owner_id }));
+}
+
+/**
+ * The one occupancy rule shared by admission, the capacity check, alternatives, the calendar and the
+ * waiting list (#65): peak simultaneous environments already held during the window, platform-wide and
+ * for one account. A new window fits when platform < max and account < accountLimit.
+ */
+export function occupancy(held: Win[], from: Date, to: Date, userId?: string): { platform: number; account: number } {
+  return { platform: peakOccupancy(held, from, to), account: userId ? peakOccupancy(held.filter((h) => h.owner === userId), from, to) : 0 };
+}
+export async function occupancyOf(sql: any, from: Date, to: Date, userId?: string) {
+  return occupancy(await holdings(sql, from, to), from, to, userId);
 }
 
 /** Next windows of the same shape that would be admitted (capacity frees only when windows end). */
@@ -128,16 +144,16 @@ export async function suggestAlternatives(ctx: Ctx, userId: string, accountLimit
   const max = effectiveMaxConcurrent(ctx, await getPlatformSettings(ctx));
   const liveMs = endsAt.getTime() - startsAt.getTime();
   const horizon = new Date(Date.now() + CAP.maxDaysAhead() * 86400_000);
-  const held = await holdings(ctx, new Date(startsAt.getTime() - preflightSeconds * 1000), new Date(horizon.getTime() + liveMs + DEFAULT_POST_EVENT_SECONDS * 1000));
+  const held = await holdings(ctx.sql, new Date(startsAt.getTime() - preflightSeconds * 1000), new Date(horizon.getTime() + liveMs + DEFAULT_POST_EVENT_SECONDS * 1000));
   const candidates = [startsAt.getTime(), ...held.map((h) => h.expiresAt.getTime() + preflightSeconds * 1000)]
     .filter((t) => t >= startsAt.getTime() && t <= horizon.getTime()).sort((a, b) => a - b);
   const out: { startsAt: string; endsAt: string }[] = [];
   for (const t of candidates) {
     const s = new Date(Math.ceil(t / 900_000) * 900_000); // round up to 15 min
     const w = computeWindows(s, new Date(s.getTime() + liveMs), preflightSeconds, DEFAULT_POST_EVENT_SECONDS);
-    const over = held.filter((h) => overlaps(w.provisionAt, w.expiresAt, h.provisionAt, h.expiresAt));
-    if (over.length >= max) continue;
-    if (accountLimit > 0 && over.filter((h) => h.owner === userId).length >= accountLimit) continue;
+    const occ = occupancy(held, w.provisionAt, w.expiresAt, userId);
+    if (occ.platform >= max) continue;
+    if (accountLimit > 0 && occ.account >= accountLimit) continue;
     if (out.some((o) => Math.abs(new Date(o.startsAt).getTime() - s.getTime()) < 6 * 3600_000)) continue;
     out.push({ startsAt: s.toISOString(), endsAt: new Date(s.getTime() + liveMs).toISOString() });
     if (out.length >= count) break;
@@ -164,11 +180,11 @@ export function registerCapacity(app: FastifyInstance, ctx: Ctx): void {
     const from = new Date((q.from ?? new Date()).toISOString().slice(0, 10) + 'T00:00:00Z');
     const to = new Date(from.getTime() + q.days * 86400_000);
     const max = effectiveMaxConcurrent(ctx, await getPlatformSettings(ctx));
-    const held = await holdings(ctx, from, to);
+    const held = await holdings(ctx.sql, from, to);
     const days = Array.from({ length: q.days }, (_, i) => {
       const a = new Date(from.getTime() + i * 86400_000), b = new Date(a.getTime() + 86400_000);
-      const over = held.filter((h) => overlaps(a, b, h.provisionAt, h.expiresAt));
-      return { date: a.toISOString().slice(0, 10), reserved: over.length, mine: over.filter((h) => h.owner === user.id).length, max, available: Math.max(0, max - over.length) };
+      const occ = occupancy(held, a, b, user.id); // peak during the day, the same rule as admission
+      return { date: a.toISOString().slice(0, 10), reserved: occ.platform, mine: occ.account, max, available: Math.max(0, max - occ.platform) };
     });
     return { from: from.toISOString(), days, max, horizonDays: CAP.maxDaysAhead() };
   });
@@ -227,12 +243,14 @@ export function startWaitlistMatcher(ctx: Ctx, log: { warn: (o: object, m: strin
     const waiting = await ctx.sql`SELECT w.*, u.email, u.event_quota FROM waitlist w JOIN users u ON u.id = w.user_id WHERE w.status = 'waiting' ORDER BY w.created_at LIMIT 50`;
     for (const w of waiting) {
       const win = computeWindows(w.starts_at, w.ends_at, w.preflight_seconds, DEFAULT_POST_EVENT_SECONDS);
-      const held = await holdings(ctx, win.provisionAt, win.expiresAt);
+      const held = await holdings(ctx.sql, win.provisionAt, win.expiresAt);
       const accountLimit = w.event_quota ?? ctx.cfg.beta.maxOverlappingEventsPerAccount;
-      if (held.length >= max || (accountLimit > 0 && held.filter((h) => h.owner === w.user_id).length >= accountLimit)) continue;
+      const occ = occupancy(held, win.provisionAt, win.expiresAt, w.user_id);
+      if (occ.platform >= max || (accountLimit > 0 && occ.account >= accountLimit)) continue;
       // Earlier offers for overlapping windows count as tentative holds so two people aren't offered one slot.
-      const [{ offered }] = await ctx.sql`SELECT count(*)::int AS offered FROM waitlist WHERE status = 'offered' AND starts_at < ${w.ends_at} AND ends_at > ${w.starts_at}`;
-      if (held.length + offered >= max) continue;
+      const offers = await ctx.sql`SELECT starts_at, ends_at, preflight_seconds FROM waitlist WHERE status = 'offered' AND starts_at < ${w.ends_at} AND ends_at > ${w.starts_at}`;
+      const tentative = offers.map((o: any) => computeWindows(o.starts_at, o.ends_at, o.preflight_seconds, DEFAULT_POST_EVENT_SECONDS));
+      if (occupancy([...held, ...tentative], win.provisionAt, win.expiresAt).platform >= max) continue;
       await ctx.sql`UPDATE waitlist SET status = 'offered', offered_at = now(), offer_expires_at = now() + interval '24 hours' WHERE id = ${w.id} AND status = 'waiting'`;
       await ctx.mailer.sendMail({ from: ctx.cfg.mailFrom, to: w.email, subject: 'Conspectus: capacity is available for your waiting-list window',
         text: `Capacity is now available for ${w.starts_at.toISOString()} – ${w.ends_at.toISOString()} (UTC).\n\nSchedule it within 24 hours at ${ctx.cfg.publicBaseUrl}/app. The slot is not held for you: it goes to whoever schedules first.` }).catch(() => {});

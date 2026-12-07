@@ -95,7 +95,7 @@ export function ConnectPanel({ ev }: { ev: any }) {
       </tbody></table>
       <div className="seg" role="tablist" aria-label="Integration examples">{SNIPPETS.map((k) => (
         <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'seg-btn active' : 'seg-btn'} onClick={() => setKind(k)}>{k}</button>))}</div>
-      <pre className="mono small snippet" data-testid="snippet">{snippet(kind, ev, payload)}</pre>
+      <pre className="mono small snippet" data-testid="snippet" tabIndex={0} role="region" aria-label="Connection code example">{snippet(kind, ev, payload)}</pre>
       <p className="muted small">A <strong>200</strong> (or MQTT PUBACK, or WebSocket <code>ack</code>) means the data is committed. Keep unacknowledged messages and resend them with the same <code>message_id</code>; duplicates are reported, never stored twice. Conspectus can't recover data a device never recorded.</p>
 
       <div className="grid-2 tight">

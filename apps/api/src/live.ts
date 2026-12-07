@@ -4,7 +4,7 @@ import { sha256 } from '#shared/crypto.ts';
 import { LIVE_STATES } from '#shared/lifecycle.ts';
 import { HttpError, type Ctx } from './context.ts';
 import { requireUser, sessionToken } from './routes/auth.ts';
-import { loadEventFor } from './access.ts';
+import { accessDenial, loadEventFor } from './access.ts';
 import { loadAlerts, loadState } from './routes/research.ts';
 
 /**
@@ -31,9 +31,9 @@ const REFRESH_MS = 5_000;
 const MAX_PER_EVENT = 20;
 const MAX_TOTAL = 200;
 
-export const LIVE_CLOSE = { unauthorized: 4401, notLive: 4409, tooMany: 4429, shutdown: 1001 } as const;
+export const LIVE_CLOSE = { unauthorized: 4401, forbidden: 4403, notLive: 4409, tooMany: 4429, shutdown: 1001 } as const;
 
-interface Sub { ws: WebSocket; sessionHash: string; userId: string }
+interface Sub { ws: WebSocket; sessionHash: string; userId: string; ip: string }
 interface Channel {
   eventId: string;
   subs: Set<Sub>;
@@ -133,7 +133,7 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
     },
   }, async (socket, req) => {
     const { ev, user, sessionHash } = (req as any).cxLive as { ev: any; user: { id: string }; sessionHash: string };
-    const sub: Sub = { ws: socket, sessionHash, userId: user.id };
+    const sub: Sub = { ws: socket, sessionHash, userId: user.id, ip: req.ip };
     total++;
     let ch: Channel | null = null;
     socket.on('close', () => {
@@ -160,13 +160,22 @@ export function registerLive(app: FastifyInstance, ctx: Ctx): { subscriberCount(
       try {
         const hashes = [...new Set([...ch.subs].map((s) => s.sessionHash))];
         if (hashes.length) {
-          // Session still valid AND the account still owns or is a member of the event (ADR 0017).
+          // The same decision as every HTTP request (accessDenial, #62): session and account valid, a role in the
+          // event, and the connection's address inside the event's current dashboard allowlist.
           const rows = await ctx.sql`
-            SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id JOIN events e ON e.id = ${ch.eventId}
+            SELECT s.token_hash, CASE WHEN e.owner_id = u.id THEN 'owner' ELSE m.role END AS my_role, e.dashboard_cidrs
+            FROM sessions s JOIN users u ON u.id = s.user_id JOIN events e ON e.id = ${ch.eventId}
             LEFT JOIN event_members m ON m.event_id = e.id AND m.email = u.email
-            WHERE s.token_hash IN ${ctx.sql(hashes)} AND s.expires_at > now() AND (e.owner_id = u.id OR m.email IS NOT NULL)`;
-          const valid = new Set(rows.map((r: any) => r.token_hash));
-          for (const s of ch.subs) if (!valid.has(s.sessionHash)) closeWith(s.ws, LIVE_CLOSE.unauthorized, 'session ended');
+            WHERE s.token_hash IN ${ctx.sql(hashes)} AND s.expires_at > now() AND u.suspended_at IS NULL
+              AND (e.owner_id = u.id OR m.email IS NOT NULL)`;
+          const bySession = new Map(rows.map((r: any) => [r.token_hash, r]));
+          for (const s of ch.subs) {
+            const r: any = bySession.get(s.sessionHash);
+            const denial = accessDenial(r ? r.my_role : null, r ? r.dashboard_cidrs : null, s.ip, 'view');
+            if (!denial) continue;
+            if (denial.status === 404) closeWith(s.ws, LIVE_CLOSE.unauthorized, 'access ended');
+            else closeWith(s.ws, LIVE_CLOSE.forbidden, denial.code);
+          }
         }
       } catch { /* control DB blip: try again next tick */ }
       schedule(ch);

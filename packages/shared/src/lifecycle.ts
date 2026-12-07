@@ -26,6 +26,25 @@ export function overlaps(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): bo
   return aStart.getTime() < bEnd.getTime() && bStart.getTime() < aEnd.getTime();
 }
 
+/**
+ * Peak occupancy (#65): the largest number of windows that hold capacity at the same instant within
+ * [from, to). Windows are half-open, so one ending exactly when another starts doesn't overlap it, and
+ * each window is clipped to [from, to). This is the quantity admission must compare with the limit; the
+ * number of windows that merely intersect [from, to) overstates it when they are disjoint from each other.
+ */
+export function peakOccupancy(windows: readonly { provisionAt: Date; expiresAt: Date }[], from: Date, to: Date): number {
+  const f = from.getTime(), t = to.getTime();
+  const edges: [number, number][] = [];
+  for (const w of windows) {
+    const a = Math.max(w.provisionAt.getTime(), f), b = Math.min(w.expiresAt.getTime(), t);
+    if (a < b) { edges.push([a, 1]); edges.push([b, -1]); }
+  }
+  edges.sort((x, y) => x[0] - y[0] || x[1] - y[1]); // at equal times, ends (-1) before starts (+1)
+  let cur = 0, peak = 0;
+  for (const [, d] of edges) { cur += d; if (cur > peak) peak = cur; }
+  return peak;
+}
+
 /** Which live phase a provisioned event is in at `now`. */
 export function phaseAt(now: Date, startsAt: Date, endsAt: Date, expiresAt: Date): EventState {
   if (now >= expiresAt) return 'destroying';

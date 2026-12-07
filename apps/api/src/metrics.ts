@@ -3,7 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { CONTENT_TYPE, LATENCY_BUCKETS, Registry, processMetrics } from '#shared/metrics.ts';
 import { CAPACITY_STATES, EVENT_STATES, LIVE_STATES } from '#shared/lifecycle.ts';
 import type { Ctx } from './context.ts';
-import type { IngestCounts } from './ingest-core.ts';
+import { acceptedCacheSize, type IngestCounts } from './ingest-core.ts';
+import { eventLoadCacheSize } from './capacity.ts';
 import { effectiveMaxConcurrent, getPlatformSettings } from './platform.ts';
 
 /**
@@ -27,6 +28,9 @@ export function createApiMetrics(ctx: Ctx, rt: MetricsRuntime) {
   reg.gauge('conspectus_ws_ingest_connections', 'Open WebSocket ingestion connections.', [], (g) => g.set({}, rt.wsConnections()));
   reg.gauge('conspectus_event_db_pool_recycles', 'Event database pools recycled by the watchdog since start (ADR 0034).', [], (g) => g.set({}, ctx.eventDbs.stats.recycled));
   reg.gauge('conspectus_event_db_slow_probes', 'Watchdog probes that waited more than 5 s for an event database connection since start.', [], (g) => g.set({}, ctx.eventDbs.stats.slowProbes));
+  reg.gauge('conspectus_event_db_pools', 'Event database pools currently open in the API (two per live event in use).', [], (g) => g.set({}, ctx.eventDbs.pools.size));
+  reg.gauge('conspectus_event_db_pools_evicted', 'Pools of events that stopped being live, evicted since start (#73).', [], (g) => g.set({}, ctx.eventDbs.stats.evicted));
+  reg.gauge('conspectus_api_event_state_entries', 'Per-event entries in API memory caches (accepted counts, load), by cache.', ['cache'], (g) => { g.set({ cache: 'accepted' }, acceptedCacheSize()); g.set({ cache: 'load' }, eventLoadCacheSize()); });
   reg.gauge('conspectus_live_subscribers', 'Open live dashboard sockets.', [], (g) => g.set({}, rt.liveSubscribers()));
 
   reg.gauge('conspectus_events', 'Events by lifecycle state (researcher and demo).', ['state', 'kind'], async (g) => {

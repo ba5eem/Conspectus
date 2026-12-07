@@ -10,6 +10,7 @@ Threat model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). Hardening decisions 
 
 ```bash
 sh scripts/security-scan.sh          # npm audit, Trivy scan + CycloneDX SBOM of the runtime image, hadolint, shellcheck, compose config
+sh scripts/security-scan.sh gate     # the release gate CI enforces: HIGH/CRITICAL production findings fail unless excepted (ADR 0043)
 ```
 
 Everything runs in containers; reports land in `artifacts/security/` (git-ignored). CI runs it report-only.

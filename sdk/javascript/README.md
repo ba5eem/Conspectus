@@ -9,7 +9,7 @@ const BASE = 'https://coastal-survey.conspectus.example';     // your event's ad
 await ping(BASE, TOKEN);                                       // tests the token, stores nothing
 
 const client = new ConspectusClient({ baseUrl: BASE, token: TOKEN, deviceId: 'rover-2', bufferFile: 'conspectus-buffer.json' });
-client.record({ temperature: 21.4, lat: 10.31, lon: 123.97 }); // timestamp + message_id set now
+await client.recordDurable({ temperature: 21.4, lat: 10.31, lon: 123.97 }); // saved in the buffer, or throws
 const r = await client.flush();                                // or client.start(5000)
 console.log(r.accepted, r.remaining, await client.deadLetters());
 ```
@@ -30,7 +30,11 @@ docker run --rm -v "$PWD:/sdk:ro" -w /app node:24-alpine sh -c 'npm init -y >/de
 
 ## Guarantees and limits
 
-Same model as the Python SDK: timestamps set at `record()`, `message_id` reused on retries (no duplicates stored), persistent buffer (file or localStorage, bounded by `maxBuffered`), removal only after an `accepted`/`duplicate` acknowledgement, rejected messages in `deadLetters()`, exponential backoff with jitter honouring `Retry-After` and the server's batch allowance, `ConspectusAuthError` for 401/403/404. Data a device never recorded can't be recovered.
+**Recording.** `await client.recordDurable(values)` resolves with the `message_id` only after the reading is saved in the buffer, and rejects with `ConspectusBufferError` if it isn't (full disk, denied access, browser quota, unreadable or corrupt buffer file); the reading is then not buffered and you can retry. `client.record(values)` is the earlier fire-and-forget form and still returns the `message_id` at once: a failed save is rolled back and reported through the `onBufferError(err, messageId)` option, `client.lastBufferError` and `stats.bufferErrors`. A buffer file that exists but can't be read or parsed is an error, never silently treated as empty.
+
+**Stopping.** `stop()` ends the background loop: no new flush starts after it is called (a flush already in flight finishes but doesn't reschedule; `stop()` doesn't wait for it). `close()` stops the loop, waits for in-flight work, then closes the transport. Calling `start()` again runs exactly one loop.
+
+Same model as the Python SDK: timestamps set when recorded, `message_id` reused on retries (no duplicates stored), persistent buffer (file or localStorage, bounded by `maxBuffered`), removal only after an `accepted`/`duplicate` acknowledgement, rejected messages in `deadLetters()`, exponential backoff with jitter honouring `Retry-After` and the server's batch allowance, `ConspectusAuthError` for 401/403/404. Data a device never recorded can't be recovered.
 
 ## Validation
 

@@ -16,8 +16,22 @@
     letsencrypt_dir: /var/lib/conspectus/letsencrypt
     backup_keep_days: 14
     public_tcp_ports: ["80", "443", "8883"]
+    # Mirror of the Terraform egress policy (#77): DNS, HTTP/HTTPS, SMTP submission; DNS and NTP over UDP.
+    egress_tcp_ports: ["53", "80", "443", "465", "587"]
+    egress_udp_ports: ["53", "123"]
+    ssh_open_to_internet: false
 
   tasks:
+    # --- Management access policy (#77): refuse to run with SSH open to everyone unless opted in -------------
+    - name: SSH sources are specific management addresses
+      ansible.builtin.assert:
+        that:
+          - ssh_allowed_cidrs | length > 0
+          - ssh_open_to_internet | bool or ('any' not in ssh_allowed_cidrs and (ssh_allowed_cidrs | select('match', '.*/0$') | list | length) == 0)
+        fail_msg: >-
+          ssh_allowed_cidrs allows SSH from anywhere. List your management addresses (e.g. ["203.0.113.10/32"]),
+          or set ssh_open_to_internet=true to opt in explicitly.
+
     # --- Deploy user (keys copied from root's authorized_keys on a fresh Droplet) ---------------------------
     - name: Deploy user
       ansible.builtin.user:
@@ -141,8 +155,31 @@
         direction: incoming
         policy: deny
 
-    # SSH: keys only (below) and rate-limited. With "any" (home connections change address) the limit applies
-    # to everyone; list specific CIDRs to restrict further (and mirror them in the DigitalOcean Cloud Firewall).
+    # Host egress: deny by default, allow only the listed service ports (container traffic is forwarded through
+    # Docker's chains and governed by the DigitalOcean Cloud Firewall egress rules).
+    - name: Default deny outgoing
+      community.general.ufw:
+        direction: outgoing
+        policy: deny
+
+    - name: Allow outgoing TCP service ports
+      community.general.ufw:
+        rule: allow
+        direction: out
+        port: "{{ item }}"
+        proto: tcp
+      loop: "{{ egress_tcp_ports }}"
+
+    - name: Allow outgoing UDP service ports
+      community.general.ufw:
+        rule: allow
+        direction: out
+        port: "{{ item }}"
+        proto: udp
+      loop: "{{ egress_udp_ports }}"
+
+    # SSH: keys only (below) and rate-limited, from the management sources only (asserted above; mirror them in
+    # the DigitalOcean Cloud Firewall).
     - name: Allow SSH (rate-limited)
       community.general.ufw:
         rule: limit

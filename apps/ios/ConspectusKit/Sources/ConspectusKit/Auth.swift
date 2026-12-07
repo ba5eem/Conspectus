@@ -1,5 +1,14 @@
 import Foundation
 
+/// The outcome of checking a stored session on launch (#76).
+public enum SessionCheck: Equatable, Sendable {
+    case signedIn(User)
+    /// No stored token, or the server answered 401: the session is gone.
+    case signedOut
+    /// The server couldn't be reached or didn't give a definitive answer. Keep the session and local data.
+    case unverified
+}
+
 public struct User: Codable, Equatable, Sendable {
     public let id: String
     public let email: String
@@ -38,6 +47,18 @@ public struct AuthService: Sendable {
             return r.user
         } catch let e as APIError where e.status == 401 {
             return nil
+        }
+    }
+
+    /// Checks the stored session without ever treating "couldn't ask" as "signed out" (#76): only a missing
+    /// token or a definitive 401 is `.signedOut`. Offline, timeouts, server errors and rate limits are
+    /// `.unverified`, and the token (and with it the person's queued data) is kept.
+    public func checkSession() async -> SessionCheck {
+        guard api.isSignedIn else { return .signedOut }
+        do {
+            return try await me().map(SessionCheck.signedIn) ?? .signedOut
+        } catch {
+            return .unverified
         }
     }
 

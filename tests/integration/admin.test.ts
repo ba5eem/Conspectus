@@ -51,7 +51,12 @@ describe('platform administration', () => {
   });
 
   it('resources: host and per-container usage from the orchestrator, Conspectus resources only', async () => {
-    const r = (await admin.get('/api/admin/resources')).body;
+    // The orchestrator serves a snapshot cached for 5 s, which can predate this event's containers when
+    // provisioning is fast: wait for a snapshot that includes them.
+    const r = await waitFor(async () => {
+      const b = (await admin.get('/api/admin/resources')).body;
+      return b.containers?.some((c: any) => c.eventSlug === ev.slug && c.component === 'db') ? b : null;
+    }, 15_000, 1000, 'resource snapshot with the event containers');
     expect(r.host.cpus).toBeGreaterThan(0);
     expect(r.host.memTotalBytes).toBeGreaterThan(0);
     expect(r.host.disk.totalBytes).toBeGreaterThan(r.host.disk.freeBytes);

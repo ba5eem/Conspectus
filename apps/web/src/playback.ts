@@ -85,3 +85,52 @@ export function trailUntil(points: Point[], t: number, current: PositionAt | nul
 }
 
 export const SPEEDS = [1, 10, 60, 300, 1800] as const;
+
+/**
+ * Bounded-rate "latest value" fetcher for the comparison table (#66). While playback runs, the wanted
+ * time changes on every frame; a trailing debounce would keep postponing the request forever. This
+ * throttle instead fetches at most once per interval, always for the most recent wanted time, and
+ * drops responses that are out of date: older than one already applied, or issued before the context
+ * (event, device filter, test-data toggle) changed or a scrub reset it.
+ */
+export class LatestFetcher<K, V> {
+  private wanted: { key: K; ctx: string } | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private lastStart = -Infinity;
+  private issued = 0;
+  private appliedSeq = 0;
+  private ctx = '';
+  private ctxSeq = 0;
+  private readonly fetchFn: (key: K) => Promise<V>;
+  private readonly apply: (value: V) => void;
+  private readonly now: () => number;
+  constructor(fetchFn: (key: K) => Promise<V>, apply: (value: V) => void, now: () => number = () => Date.now()) {
+    this.fetchFn = fetchFn; this.apply = apply; this.now = now;
+  }
+
+  /** Ask for the value at `key`; the request goes out now or at the next slot of `intervalMs`. */
+  want(key: K, ctx: string, intervalMs: number): void {
+    if (ctx !== this.ctx) { this.ctx = ctx; this.ctxSeq = this.issued; this.lastStart = -Infinity; } // new context: older responses are void
+    this.wanted = { key, ctx };
+    const wait = Math.max(0, this.lastStart + intervalMs - this.now());
+    if (wait === 0) { this.clear(); this.fire(); return; }
+    if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.fire(); }, wait);
+  }
+  /** A scrub, seek or navigation: forget pending work and void responses still in flight. */
+  reset(): void { this.clear(); this.wanted = null; this.ctxSeq = this.issued; this.lastStart = -Infinity; }
+  dispose(): void { this.reset(); this.ctx = '\u0000disposed'; }
+
+  private clear() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+  private fire() {
+    const w = this.wanted;
+    if (!w) return;
+    this.wanted = null;
+    this.lastStart = this.now();
+    const seq = ++this.issued;
+    this.fetchFn(w.key).then((v) => {
+      if (seq <= this.ctxSeq || seq < this.appliedSeq || w.ctx !== this.ctx) return; // stale
+      this.appliedSeq = seq;
+      this.apply(v);
+    }, () => { /* keep the last values; the next slot retries */ });
+  }
+}

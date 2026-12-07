@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import { MapView } from '../MapView';
-import { SPEEDS, gapThresholdMs, positionAt, trailUntil, type Point } from '../playback';
+import { LatestFetcher, SPEEDS, gapThresholdMs, positionAt, trailUntil, type Point } from '../playback';
 import { canEdit } from './EventPage';
 
 /**
@@ -85,15 +85,26 @@ export function PlaybackTab({ ev }: { ev: any }) {
     return () => cancelAnimationFrame(raf);
   }, [playing, speed, to]);
 
-  // Values at t for every visible device (comparison table). Throttled while playing.
+  // Values at t for every visible device (comparison table): at most one request per 700 ms while
+  // playing (150 ms when paused), always for the latest time, and out-of-date responses are dropped (#66).
+  const valuesCtx = `${ev.id}|${includeTest}|${deviceParam}`;
+  const valuesFetcher = useRef<LatestFetcher<number, any[]> | null>(null);
+  if (!valuesFetcher.current) {
+    valuesFetcher.current = new LatestFetcher<number, any[]>(
+      (at) => api.get(`/api/events/${evIdRef.current}/history/at?t=${new Date(at).toISOString()}&includeTest=${includeTestRef.current}${deviceParamRef.current}`).then((r) => r.devices),
+      (devices) => setValues(devices),
+    );
+  }
+  const evIdRef = useRef(ev.id); evIdRef.current = ev.id;
+  const includeTestRef = useRef(includeTest); includeTestRef.current = includeTest;
+  const deviceParamRef = useRef(deviceParam); deviceParamRef.current = deviceParam;
+  useEffect(() => () => valuesFetcher.current?.dispose(), []);
+  /** Scrub or jump: in-flight answers for the old time must not overwrite the new one. */
+  const seek = (v: number) => { valuesFetcher.current?.reset(); setT(v); };
   useEffect(() => {
     if (!summary || !t) return;
-    const h = setTimeout(() => {
-      api.get(`/api/events/${ev.id}/history/at?t=${new Date(t).toISOString()}&includeTest=${includeTest}${deviceParam}`)
-        .then((r) => setValues(r.devices), () => {});
-    }, playing ? 700 : 150);
-    return () => clearTimeout(h);
-  }, [ev.id, summary, Math.floor(t / (playing ? 1000 : 1)), includeTest, deviceParam]);
+    valuesFetcher.current!.want(t, valuesCtx, playing ? 700 : 150);
+  }, [summary, t, playing, valuesCtx]);
 
   const medians = useMemo(() => Object.fromEntries((summary?.devices ?? []).map((d: any) => [d.deviceId, d.medianIntervalSeconds])), [summary]);
   const frame = useMemo(() => {
@@ -149,10 +160,10 @@ export function PlaybackTab({ ev }: { ev: any }) {
             </div>
             <div className="scrubber">
               <input type="range" aria-label="Playback time" data-testid="scrubber" min={from} max={to} step={1000} value={Math.round(t)}
-                onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} />
+                onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }} />
               <div className="ticks">
-                {alerts.map((a) => <button key={`a${a.id}`} className="tick alert-tick" style={{ left: pct(new Date(a.measuredAt).getTime()) }} title={a.message} onClick={() => setT(new Date(a.measuredAt).getTime())} />)}
-                {notes.map((n) => <button key={`n${n.id}`} className="tick note-tick" style={{ left: pct(new Date(n.at).getTime()) }} title={n.text} onClick={() => setT(new Date(n.at).getTime())} />)}
+                {alerts.map((a) => <button key={`a${a.id}`} className="tick alert-tick" style={{ left: pct(new Date(a.measuredAt).getTime()) }} title={a.message} onClick={() => seek(new Date(a.measuredAt).getTime())} />)}
+                {notes.map((n) => <button key={`n${n.id}`} className="tick note-tick" style={{ left: pct(new Date(n.at).getTime()) }} title={n.text} onClick={() => seek(new Date(n.at).getTime())} />)}
               </div>
             </div>
             <div className="dates small">
@@ -200,7 +211,7 @@ export function PlaybackTab({ ev }: { ev: any }) {
           <ul className="notes" data-testid="annotations">
             {notes.map((n) => (
               <li key={n.id} className="small">
-                <button className="link" onClick={() => setT(new Date(n.at).getTime())}>{clock(new Date(n.at).getTime())}</button>{n.deviceId && <span className="badge">{n.deviceId}</span>} {n.text}
+                <button className="link" onClick={() => seek(new Date(n.at).getTime())}>{clock(new Date(n.at).getTime())}</button>{n.deviceId && <span className="badge">{n.deviceId}</span>} {n.text}
                 {canEdit(ev) && <button className="ghost small-btn" aria-label="Delete annotation" onClick={() => delNote(n.id)}>×</button>}
               </li>
             ))}

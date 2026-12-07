@@ -21,6 +21,33 @@ describe('capacity management', () => {
     expect(reservedPer10s(10_000, 1)).toBe(3000); // hard cap
   });
 
+  it('admits a window spanning two disjoint reservations (peak occupancy, not overlap count) and agrees across check and calendar (#65)', async () => {
+    const hour = 3600_000;
+    const t = Math.ceil((Date.now() + 84 * day) / hour) * hour; // clear of the other tests' windows (70 and 80 days)
+    const post = 48 * hour; // default post-event window; preflight 0, so lifecycle = [start, end + 48 h)
+    const mkb = (slug: string, start: number, liveH: number) => ({ name: slug, slug, startsAt: iso(start), endsAt: iso(start + liveH * hour), preflightDays: 0 });
+    const [x, y, z, q] = [await as('peak-x@example.test'), await as('peak-y@example.test'), await as('peak-z@example.test'), await as('peak-q@example.test')];
+    // x holds two lifecycle windows that touch at a boundary but never overlap: [t, t+49h) and [t+49h, t+98h)
+    expect((await x.post('/api/events', mkb(uniq('peak-a'), t, 1))).status).toBe(201);
+    expect((await x.post('/api/events', mkb(uniq('peak-b'), t + hour + post, 1))).status).toBe(201);
+    // y asks for [t, t+98h): it intersects both, but only one is held at any instant, so with max 2 it fits
+    const check = (await y.get(`/api/events/capacity-check?startsAt=${iso(t)}&endsAt=${iso(t + 50 * hour)}&preflightDays=0`)).body;
+    expect(check).toMatchObject({ available: true, platform: { reserved: 1, max: 2 } });
+    expect((await y.post('/api/events', mkb(uniq('peak-c'), t, 50))).status).toBe(201);
+    // now the peak is 2 everywhere in that span: a true overlap is refused, and check and calendar agree
+    const full = await z.post('/api/events', mkb(uniq('peak-d'), t + 10 * hour, 1));
+    expect(full.status).toBe(409);
+    expect(full.body).toMatchObject({ error: 'capacity_unavailable', overlapping: 2, max: 2 });
+    expect((await z.get(`/api/events/capacity-check?startsAt=${iso(t + 10 * hour)}&endsAt=${iso(t + 11 * hour)}&preflightDays=0`)).body).toMatchObject({ available: false, platform: { reserved: 2 } });
+    const cal = (await z.get(`/api/capacity/calendar?from=${iso(t)}&days=1`)).body;
+    expect(cal.days[0]).toMatchObject({ reserved: 2, available: 0 });
+    // per-account limit (1): x's windows are disjoint, but a new x window overlapping one of them is refused
+    const own = await x.post('/api/events', mkb(uniq('peak-e'), t + 20 * hour, 1));
+    expect(own.status).toBe(409);
+    // a window after everything ends is admitted (alternatives use the same rule)
+    expect((await q.post('/api/events', mkb(uniq('peak-f'), t + 98 * hour, 1))).status).toBe(201);
+  }, 60_000);
+
   it('calendar shows reserved windows; a full window is refused with alternatives; the waiting list offers it when freed', async () => {
     const t = Date.now() + 70 * day;
     const [a, b, c] = [await as('cap-a@example.test'), await as('cap-b@example.test'), await as('cap-c@example.test')];

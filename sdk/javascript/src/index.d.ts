@@ -5,7 +5,7 @@ export function endpoint(baseUrl: string, name: 'telemetry' | 'ping' | 'enroll' 
 export function ping(baseUrl: string, token: string): Promise<{ ok: true; device_id: string; event: string; event_state: string; server_time: string }>;
 export function enroll(baseUrl: string, enrollmentToken: string, deviceId: string, extra?: Record<string, unknown>): Promise<{ device_id: string; token: string; ingest_url: string; websocket_url: string }>;
 export interface Buffer { load(): Promise<{ outbox: any[]; dead: any[] }>; save(state: { outbox: any[]; dead: any[] }): Promise<void> }
-export class MemoryBuffer implements Buffer { load(): Promise<any>; save(s: any): Promise<void> }
+export class MemoryBuffer implements Buffer { state: { outbox: any[]; dead: any[] }; load(): Promise<any>; save(s: any): Promise<void> }
 export class FileBuffer implements Buffer { constructor(path: string); load(): Promise<any>; save(s: any): Promise<void> }
 export class LocalStorageBuffer implements Buffer { constructor(key?: string); load(): Promise<any>; save(s: any): Promise<void> }
 export interface FlushResult { accepted: number; duplicates: number; rejected: number; remaining: number; requests: number; errors: string[] }

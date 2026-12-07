@@ -15,7 +15,7 @@ import { resolveTemplate } from './templates.ts';
 import { telemetrySchemaDef } from '#shared/telemetry.ts';
 import { blueprintSchema } from '#shared/templates.ts';
 import { baseHostOf, eventBaseUrl } from '../hosts.ts';
-import { checkReservationAbuse, reservedPer10s, suggestAlternatives } from '../capacity.ts';
+import { checkReservationAbuse, occupancyOf, reservedPer10s, suggestAlternatives } from '../capacity.ts';
 import { assertReportingInterval } from '../tierlimits.ts';
 import { minIntervalFor, tierOf } from '#shared/tiers.ts';
 
@@ -138,20 +138,17 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
       // Standard limits (SPEC §4): one provisioned event per account at a time (lifecycle windows may not overlap).
       const [quotaRow] = await tx`SELECT event_quota FROM users WHERE id = ${user.id}`;
       const accountLimit = quotaRow?.event_quota ?? beta.maxOverlappingEventsPerAccount;
+      // Peak simultaneous occupancy over the clipped window, read under the admission lock (#65).
+      const occ = await occupancyOf(tx, provisionAt, expiresAt, user.id);
       if (accountLimit > 0) {
-        const [{ own }] = await tx`SELECT count(*)::int AS own FROM events
-          WHERE owner_id = ${user.id} AND state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL)
-            AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
-        if (own >= accountLimit) {
+        if (occ.account >= accountLimit) {
           throw new HttpError(409, 'beta_limit', `your account may hold ${accountLimit} provisioned event${accountLimit === 1 ? '' : 's'} at a time; this event's window overlaps one you already have`, { limit: 'events_per_account', max: accountLimit });
         }
       }
-      const [{ n }] = await tx`
-        SELECT count(*)::int AS n FROM events
-        WHERE state IN ${tx(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+      const n = occ.platform;
       if (n >= maxConcurrent) {
         throw new HttpError(409, 'capacity_unavailable',
-          `capacity reached: ${n} event(s) already overlap this window (max ${maxConcurrent})`,
+          `capacity reached: ${n} environment(s) are already reserved at the same time during this window (max ${maxConcurrent})`,
           { overlapping: n, max: maxConcurrent });
       }
       const [taken] = await tx`SELECT 1 FROM events WHERE slug = ${b.slug} AND state <> 'destroyed'`;
@@ -195,8 +192,7 @@ export function registerEvents(app: FastifyInstance, ctx: Ctx): void {
     const { provisionAt, expiresAt } = computeWindows(q.startsAt, q.endsAt, q.preflightDays * 86400, DEFAULT_POST_EVENT_SECONDS);
     const platform = await getPlatformSettings(ctx);
     const max = effectiveMaxConcurrent(ctx, platform);
-    const [{ n }] = await ctx.sql`SELECT count(*)::int AS n FROM events WHERE state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
-    const [{ own }] = await ctx.sql`SELECT count(*)::int AS own FROM events WHERE owner_id = ${user.id} AND state IN ${ctx.sql(CAPACITY_STATES as string[])} AND NOT is_demo AND NOT (destroy_requested_at IS NOT NULL AND provisioned_at IS NULL) AND provision_at < ${expiresAt} AND expires_at > ${provisionAt}`;
+    const { platform: n, account: own } = await occupancyOf(ctx.sql, provisionAt, expiresAt, user.id);
     const [quota] = await ctx.sql`SELECT event_quota FROM users WHERE id = ${user.id}`;
     const accountLimit = quota?.event_quota ?? ctx.cfg.beta.maxOverlappingEventsPerAccount;
     const liveHours = (q.endsAt.getTime() - q.startsAt.getTime()) / 3600_000;

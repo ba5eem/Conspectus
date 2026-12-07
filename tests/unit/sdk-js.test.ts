@@ -6,6 +6,7 @@ import { ConspectusBufferError, ConspectusClient, FileBuffer, MemoryBuffer } fro
 
 /** A buffer whose saves can be made to fail. */
 class FlakyBuffer extends MemoryBuffer {
+  declare state: any;
   failSaves = 0;
   saved: string[][] = [];
   async save(state: any) {
@@ -67,7 +68,7 @@ describe('JavaScript SDK durability (#58)', () => {
     buf.failSaves = 1;
     await expect(c.recordDurable({ v: 3 }, { messageId: 'c' })).rejects.toBeInstanceOf(ConspectusBufferError);
     expect(c.stats.dropped).toBe(0);
-    c.transport = acceptAll as any;
+    (c as any).transport = acceptAll as any;
     const r = await c.flush();
     expect(r.accepted).toBe(2);
   });
@@ -105,7 +106,7 @@ describe('JavaScript SDK background loop (#64)', () => {
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
     const c = mk();
-    c.transport = { send: async (batch: any[]) => { calls++; await held; return batch.map((m) => ({ message_id: m.message_id, status: 'accepted' })); }, close: async () => {} } as any;
+    (c as any).transport = { send: async (batch: any[]) => { calls++; await held; return batch.map((m) => ({ message_id: m.message_id, status: 'accepted' })); }, close: async () => {} } as any;
     await c.recordDurable({ temp: 1 });
     c.start(5);
     await new Promise((r) => setTimeout(r, 20));
@@ -122,7 +123,7 @@ describe('JavaScript SDK background loop (#64)', () => {
     let calls = 0; let closed = false; let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
     const c = mk();
-    c.transport = { send: async (batch: any[]) => { calls++; await held; return batch.map((m) => ({ message_id: m.message_id, status: 'accepted' })); }, close: async () => { closed = true; } } as any;
+    (c as any).transport = { send: async (batch: any[]) => { calls++; await held; return batch.map((m) => ({ message_id: m.message_id, status: 'accepted' })); }, close: async () => { closed = true; } } as any;
     await c.recordDurable({ temp: 1 });
     c.start(5);
     await new Promise((r) => setTimeout(r, 20));
@@ -142,7 +143,7 @@ describe('JavaScript SDK background loop (#64)', () => {
     const c = mk();
     const orig = c.flush.bind(c);
     (c as any).flush = (o: any) => { flushes.push(Date.now()); return orig(o); };
-    c.transport = acceptAll as any;
+    (c as any).transport = acceptAll as any;
     c.start(20);
     await new Promise((r) => setTimeout(r, 10));
     await c.stop({ flush: false });

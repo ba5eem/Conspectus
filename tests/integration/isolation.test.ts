@@ -51,7 +51,7 @@ describe('cross-event isolation', () => {
   });
 
   it('Ingestion: a device token only works for its own event', async () => {
-    const m = { message_id: 'iso-1', timestamp: new Date().toISOString(), v: 1 };
+    const m = { message_id: 'iso-1', timestamp: new Date(Date.now() - 60_000).toISOString(), v: 1 };
     expect((await ingest(b.slug, tokenA, m)).status).toBe(401);
     expect((await ingest(a.slug, tokenB, m)).status).toBe(401);
     expect((await ingest(a.slug, tokenA, m)).body.accepted).toBe(1);

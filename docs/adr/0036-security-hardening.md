@@ -38,7 +38,7 @@ New Dockerfile target `runtime`: `npm ci --omit=dev`, only `apps/api`, `packages
 - Trivy misconfiguration and secret scan of the repository (Dockerfiles, compose, Terraform from S29).
 - Lint: hadolint (Dockerfiles), shellcheck (scripts), `docker compose config` (dev and production). ESLint was not added: TypeScript strict type checking already gates CI, and adding a JavaScript linter now would mean hundreds of style findings with no security value; revisit later.
 
-CI runs the script with `STRICT=0` (report only) and uploads nothing; the owner can make it blocking by removing `STRICT=0`. Scanner images are pinned by version; pinning by digest is on the S29 launch checklist.
+CI runs the script with `STRICT=0` (report only) and uploads nothing; the owner can make it blocking by removing `STRICT=0`. *Superseded for releases by ADR 0043: CI now runs a blocking release gate.* Scanner images are pinned by version; pinning by digest is on the S29 launch checklist.
 
 ### 4. Docker socket: no off-the-shelf socket proxy (for now)
 

@@ -21,13 +21,15 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --redact -v
 
   security:
-    # Dependency audit, runtime image scan + SBOM, Dockerfile/shell/compose lint (ADR 0036). Report-only for now.
+    # Release gate on production dependencies and the runtime image (ADR 0043), then lint (report only, ADR 0036).
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Security scan (report only)
-        run: STRICT=0 sh scripts/security-scan.sh all
+      - name: Security release gate (blocking; exceptions in security/exceptions.json)
+        run: sh scripts/security-scan.sh gate
+      - name: Lint (report only)
+        run: STRICT=0 sh scripts/security-scan.sh lint
       - name: Deployment code (Terraform validate, Ansible syntax, production compose invariants; offline)
         run: sh scripts/infra-validate.sh
 

@@ -4,8 +4,10 @@
 #   sh scripts/security-scan.sh deps       npm audit (all, then production dependencies only)
 #   sh scripts/security-scan.sh image      Trivy vulnerability scan + CycloneDX SBOM of the production runtime image
 #   sh scripts/security-scan.sh lint       hadolint (Dockerfiles), shellcheck (scripts), compose config validation
-# Exit code: non-zero if a HIGH/CRITICAL finding is present in a production dependency or the runtime image
-# (set STRICT=0 to report only, which is how CI runs it for now).
+#   sh scripts/security-scan.sh gate       deps + image, then the release gate (scripts/release-gate.ts, ADR 0043)
+# Exit code: non-zero if a scan finds HIGH/CRITICAL issues or a scanner fails (STRICT=0 reports only).
+# The gate decides releases: it fails on HIGH/CRITICAL production findings, fixed or not, unless an
+# unexpired exception in security/exceptions.json covers them, and treats a scanner error as a failure.
 set -eu
 cd "$(dirname "$0")/.."
 OUT=artifacts/security
@@ -26,6 +28,10 @@ deps() {
   if ! docker compose run --rm -T tools npm audit --omit=dev --audit-level=high > "$OUT/npm-audit-prod.txt" 2>&1; then
     tail -20 "$OUT/npm-audit-prod.txt"; fail=1
   else tail -1 "$OUT/npm-audit-prod.txt"; fi
+  # Machine-readable report for the gate. npm exits non-zero when it finds issues, so the exit code is not
+  # used; the gate checks the JSON is a real audit result (a network or registry error is not "clean").
+  rm -f "$OUT/npm-audit-prod.json"
+  docker compose run --rm -T tools npm audit --omit=dev --json > "$OUT/npm-audit-prod.json" 2> "$OUT/npm-audit-prod.err" || true
 }
 
 image() {
@@ -41,7 +47,14 @@ image() {
       --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format table --output /out/trivy-runtime.txt; then
     fail=1
   fi
-  cat "$OUT/trivy-runtime.txt"
+  [ -f "$OUT/trivy-runtime.txt" ] && cat "$OUT/trivy-runtime.txt"
+  echo "== Trivy: JSON report for the release gate (HIGH, CRITICAL, including unfixed)"
+  rm -f "$OUT/trivy-runtime.json"
+  # shellcheck disable=SC2086
+  if ! docker run --rm $cache -v "$PWD/$OUT:/out" "$TRIVY" image --quiet --input /out/runtime-image.tar \
+      --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --format json --output /out/trivy-runtime.json; then
+    echo "Trivy failed (scanner error): no report"; rm -f "$OUT/trivy-runtime.json"; fail=1
+  fi
   echo "== SBOM (CycloneDX) -> $OUT/sbom-runtime.cdx.json"
   # shellcheck disable=SC2086
   docker run --rm $cache -v "$PWD/$OUT:/out" "$TRIVY" image --quiet --input /out/runtime-image.tar \
@@ -72,11 +85,20 @@ lint() {
   fi
 }
 
+gate() {
+  echo "== release gate"
+  docker compose run --rm -T tools node scripts/release-gate.ts --npm "$OUT/npm-audit-prod.json" --trivy "$OUT/trivy-runtime.json" \
+    --exceptions security/exceptions.json | tee "$OUT/release-gate.txt"
+  # tee hides the exit code; read the verdict line instead
+  grep -q '^release gate: PASS' "$OUT/release-gate.txt" || { echo "Release gate failed (details in $OUT/release-gate.txt)."; exit 1; }
+}
+
 case "$what" in
   deps) deps ;;
   image) image ;;
   lint) lint ;;
-  all) deps; lint; image ;;
+  gate) deps; image; gate ;;
+  all) deps; lint; image; gate ;;
   *) echo "usage: $0 [all|deps|image|lint]"; exit 2 ;;
 esac
 

@@ -78,7 +78,8 @@ services:
     command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=60", "-c", "work_mem=4MB"]
     volumes: [control-db:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U conspectus -d conspectus"]
+      # TCP, like the clients (#71): the local socket answers during initdb's temporary server.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U conspectus -d conspectus"]
       interval: 3s
       timeout: 3s
       retries: 30

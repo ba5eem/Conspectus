@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { API, client, destroyAll, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
+import { API, client, destroyAll, dockerExec, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Live dashboard push (ADR 0010): owner-only WebSocket, snapshots on change, coalescing, session and lifecycle closes. */
 const WS_BASE = API.replace(/^http/, 'ws');
@@ -124,6 +124,51 @@ describe('live dashboard push', () => {
     expect(sent).toBeGreaterThan(0);
     expect(sent).toBeLessThan(30); // 30 requests and 30+ worker statements, far fewer snapshots
     l1.ws.close(); l2.ws.close();
+  });
+
+  // #62: established connections follow the same access decision as HTTP requests, re-checked every few seconds.
+  describe('access changes close established connections, as HTTP refuses them', () => {
+    const pg = (q: string) => dockerExec('conspectus-postgres-1', ['psql', '-U', 'conspectus', '-d', 'conspectus', '-tAc', q]);
+    const MEMBER = 'live-observer@example.test';
+    let mc: string;
+    beforeAll(async () => {
+      await c.post(`/api/events/${a.id}/members`, { email: MEMBER, role: 'observer' });
+      mc = await login(MEMBER);
+    });
+
+    it('dashboard allowlist change: 4403, and HTTP is refused too', async () => {
+      const l = await live(a.id, mc);
+      await l.next();
+      // Set directly: the API refuses a list that excludes the caller's own network (owner lockout).
+      await pg(`UPDATE events SET dashboard_cidrs = '{198.51.100.0/24}' WHERE id = '${a.id}'`);
+      try {
+        expect(await l.closed).toMatchObject({ code: 4403, reason: 'ip_not_allowed' });
+        expect((await client(mc).get(`/api/events/${a.id}/state`)).status).toBe(403);
+        expect(await refused(live(a.id, mc))).toBe(403);
+      } finally {
+        await pg(`UPDATE events SET dashboard_cidrs = '{}' WHERE id = '${a.id}'`);
+      }
+    });
+
+    it('account suspension: 4401', async () => {
+      const l = await live(a.id, mc);
+      await l.next();
+      await pg(`UPDATE users SET suspended_at = now() WHERE email = '${MEMBER}'`);
+      try {
+        expect((await l.closed).code).toBe(4401);
+        expect((await client(mc).get(`/api/events/${a.id}/state`)).status).toBe(401);
+      } finally {
+        await pg(`UPDATE users SET suspended_at = NULL WHERE email = '${MEMBER}'`);
+      }
+    });
+
+    it('removal from the event: 4401, and HTTP answers 404', async () => {
+      const l = await live(a.id, mc);
+      await l.next();
+      expect((await c.del(`/api/events/${a.id}/members/${encodeURIComponent(MEMBER)}`)).status).toBe(200);
+      expect((await l.closed).code).toBe(4401);
+      expect((await client(mc).get(`/api/events/${a.id}/state`)).status).toBe(404);
+    });
   });
 
   it('closes with 4401 when the session ends', async () => {

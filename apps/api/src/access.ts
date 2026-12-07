@@ -21,18 +21,27 @@ export const can = (role: Role, need: Need) => RANK[role] >= NEED[need];
 /** Default by HTTP method: reads need "view", writes need "edit". */
 export const needFor = (req: FastifyRequest): Need => (req.method === 'GET' || req.method === 'HEAD' ? 'view' : 'edit');
 
+/**
+ * The one access decision for an event (#62), used by every HTTP route (loadEventFor) and re-applied every few
+ * seconds to established live WebSocket connections, so a change to account, membership, role or the dashboard
+ * allowlist takes effect on both the same way. `role` is null when the caller has no role in the event (or the
+ * account or session is no longer valid). Returns null when access is allowed.
+ */
+export function accessDenial(role: Role | null, dashboardCidrs: string[] | null, ip: string, need: Need): HttpError | null {
+  if (role === null) return new HttpError(404, 'not_found');
+  // Dashboard IP allowlist (ADR 0018) applies to everyone with access, owner included.
+  if (!ipAllowed(ip, dashboardCidrs ?? [])) return new HttpError(403, 'ip_not_allowed', 'this event only allows dashboard access from approved networks');
+  if (!can(role, need)) return new HttpError(403, 'forbidden', need === 'own' ? 'only the event owner can do this' : 'your role on this event is read-only (observer)', { role });
+  return null;
+}
+
 export async function loadEventFor(ctx: Ctx, req: FastifyRequest, user: User, id: string, need: Need): Promise<{ ev: any; role: Role }> {
   if (!UUID_RE.test(id)) throw new HttpError(404, 'not_found');
   const [ev] = await ctx.sql`
     SELECT e.*, CASE WHEN e.owner_id = ${user.id} THEN 'owner' ELSE m.role END AS my_role
     FROM events e LEFT JOIN event_members m ON m.event_id = e.id AND m.email = ${user.email}
     WHERE e.id = ${id} AND (e.owner_id = ${user.id} OR m.email IS NOT NULL)`;
-  if (!ev) throw new HttpError(404, 'not_found');
-  // Dashboard IP allowlist (ADR 0018) applies to everyone with access, owner included.
-  if (!ipAllowed(req.ip, ev.dashboard_cidrs)) throw new HttpError(403, 'ip_not_allowed', 'this event only allows dashboard access from approved networks');
-  const role = ev.my_role as Role;
-  if (!can(role, need)) {
-    throw new HttpError(403, 'forbidden', need === 'own' ? 'only the event owner can do this' : 'your role on this event is read-only (observer)', { role });
-  }
-  return { ev, role };
+  const denial = accessDenial((ev?.my_role as Role | undefined) ?? null, ev?.dashboard_cidrs ?? null, req.ip, need);
+  if (denial) throw denial;
+  return { ev, role: ev.my_role as Role };
 }

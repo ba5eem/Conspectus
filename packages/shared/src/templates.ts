@@ -10,7 +10,8 @@ const ring = z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90)
 export const blueprintSchema = z.object({
   schema: telemetrySchemaDef.nullable(),
   groups: z.array(z.object({ name: z.string().trim().min(1).max(60), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), description: z.string().max(300).optional() })).max(50).default([]),
-  geofences: z.array(z.object({ name: z.string().trim().min(1).max(80), ring })).max(50).default([]),
+  // `holes`: interior rings (exclusion zones inside the fence), kept so a template recreates the same area (#74).
+  geofences: z.array(z.object({ name: z.string().trim().min(1).max(80), ring, holes: z.array(ring).max(20).optional() })).max(50).default([]),
   rules: z.array(z.object({
     name: z.string().trim().min(1).max(80), field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/), op: z.enum(['>', '>=', '<', '<=']), threshold: z.number(),
     group: z.string().max(60).optional(),

@@ -26,7 +26,7 @@ export async function applyBlueprint(db: Sql, bp: Blueprint): Promise<void> {
     }
     for (const f of bp.geofences) {
       if ((await tx`SELECT 1 FROM geofences WHERE name = ${f.name}`).length) continue;
-      await tx`INSERT INTO geofences (name, geom) VALUES (${f.name}, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: 'Polygon', coordinates: [f.ring] })}), 4326))`;
+      await tx`INSERT INTO geofences (name, geom) VALUES (${f.name}, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: 'Polygon', coordinates: [f.ring, ...(f.holes ?? [])] })}), 4326))`;
     }
     for (const r of bp.rules) {
       if ((await tx`SELECT 1 FROM alert_rules WHERE name = ${r.name}`).length) continue;
@@ -45,7 +45,7 @@ export async function snapshotBlueprint(db: Sql, ev: any): Promise<Blueprint> {
   return blueprintSchema.parse({
     schema: schema?.definition ?? null,
     groups: groups.map((g: any) => ({ name: g.name, color: g.color, description: g.description })),
-    geofences: fences.map((f: any) => ({ name: f.name, ring: f.g.coordinates[0] })),
+    geofences: fences.map((f: any) => ({ name: f.name, ring: f.g.coordinates[0], ...(f.g.coordinates.length > 1 ? { holes: f.g.coordinates.slice(1) } : {}) })),
     rules: rules.map((r: any) => ({ name: r.name, field: r.field, op: r.op, threshold: Number(r.threshold), ...(r.grp ? { group: r.grp } : {}) })),
     mapCenter: { lat: ev.map_center_lat, lon: ev.map_center_lon, zoom: ev.map_zoom },
     timezone: ev.timezone, expectedDevices: ev.expected_devices,

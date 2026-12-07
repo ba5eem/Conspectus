@@ -2,8 +2,11 @@
  * Conspectus device SDK for JavaScript (Node 18+ and browsers). No required dependencies; MQTT needs
  * the `mqtt` package. Same reliability model as the Python SDK:
  *
- * - record() stamps the measurement time and a unique message_id when the value is taken and puts it
- *   in a persistent buffer (a JSON file in Node, localStorage in browsers, or memory).
+ * - recordDurable() stamps the measurement time and a unique message_id when the value is taken and
+ *   resolves only after the reading is saved in the persistent buffer (a JSON file in Node, localStorage
+ *   in browsers, or memory); it rejects with ConspectusBufferError if the save fails, and the reading is
+ *   then not buffered. record() is the fire-and-forget form (returns the message_id at once); a failed
+ *   save is rolled back and reported through onBufferError, lastBufferError and stats.bufferErrors.
  * - flush() sends batches; a message leaves the buffer only when acknowledged as accepted or duplicate
  *   (both mean "durably stored"). Rejected messages go to deadLetters() with their validation errors.
  * - Network errors, 429 and 5xx keep the data and back off exponentially with jitter, honouring
@@ -21,6 +24,10 @@ export class ConspectusError extends Error {
 }
 export class ConspectusAuthError extends ConspectusError {
   constructor(message, status, body) { super(message, status, body); this.name = 'ConspectusAuthError'; }
+}
+/** The persistent buffer could not be read or written (full disk, denied access, quota, corrupt file). */
+export class ConspectusBufferError extends ConspectusError {
+  constructor(message, cause) { super(message); this.name = 'ConspectusBufferError'; this.cause = cause; }
 }
 class Transient extends Error {
   constructor(message, retryAfter = null, limit = null) { super(message); this.retryAfter = retryAfter; this.limit = limit; }
@@ -71,12 +78,22 @@ export class MemoryBuffer {
   async load() { return this.state; }
   async save(state) { this.state = state; }
 }
-/** Node: JSON file, written atomically (temp file + rename) on every change. */
+/**
+ * Node: JSON file, written atomically (temp file + rename) on every change. A missing file is an empty
+ * buffer; any other read error, or a file that is not valid buffer JSON, throws ConspectusBufferError
+ * instead of silently starting empty (which would later overwrite the readings in it).
+ */
 export class FileBuffer {
   constructor(path) { this.path = path; }
   async load() {
     const fs = await import('node:fs/promises');
-    try { return JSON.parse(await fs.readFile(this.path, 'utf8')); } catch { return { outbox: [], dead: [] }; }
+    let text;
+    try { text = await fs.readFile(this.path, 'utf8'); }
+    catch (e) {
+      if (e?.code === 'ENOENT') return { outbox: [], dead: [] };
+      throw new ConspectusBufferError(`cannot read buffer file ${this.path}: ${e?.message ?? e}`, e);
+    }
+    return parseBuffer(text, `buffer file ${this.path}`);
   }
   async save(state) {
     const fs = await import('node:fs/promises');
@@ -85,10 +102,20 @@ export class FileBuffer {
     await fs.rename(tmp, this.path);
   }
 }
-/** Browsers: localStorage (keep batches small; localStorage holds a few MB). */
+function parseBuffer(text, what) {
+  let state;
+  try { state = JSON.parse(text); } catch (e) { throw new ConspectusBufferError(`${what} is corrupt (not JSON)`, e); }
+  if (!state || typeof state !== 'object' || (state.outbox !== undefined && !Array.isArray(state.outbox))) throw new ConspectusBufferError(`${what} is corrupt (unexpected shape)`);
+  return state;
+}
+/** Browsers: localStorage (keep batches small; localStorage holds a few MB). A quota error on save rejects. */
 export class LocalStorageBuffer {
   constructor(key = 'conspectus-buffer') { this.key = key; }
-  async load() { try { return JSON.parse(localStorage.getItem(this.key) ?? '') ; } catch { return { outbox: [], dead: [] }; } }
+  async load() {
+    let text;
+    try { text = localStorage.getItem(this.key); } catch (e) { throw new ConspectusBufferError(`cannot read localStorage: ${e?.message ?? e}`, e); }
+    return text == null ? { outbox: [], dead: [] } : parseBuffer(text, `localStorage key ${this.key}`);
+  }
   async save(state) { localStorage.setItem(this.key, JSON.stringify(state)); }
 }
 
@@ -204,35 +231,66 @@ export class ConspectusClient {
    * @param {object} [o.buffer] custom buffer ({ load(), save(state) })
    * @param {'http'|'ws'|'mqtt'} [o.transport]
    * @param {object} [o.transportOptions] ws: { url }, mqtt: { url, eventSlug, deviceId, ca }
+   * @param {(err: ConspectusBufferError, messageId: string) => void} [o.onBufferError] called when a record() save fails
    */
   constructor({ baseUrl, token, deviceId, bufferFile, buffer, transport = 'http', transportOptions = {}, maxBatch = 100, maxBuffered = 100_000,
-    timeoutMs = 15000, backoffInitialMs = 1000, backoffMaxMs = 60_000, sleepFn = sleep }) {
+    timeoutMs = 15000, backoffInitialMs = 1000, backoffMaxMs = 60_000, sleepFn = sleep, onBufferError }) {
     this.baseUrl = baseUrl.replace(/\/+$/, ''); this.token = token; this.deviceId = deviceId;
     this.maxBatch = Math.max(1, Math.min(maxBatch, 500)); this.batch = this.maxBatch; this.maxBuffered = maxBuffered;
     this.timeoutMs = timeoutMs; this.backoffInitialMs = backoffInitialMs; this.backoffMaxMs = backoffMaxMs; this.sleep = sleepFn;
     this.buffer = buffer ?? (bufferFile ? new FileBuffer(bufferFile) : new MemoryBuffer());
     this.transport = transport === 'ws' ? new WebSocketTransport(this, transportOptions)
       : transport === 'mqtt' ? new MqttTransport(this, { deviceId, ...transportOptions }) : new HttpTransport(this);
-    this.state = null; this.timer = null; this.lock = Promise.resolve();
-    this.stats = { recorded: 0, accepted: 0, duplicates: 0, rejected: 0, dropped: 0, retries: 0 };
+    this.state = null; this.timer = null; this.lock = Promise.resolve(); this.loop = 0; this.inflight = null;
+    this.onBufferError = onBufferError; this.lastBufferError = null;
+    this.stats = { recorded: 0, accepted: 0, duplicates: 0, rejected: 0, dropped: 0, retries: 0, bufferErrors: 0 };
   }
   async #state() { this.state ??= await this.buffer.load(); this.state.outbox ??= []; this.state.dead ??= []; return this.state; }
   #exclusive(fn) { const run = this.lock.then(fn, fn); this.lock = run.catch(() => {}); return run; }
 
-  /** Buffers one measurement durably; timestamp = measurement time (now by default). Returns the message_id. */
-  record(values, { timestamp, messageId } = {}) {
+  #message(values, { timestamp, messageId } = {}) {
     const ts = timestamp instanceof Date ? timestamp.toISOString() : timestamp ?? new Date().toISOString();
     const message_id = messageId ?? `${this.deviceId ?? 'dev'}-${uid()}`;
-    const msg = { message_id, timestamp: ts, ...(this.deviceId ? { device_id: this.deviceId } : {}), ...values };
-    this.stats.recorded++;
-    this.#exclusive(async () => {
-      const s = await this.#state();
-      if (!s.outbox.some((m) => m.message_id === message_id)) s.outbox.push(msg);
-      const over = s.outbox.length - this.maxBuffered;
-      if (over > 0) { s.outbox.splice(0, over); this.stats.dropped += over; }
-      await this.buffer.save(s);
+    return { message_id, timestamp: ts, ...(this.deviceId ? { device_id: this.deviceId } : {}), ...values };
+  }
+  /** Appends and saves; on a failed load or save the in-memory buffer is left exactly as before. */
+  #append(msg) {
+    return this.#exclusive(async () => {
+      let s;
+      try { s = await this.#state(); } catch (e) { throw e instanceof ConspectusBufferError ? e : new ConspectusBufferError(`buffer load failed: ${e?.message ?? e}`, e); }
+      if (s.outbox.some((m) => m.message_id === msg.message_id)) return msg.message_id;
+      const before = s.outbox;
+      const next = [...before, msg];
+      const over = next.length - this.maxBuffered;
+      if (over > 0) next.splice(0, over);
+      s.outbox = next;
+      try { await this.buffer.save(s); }
+      catch (e) { s.outbox = before; throw new ConspectusBufferError(`buffer save failed; reading ${msg.message_id} not buffered: ${e?.message ?? e}`, e); }
+      if (over > 0) this.stats.dropped += over;
+      this.stats.recorded++;
+      return msg.message_id;
     });
-    return message_id;
+  }
+
+  /**
+   * Buffers one measurement; timestamp = measurement time (now by default). Resolves with the message_id
+   * once the reading is saved in the buffer; rejects with ConspectusBufferError (reading not buffered)
+   * if the buffer cannot be read or written.
+   */
+  recordDurable(values, o = {}) { return this.#append(this.#message(values, o)); }
+
+  /**
+   * Fire-and-forget form of recordDurable(): returns the message_id at once. The save happens in the
+   * background; a failure is rolled back (the reading is not buffered) and reported via onBufferError,
+   * lastBufferError and stats.bufferErrors. Use recordDurable() when the caller must know.
+   */
+  record(values, o = {}) {
+    const msg = this.#message(values, o);
+    this.#append(msg).catch((e) => {
+      this.stats.bufferErrors++; this.lastBufferError = e;
+      try { this.onBufferError?.(e, msg.message_id); } catch { /* callback errors are the caller's */ }
+    });
+    return msg.message_id;
   }
   async buffered() { return this.#exclusive(async () => (await this.#state()).outbox.length); }
   async deadLetters() { return this.#exclusive(async () => [...(await this.#state()).dead]); }
@@ -274,12 +332,39 @@ export class ConspectusClient {
     });
   }
 
-  /** Flushes every intervalMs in the background (keeps buffering while offline). */
+  /**
+   * Flushes every intervalMs in the background (keeps buffering while offline). One loop per client:
+   * each start() gets a new generation, and a tick of an older generation never schedules another.
+   */
   start(intervalMs = 5000) {
-    if (this.timer) return;
-    const tick = async () => { try { await this.flush({ maxAttempts: 3 }); } catch { /* auth problems: keep buffering */ } this.timer = setTimeout(tick, intervalMs); };
+    if (this.timer || this.running) return;
+    const gen = ++this.loop;
+    this.running = true;
+    const tick = async () => {
+      this.timer = null;
+      if (gen !== this.loop) return;
+      const run = this.flush({ maxAttempts: 3 }).catch(() => { /* auth problems: keep buffering */ });
+      this.inflight = run;
+      await run;
+      if (this.inflight === run) this.inflight = null;
+      if (gen === this.loop) this.timer = setTimeout(tick, intervalMs);
+    };
     this.timer = setTimeout(tick, 0);
   }
-  async stop({ flush = true } = {}) { clearTimeout(this.timer); this.timer = null; if (flush) await this.flush({ maxAttempts: 2 }).catch(() => {}); }
-  async close() { await this.stop({ flush: false }); await this.transport.close(); }
+  /**
+   * Stops the background loop: no flush starts after this is called. A flush already in flight is not
+   * cancelled; stop() does not wait for it (close() does). With flush: true, sends what is buffered once more.
+   */
+  async stop({ flush = true } = {}) {
+    this.loop++; this.running = false;
+    clearTimeout(this.timer); this.timer = null;
+    if (flush) await this.flush({ maxAttempts: 2 }).catch(() => {});
+  }
+  /** Stops the loop, waits for any in-flight flush and buffer write to settle, then closes the transport. */
+  async close() {
+    await this.stop({ flush: false });
+    await this.inflight;
+    await this.lock;
+    await this.transport.close();
+  }
 }

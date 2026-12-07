@@ -164,6 +164,22 @@ export async function dockerExec(name: string, cmd: string[]): Promise<{ output:
   return { output: Buffer.concat(chunks).toString('utf8'), exitCode: info.ExitCode ?? -1 };
 }
 
+/** Runs one SQL statement in an event's own database (psql in its db container); returns the rows as text. */
+export async function eventPsql(eventId: string, statement: string): Promise<string> {
+  const { db } = await resourceNamesFor(eventId);
+  const exec = await docker.getContainer(db).exec({ Cmd: ['psql', '-h', '127.0.0.1', '-U', 'event', '-d', 'event', '-tAqc', statement], AttachStdout: true, AttachStderr: true });
+  const stream = await exec.start({ hijack: true, stdin: false });
+  const chunks: Buffer[] = [];
+  await new Promise<void>((resolve) => { stream.on('data', (c: Buffer) => chunks.push(c)); stream.on('end', () => resolve()); });
+  // Demultiplex Docker's stream frames: [type, 0, 0, 0, size (4 bytes, big-endian)] + payload.
+  const raw = Buffer.concat(chunks);
+  let out = '';
+  for (let o = 0; o + 8 <= raw.length;) { const n = raw.readUInt32BE(o + 4); out += raw.subarray(o + 8, o + 8 + n).toString('utf8'); o += 8 + n; }
+  out = out.trim();
+  if ((await exec.inspect()).ExitCode !== 0) throw new Error(`psql failed: ${out}`);
+  return out;
+}
+
 const ADMIN_EMAIL = (process.env.PLATFORM_ADMIN_EMAILS ?? 'platform-admin@example.test').split(',')[0].trim();
 /**
  * Raises an account's overlapping-event quota through the operator API (SPEC §21). For tests that

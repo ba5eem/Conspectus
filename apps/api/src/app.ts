@@ -35,6 +35,7 @@ import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { startAuthRetention } from './retention.ts';
+import { startShareReconciler } from './routes/location.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
 import { forgetAccepted, setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
 import { forgetEventLoad, registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
@@ -167,6 +168,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (process.env.WAITLIST_MATCHER !== 'false') app.addHook('onReady', async () => { stopWaitlist = startWaitlistMatcher(ctx, app.log); });
   let stopSim: (() => void) | null = null;
   if (process.env.SIM_RUNNER !== 'false') app.addHook('onReady', async () => { stopSim = startSimulationRunner(ctx, app.log); });
+  let stopShares: (() => void) | null = null;
+  if (process.env.SHARE_RECONCILER !== 'false') app.addHook('onReady', async () => { stopShares = startShareReconciler(ctx, app.log); });
   let stopRetention: (() => void) | null = null;
   if (process.env.AUTH_RETENTION !== 'false') app.addHook('onReady', async () => { stopRetention = startAuthRetention(ctx, app.log); });
   let stopSampler: (() => void) | null = null;
@@ -247,6 +250,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     metricsServer?.close();
     stopSampler?.();
     stopRetention?.();
+    stopShares?.();
     stopDemo?.();
     stopSim?.();
     stopWaitlist?.();

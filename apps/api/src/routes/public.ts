@@ -7,6 +7,7 @@ import { loadEventFor } from '../access.ts';
 import { MAX_CIDRS, ipAllowed, parseCidr } from '../ipallow.ts';
 import { requireUser } from './auth.ts';
 import { latestSchema, loadAlerts, loadState } from './research.ts';
+import { participantDeviceKeys } from './location.ts';
 
 /**
  * Event visibility and IP restrictions (ADR 0018).
@@ -31,7 +32,7 @@ export function disclosure(ev: any): string[] {
     'Each device\'s ID, name and latest measured position (not manually set locations)',
     p.fields.length ? `Latest values of: ${p.fields.join(', ')}` : 'No telemetry values',
     p.alerts ? 'Geofence enter/exit alerts (with geofence names) and threshold alerts (values shown only for the fields above)' : 'No alerts',
-    'Never: device credentials, other telemetry fields, raw data or exports, schema, settings, team, playback history',
+    'Never: people sharing their phone\'s location (they agreed to be seen by the organiser and invited guests only), device credentials, other telemetry fields, raw data or exports, schema, settings, team, playback history',
   ];
 }
 
@@ -104,7 +105,10 @@ export function registerPublic(app: FastifyInstance, ctx: Ctx): void {
     const allowed = new Set<string>(p.fields);
     const db = ctx.eventDbs.get(ev);
     const state = await loadState(ev, db);
-    const devices = state.devices.filter((d: any) => !d.revoked).map((d: any) => ({
+    // Participants who share their phone's location consented to the organiser and invited guests seeing it,
+    // not the public (#56): their devices and alerts never appear here, whether sharing now or before.
+    const hidden = await participantDeviceKeys(ctx, ev, db);
+    const devices = state.devices.filter((d: any) => !d.revoked && !hidden.has(d.deviceId)).map((d: any) => ({
       deviceId: d.deviceId, name: d.name,
       position: d.position?.source === 'telemetry' ? { lat: d.position.lat, lon: d.position.lon } : null,
       lastMeasuredAt: d.lastMeasuredAt, online: d.online,
@@ -113,7 +117,7 @@ export function registerPublic(app: FastifyInstance, ctx: Ctx): void {
     let alerts: any[] = [];
     if (p.alerts) {
       const rules = new Map((await db`SELECT id, field FROM alert_rules`).map((r: any) => [r.id, r.field]));
-      alerts = (await loadAlerts(db)).slice(0, 50).map((a: any) => ({
+      alerts = (await loadAlerts(db)).filter((a: any) => !hidden.has(a.deviceId)).slice(0, 50).map((a: any) => ({
         kind: a.kind, deviceId: a.deviceId, measuredAt: a.measuredAt,
         message: a.kind === 'threshold' && !allowed.has(rules.get(a.ruleId) ?? '') ? `Threshold alert on ${a.deviceId}` : a.message,
       }));

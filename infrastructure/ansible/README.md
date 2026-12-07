@@ -26,3 +26,9 @@ Notes:
 - Keep an SSH session open while it runs: the sshd change is validated (`sshd -t`) before it's installed, but a wrong CIDR in `ssh_allowed_cidrs` would lock you out (recover with the DigitalOcean Recovery Console).
 - Docker publishes ports through its own iptables chains, which bypass ufw. The DigitalOcean Cloud Firewall, if configured, filters before the host; only Traefik publishes ports (enforced by `scripts/check-production-compose.ts`).
 - Docker's install script is not used; packages come from Docker's signed apt repository.
+
+## Firewall defaults (#77, ADR 0046)
+
+- The play refuses to run when `ssh_allowed_cidrs` allows everyone (`"any"` or a `/0`) unless `ssh_open_to_internet=true`.
+- ufw denies outgoing traffic by default and allows only `egress_tcp_ports` / `egress_udp_ports`, mirroring the
+  Terraform Cloud Firewall egress. Run with `--check --diff` first.

@@ -20,6 +20,7 @@ resource "digitalocean_firewall" "main" {
   droplet_ids = [digitalocean_droplet.main.id]
   tags        = var.tags
 
+  # Management ingress: only the listed sources (#77).
   inbound_rule {
     protocol         = "tcp"
     port_range       = "22"
@@ -35,16 +36,23 @@ resource "digitalocean_firewall" "main" {
     }
   }
 
-  outbound_rule {
-    protocol              = "tcp"
-    port_range            = "1-65535"
-    destination_addresses = ["0.0.0.0/0", "::/0"]
+  # Egress is limited to the services the platform uses (#77); everything else is dropped.
+  dynamic "outbound_rule" {
+    for_each = var.egress_tcp_ports
+    content {
+      protocol              = "tcp"
+      port_range            = outbound_rule.value
+      destination_addresses = ["0.0.0.0/0", "::/0"]
+    }
   }
 
-  outbound_rule {
-    protocol              = "udp"
-    port_range            = "1-65535"
-    destination_addresses = ["0.0.0.0/0", "::/0"]
+  dynamic "outbound_rule" {
+    for_each = var.egress_udp_ports
+    content {
+      protocol              = "udp"
+      port_range            = outbound_rule.value
+      destination_addresses = ["0.0.0.0/0", "::/0"]
+    }
   }
 
   outbound_rule {

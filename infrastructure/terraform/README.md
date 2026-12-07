@@ -38,3 +38,13 @@ Change `size` and `apply` (or resize in the console). Resizing powers the Drople
 Local (`terraform.tfstate`, git-ignored). It contains IDs and the public IP, not secrets.
 
 Not managed here: the Resend mail records (values come from the provider), backups/snapshots, budget alerts.
+
+## Firewall defaults (#77, ADR 0046)
+
+- `ssh_allowed_cidrs` is required and has no default: list your management addresses (static IP or VPN egress).
+  A `/0` source is refused unless you also set `ssh_open_to_internet = true`.
+- Egress allows only `egress_tcp_ports` (DNS, 80, 443, SMTP 465/587) and `egress_udp_ports` (DNS, NTP), plus ICMP.
+  If your mail provider uses another port, add it there and to the Ansible `egress_tcp_ports`.
+- Before the next plan against the live Droplet, add `ssh_allowed_cidrs` to `terraform.tfvars`. The plan will
+  then show the firewall rules narrowing. Review it before applying.
+- `scripts/infra-validate.sh` checks these invariants (`scripts/check-firewall-policy.ts`).

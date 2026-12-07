@@ -1,3 +1,6 @@
 # Copy to terraform.tfvars (git-ignored). No secrets here: the token comes from DIGITALOCEAN_TOKEN.
 region               = "sfo2"
 ssh_key_fingerprints = ["aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"]
+# Management sources for SSH (required). Your static address or VPN egress; documentation address shown.
+ssh_allowed_cidrs = ["203.0.113.10/32"]
+# ssh_open_to_internet = true   # explicit opt-in only, if you have no stable address (keys only, rate-limited)

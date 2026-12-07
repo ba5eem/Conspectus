@@ -33,6 +33,19 @@ export function lastIndexAtOrBefore(points: Point[], t: number): number {
   return ans;
 }
 
+/** Wrap a longitude into [-180, 180). */
+export function wrapLon(lon: number): number {
+  const w = ((((lon + 180) % 360) + 360) % 360) - 180;
+  return w === -180 && lon > 0 ? 180 : w;
+}
+
+/** Shortest signed longitude change from a to b, in (-180, 180]: crossing the antimeridian is a short hop. */
+export function lonDelta(a: number, b: number): number {
+  let d = (((b - a) % 360) + 360) % 360;
+  if (d > 180) d -= 360;
+  return d;
+}
+
 /**
  * Position at time t. Exact (within 1 s) → measured. Between two points closer together than the gap
  * threshold → linear interpolation, labelled as such. Otherwise the last known point, marked stale
@@ -47,19 +60,27 @@ export function positionAt(points: Point[], t: number, gapMs: number): PositionA
   const next = points[i + 1];
   if (next && next[0] - pt <= gapMs) {
     const f = (t - pt) / (next[0] - pt);
-    return { lat: plat + (next[1] - plat) * f, lon: plon + (next[2] - plon) * f, status: 'interpolated', basedOn: pt, ageSeconds: age / 1000 };
+    return { lat: plat + (next[1] - plat) * f, lon: wrapLon(plon + lonDelta(plon, next[2]) * f), status: 'interpolated', basedOn: pt, ageSeconds: age / 1000 };
   }
   return { lat: plat, lon: plon, status: age > gapMs ? 'stale' : 'last-known', basedOn: pt, ageSeconds: age / 1000 };
 }
 
-/** Trail up to t as [lon, lat] coordinates (map order), ending at the current position. */
+/**
+ * Trail up to t as [lon, lat] coordinates (map order), ending at the current position.
+ * Longitudes are unwrapped (each step takes the shortest way round, so values may leave [-180, 180]):
+ * the map renderer then draws an antimeridian crossing as a short segment, not a line across the globe.
+ */
 export function trailUntil(points: Point[], t: number, current: PositionAt | null, windowMs?: number): [number, number][] {
   const i = lastIndexAtOrBefore(points, t);
   if (i < 0) return [];
   const startT = windowMs ? t - windowMs : -Infinity;
   const coords: [number, number][] = [];
-  for (let k = 0; k <= i; k++) if (points[k][0] >= startT) coords.push([points[k][2], points[k][1]]);
-  if (current && current.status === 'interpolated') coords.push([current.lon, current.lat]);
+  const push = (lon: number, lat: number) => {
+    const prev = coords[coords.length - 1];
+    coords.push([prev ? prev[0] + lonDelta(prev[0], lon) : lon, lat]);
+  };
+  for (let k = 0; k <= i; k++) if (points[k][0] >= startT) push(points[k][2], points[k][1]);
+  if (current && current.status === 'interpolated') push(current.lon, current.lat);
   return coords;
 }
 

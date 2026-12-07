@@ -38,6 +38,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Smoke predicates fail when a control is missing (mutation tests)
+        run: sh scripts/test-smoke-checks.sh
       - name: Production smoke test
         run: sh scripts/production-smoke.sh
 

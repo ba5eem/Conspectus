@@ -7,6 +7,7 @@
 # are shared. Let's Encrypt can't succeed locally, so a throwaway self-signed certificate stands in (tests/compose.production-smoke.yaml).
 set -eu
 cd "$(dirname "$0")/.."
+. scripts/lib/smoke-checks.sh   # predicates, mutation-tested by scripts/test-smoke-checks.sh (#67)
 P=conspectus-smoke
 WORK="$PWD/artifacts/production-smoke"
 ENV="$WORK/env"
@@ -50,20 +51,31 @@ dc up -d --wait --wait-timeout 180
 dc ps --format '{{.Service}}: {{.Status}}'
 
 echo "== checks"
-R="--resolve conspectus.cyclebyte.dev:443:127.0.0.1 --resolve conspectus.cyclebyte.dev:80:127.0.0.1 --resolve abc.conspectus.cyclebyte.dev:443:127.0.0.1"
+# The fixture certificate is trusted explicitly (no -k): curl verifies the chain and the host name.
+CA="$WORK/certs/smoke.crt"
+R="--cacert $CA --resolve conspectus.cyclebyte.dev:443:127.0.0.1 --resolve conspectus.cyclebyte.dev:80:127.0.0.1 --resolve abc.conspectus.cyclebyte.dev:443:127.0.0.1"
+# openssl in a container on the host network: a known version that can still offer TLS 1.1 (SECLEVEL=0).
+ossl() { docker run --rm -i --network host -v "$WORK/certs:/c:ro" alpine:3.21 sh -c "apk add -q --no-cache openssl >/dev/null 2>&1 && openssl s_client $* 2>&1" < /dev/null; }
 # shellcheck disable=SC2086
 {
 check "HTTP redirects to HTTPS" "curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $R http://conspectus.cyclebyte.dev/ | grep -q '^30[18] https://conspectus.cyclebyte.dev/'"
-check "health through Traefik over TLS" "curl -fsk $R https://conspectus.cyclebyte.dev/healthz"
-check "HSTS, nosniff and frame headers" "curl -sk -D - -o /dev/null $R https://conspectus.cyclebyte.dev/ | tr -d '\r' | grep -qi '^strict-transport-security: max-age=31536000; includeSubDomains' && curl -sk -D - -o /dev/null $R https://conspectus.cyclebyte.dev/ | grep -qi '^x-content-type-options: nosniff'"
-check "web app served" "curl -fsk $R https://conspectus.cyclebyte.dev/ | grep -qi '<html'"
-check "public status API" "curl -fsk $R https://conspectus.cyclebyte.dev/api/status | grep -q components"
-check "event host serves ingestion only (control plane 404)" "test \"\$(curl -sk -o /dev/null -w '%{http_code}' $R https://abc.conspectus.cyclebyte.dev/api/events)\" = 404"
+check "health through Traefik over TLS (fixture CA trusted, host name verified)" "curl -fs $R https://conspectus.cyclebyte.dev/healthz"
+check "the intended certificate is served" "ossl -connect 127.0.0.1:443 -servername conspectus.cyclebyte.dev -CAfile /c/smoke.crt -verify_return_error | cert_is conspectus.cyclebyte.dev"
+curl -s -D "$WORK/headers" -o /dev/null $R https://conspectus.cyclebyte.dev/ || true
+check "HSTS header (1 year, subdomains)" "has_hsts < '$WORK/headers'"
+check "nosniff header" "has_nosniff < '$WORK/headers'"
+check "frame protection header" "has_frame_protection < '$WORK/headers'"
+check "web app served" "curl -fs $R https://conspectus.cyclebyte.dev/ | grep -qi '<html'"
+check "public status API" "curl -fs $R https://conspectus.cyclebyte.dev/api/status | grep -q components"
+check "event host serves ingestion only (control plane 404)" "test \"\$(curl -s -o /dev/null -w '%{http_code}' $R https://abc.conspectus.cyclebyte.dev/api/events)\" = 404"
 check "unknown host refused (sniStrict / no route)" "! curl -fsk --resolve evil.example:443:127.0.0.1 https://evil.example/healthz"
-check "TLS 1.1 refused" "! curl -sk --tlsv1.1 --tls-max 1.1 $R https://conspectus.cyclebyte.dev/healthz"
+check "TLS 1.2 negotiates (control for the next check)" "ossl -connect 127.0.0.1:443 -servername conspectus.cyclebyte.dev -tls1_2 -CAfile /c/smoke.crt | grep -q 'Verify return code: 0 (ok)'"
+check "TLS 1.1 refused by the server (protocol version alert)" "ossl -connect 127.0.0.1:443 -servername conspectus.cyclebyte.dev -tls1_1 -cipher DEFAULT@SECLEVEL=0 | openssl_version_refused"
 }
-check "MQTTS: TLS on 8883" "echo | openssl s_client -connect 127.0.0.1:8883 -servername abc.conspectus.cyclebyte.dev 2>/dev/null | grep -q 'BEGIN CERTIFICATE'"
-check "no other published ports" "test \"\$(docker ps --filter label=com.docker.compose.project=$P --format '{{.Ports}}' | grep -o '0.0.0.0:[0-9]*' | sort -u | tr '\n' ' ')\" = '0.0.0.0:443 0.0.0.0:80 0.0.0.0:8883 '"
+check "MQTTS: TLS on 8883 with the intended certificate" "ossl -connect 127.0.0.1:8883 -servername abc.conspectus.cyclebyte.dev -CAfile /c/smoke.crt -verify_return_error | cert_is conspectus.cyclebyte.dev"
+# Every binding of every container in the project, both address families, any host IP.
+docker ps -q --filter "label=com.docker.compose.project=$P" | xargs -r docker inspect --format '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}}{{"\n"}}{{end}}{{end}}' > "$WORK/ports"
+check "only 80, 443 and 8883 published (all interfaces and address families)" "only_ports_published 80 443 8883 < '$WORK/ports'"
 check "api runs as non-root, read-only, no capabilities" "docker inspect ${P}-api-1 --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}' | grep -q '^node true \[ALL\]'"
 check "npm absent from the runtime image" "! docker exec ${P}-api-1 sh -c 'command -v npm'"
 check "production config refuses the dev master key" "docker run --rm -e NODE_ENV=production -e CONSPECTUS_MASTER_KEY=dev-only-insecure-master-key-change-me conspectus/app:smoke node -e \"import('/app/packages/shared/src/config.ts').then(m=>m.loadConfig())\" 2>&1 | grep -q 'must be set in production'"

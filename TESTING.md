@@ -26,6 +26,10 @@ CI (`.github/workflows/ci.yml`) runs gitleaks, typecheck, the full suite, the br
 
 Local numbers from the dev Mac (Apple Silicon, Docker Desktop limited to 4 GB). **These aren't production numbers.**
 
+### Web bundle (#70, 2026-12-07)
+
+Production Vite build, minified (gzip). Before route splitting the landing page loaded one 2,134 kB (558 kB) entry chunk with MapLibre and every app page. After: entry 509 kB (147 kB) plus 69 kB (13 kB) CSS; MapLibre and the map view load only on map pages (1,076 kB / 292 kB JS, 70 kB / 10 kB CSS), the event workspace 295 kB (58 kB), the dashboard 144 kB (39 kB), website pages 197 kB (44 kB). A route chunk that fails to load shows "This page couldn't load" with a retry (e2e `site.spec.ts`). Latency on a slow mobile profile was not measured.
+
 ### Control plane idle (M0, 2026-12-01)
 
 | Container | Memory |

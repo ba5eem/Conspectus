@@ -10,18 +10,25 @@ import { ThemeToggle } from './theme';
 import { api, navigate } from './api';
 import { Logo } from './Logo';
 import { Landing } from './pages/Landing';
-import { Login } from './pages/Login';
-import { Dashboard } from './pages/Dashboard';
-import { AccountPage } from './pages/Account';
-import { EventPage } from './pages/EventPage';
-import { PublicEvent } from './pages/PublicEvent';
-import { AdminPage } from './pages/Admin';
-import { StatusPage } from './pages/Status';
-import { DemoList, DemoViewer } from './pages/Demo';
 import { FeedbackButton } from './Feedback';
 import { usePageMeta } from './site/Site';
+import { RouteBoundary } from './RouteBoundary';
 
+/*
+ * Route-level code splitting (#70): only the landing page is in the entry chunk. The map (MapLibre),
+ * the event workspace, research, admin and demo pages load when their route is first opened.
+ */
+const named = <K extends string, M extends Record<K, any>>(load: () => Promise<M>, key: K) => lazy(() => load().then((m) => ({ default: m[key] })));
 const SiteRouter = lazy(() => import('./site/index'));
+const Login = named(() => import('./pages/Login'), 'Login');
+const Dashboard = named(() => import('./pages/Dashboard'), 'Dashboard');
+const AccountPage = named(() => import('./pages/Account'), 'AccountPage');
+const EventPage = named(() => import('./pages/EventPage'), 'EventPage');
+const PublicEvent = named(() => import('./pages/PublicEvent'), 'PublicEvent');
+const AdminPage = named(() => import('./pages/Admin'), 'AdminPage');
+const StatusPage = named(() => import('./pages/Status'), 'StatusPage');
+const DemoList = named(() => import('./pages/Demo'), 'DemoList');
+const DemoViewer = named(() => import('./pages/Demo'), 'DemoViewer');
 /** Public website pages (S32); keep in sync with site/index.tsx. */
 const SITE_PATHS = new Set(['/about', '/engineering', '/technology', '/benchmarks', '/security', '/privacy', '/terms', '/docs', '/use-cases', '/hire', '/contact', '/free']);
 
@@ -147,7 +154,7 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<RouteBoundary><App /></RouteBoundary>);
 
 // Installable app (ADR 0024): register the service worker (static shell + offline page only).
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

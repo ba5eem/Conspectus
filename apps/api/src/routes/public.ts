@@ -8,6 +8,7 @@ import { MAX_CIDRS, ipAllowed, parseCidr } from '../ipallow.ts';
 import { requireUser } from './auth.ts';
 import { latestSchema, loadAlerts, loadState } from './research.ts';
 import { participantDeviceKeys } from './location.ts';
+import { publicAlert } from '../public-alerts.ts';
 
 /**
  * Event visibility and IP restrictions (ADR 0018).
@@ -31,7 +32,7 @@ export function disclosure(ev: any): string[] {
     'Event name, description, time zone and schedule',
     'Each device\'s ID, name and latest measured position (not manually set locations)',
     p.fields.length ? `Latest values of: ${p.fields.join(', ')}` : 'No telemetry values',
-    p.alerts ? 'Geofence enter/exit alerts (with geofence names) and threshold alerts (values shown only for the fields above)' : 'No alerts',
+    p.alerts ? 'Alerts: geofence enter/exit (with geofence names), threshold and condition alerts (values only for the fields above), offline, time-in-zone, and proximity between public devices. Rule names and settings are never shown' : 'No alerts',
     'Never: people sharing their phone\'s location (they agreed to be seen by the organiser and invited guests only), device credentials, other telemetry fields, raw data or exports, schema, settings, team, playback history',
   ];
 }
@@ -71,13 +72,16 @@ export function registerPublic(app: FastifyInstance, ctx: Ctx): void {
 
   // ---- Public read-only API ----
   async function loadPublic(req: FastifyRequest, reply: FastifyReply): Promise<any> {
+    // Never cacheable by shared caches (#61): the answer depends on the client address (dashboard allowlist)
+    // and on settings the owner can change at any moment (visibility, disclosed fields, alerts). A proxy or CDN
+    // copy could keep serving a page after it went private or to a network the allowlist excludes.
+    reply.header('cache-control', 'private, no-store');
     if (!(await rateLimit(ctx.redis, `rl:pub:${req.ip}`, PUBLIC_RATE, 60))) throw new HttpError(429, 'rate_limited', 'too many requests; slow down');
     const { slug } = req.params as { slug: string };
     if (validateSlug(slug) !== null) throw new HttpError(404, 'not_found');
     const [ev] = await ctx.sql`SELECT * FROM events WHERE slug = ${slug} AND visibility = 'public' AND state NOT IN ('destroying', 'destroyed') ORDER BY created_at DESC LIMIT 1`;
     if (!ev) throw new HttpError(404, 'not_found');
     if (!ipAllowed(req.ip, ev.dashboard_cidrs)) throw new HttpError(403, 'ip_not_allowed', 'this event is only visible from approved networks');
-    reply.header('cache-control', 'public, max-age=2');
     reply.header('x-robots-tag', 'noindex');
     return ev;
   }
@@ -116,11 +120,17 @@ export function registerPublic(app: FastifyInstance, ctx: Ctx): void {
     }));
     let alerts: any[] = [];
     if (p.alerts) {
-      const rules = new Map((await db`SELECT id, field FROM alert_rules`).map((r: any) => [r.id, r.field]));
-      alerts = (await loadAlerts(db)).filter((a: any) => !hidden.has(a.deviceId)).slice(0, 50).map((a: any) => ({
-        kind: a.kind, deviceId: a.deviceId, measuredAt: a.measuredAt,
-        message: a.kind === 'threshold' && !allowed.has(rules.get(a.ruleId) ?? '') ? `Threshold alert on ${a.deviceId}` : a.message,
-      }));
+      // Explicit per-kind disclosure policy (#57): stored messages are never shown publicly.
+      const [schema, fences] = await Promise.all([latestSchema(db).catch(() => null), db`SELECT id, name FROM geofences`]);
+      const ctxPolicy = {
+        fields: allowed,
+        labels: new Map((schema?.definition.fields ?? []).map((f) => [f.name, f.label ?? f.name])),
+        geofences: new Map<string, string>(fences.map((g: any) => [String(g.id), g.name])),
+        visible: new Set<string>(devices.map((d: any) => d.deviceId)),
+      };
+      alerts = (await loadAlerts(db))
+        .map((a: any) => publicAlert({ ...a, value: a.value === null || a.value === undefined ? null : Number(a.value) }, ctxPolicy))
+        .filter((a: any) => a !== null).slice(0, 50);
     }
     return { devices, alerts };
   });

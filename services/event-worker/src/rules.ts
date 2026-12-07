@@ -70,9 +70,10 @@ export async function applyOutcome(tx: Db, r: RuleRow, deviceId: string, o: Outc
     if (lastFiredAt && r.cooldown_seconds > 0 && measuredAt.getTime() - lastFiredAt.getTime() < r.cooldown_seconds * 1000 && !delayed) {
       return; // within cooldown: firing, but no new alert
     }
-    const [a] = await tx`INSERT INTO alerts (kind, device_id, rule_id, measured_at, received_at, value, message, severity, historical, status, resolved_at, resolution, other_device_id)
+    const [a] = await tx`INSERT INTO alerts (kind, device_id, rule_id, measured_at, received_at, value, message, severity, historical, status, resolved_at, resolution, other_device_id, field)
       VALUES (${r.kind}, ${deviceId}, ${r.id}, ${measuredAt}, ${receivedAt}, ${o.value ?? null}, ${o.message}, ${r.severity}, ${delayed},
-        ${delayed ? 'resolved' : 'open'}, ${delayed ? new Date() : null}, ${delayed ? 'historical' : null}, ${o.otherDeviceId ?? null})
+        ${delayed ? 'resolved' : 'open'}, ${delayed ? new Date() : null}, ${delayed ? 'historical' : null}, ${o.otherDeviceId ?? null},
+        ${r.kind === 'threshold' || r.kind === 'condition' ? r.field : null})
       RETURNING id`;
     openAlertId = String(a.id);
     if (!delayed) lastFiredAt = measuredAt;

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import WebSocket from 'ws';
 import { connectAsync } from 'mqtt';
-import { API, client, destroyAll, dockerExec, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
+import { API, client, destroyAll, dockerExec, eventPsql, ingest, login, uniq, waitFor, waitForState, type Client, useInternalTier } from '../helpers.ts';
 
 /** Public read-only events and IP allowlists (ADR 0018). */
 const myIp = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)!.address;
@@ -70,6 +70,44 @@ describe('public events and IP allowlists', () => {
       http.get({ hostname: PROXY.hostname, port: PROXY.port, path: '/', headers: { host: `${ev.slug}.conspectus.localhost:8080` } }, (r) => { r.resume(); res({ status: r.statusCode ?? 0, location: r.headers.location }); }).on('error', rej);
     });
     expect(home).toEqual({ status: 302, location: `http://conspectus.localhost:8080/p/${ev.slug}` });
+  });
+
+  it('public alerts follow the disclosure policy through field-selection and rule changes (#57)', async () => {
+    const text = async () => JSON.stringify((await anon(`/api/public/events/${ev.slug}/state`)).body.alerts);
+    let t = await text();
+    expect(t).not.toMatch(/secret high|warm|rule/); // rule names never shown
+    const rules = (await owner.get(`/api/events/${ev.id}/rules`)).body.rules;
+    const warm = rules.find((r: any) => r.name === 'warm');
+    expect((await owner.patch(`/api/events/${ev.id}/rules/${warm.id}`, { name: 'staff-only codename' })).status).toBe(200);
+    // A rule that later watches another field does not re-label the alert it already raised: the public page
+    // reads the field recorded on the alert. (The API cannot change a rule's field; this covers future edits.)
+    await eventPsql(ev.id, `UPDATE alert_rules SET field = 'secret' WHERE id = '${warm.id}'`);
+    t = await text();
+    expect(t).not.toMatch(/codename/);
+    expect(t).toMatch(/temp = 31/);
+    expect(t).not.toMatch(/secret = /);
+    // Withdrawing the field from the public selection hides its values at once.
+    await setAccess({ public: { fields: [], alerts: true } });
+    t = await text();
+    expect(t).not.toMatch(/= 31|= 9/);
+    expect(t).toMatch(/Threshold alert on pub-1/);
+    await setAccess({ public: { fields: ['temp'], alerts: false } });
+    expect((await anon(`/api/public/events/${ev.slug}/state`)).body.alerts).toEqual([]);
+    await eventPsql(ev.id, `UPDATE alert_rules SET field = 'temp' WHERE id = '${warm.id}'`);
+    await setAccess({ public: { fields: ['temp'], alerts: true } });
+  });
+
+  it('public responses are never stored by shared caches, including refusals (#61)', async () => {
+    const paths = [`/api/public/events/${ev.slug}`, `/api/public/events/${ev.slug}/state`];
+    for (const p of paths) expect((await anon(p)).headers.get('cache-control'), p).toBe('private, no-store');
+    await setAccess({ visibility: 'private' });
+    for (const p of paths) {
+      const r = await anon(p);
+      expect(r.status).toBe(404);
+      expect(r.headers.get('cache-control'), p).toBe('private, no-store');
+    }
+    await setAccess({ visibility: 'public' });
+    expect((await anon(paths[0])).status).toBe(200);
   });
 
   it('only the owner changes visibility and restrictions; input is validated and lockouts are refused', async () => {

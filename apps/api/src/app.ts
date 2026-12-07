@@ -36,8 +36,8 @@ import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
 import { startAuthRetention } from './retention.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
-import { setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
-import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
+import { forgetAccepted, setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
+import { forgetEventLoad, registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
 import { isPlatformAdmin } from '#shared/platform.ts';
 import { receiptKey, verifyReceipt } from '#shared/receipt.ts';
 import { mapProvidersFromEnv } from '#shared/mapproviders.ts';
@@ -152,6 +152,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   setIngestLimiter(tieredIngestLimiter(ctx, ctx.cfg.ingestLimits.perDevicePer10s));
   setLimitsUrl(`${ctx.cfg.publicBaseUrl}/free`);
   ctx.eventDbs.log = (level, obj, msg) => app.log[level](obj, msg);
+  // Release pools and per-event counters once an event stops being live, even if no request notices (#73).
+  ctx.eventDbs.stateOf = async (ids) => new Map((await ctx.sql`SELECT id, state FROM events WHERE id IN ${ctx.sql(ids)}`).map((r: any) => [r.id, r.state]));
+  ctx.eventDbs.onEvict(forgetAccepted);
+  ctx.eventDbs.onEvict(forgetEventLoad);
   registerCapacity(app, ctx);
   setIngestObserver((c) => { countIngest(ctx, c.accepted, c.rejected); metrics.observeIngest(c); });
   registerStatus(app, ctx);

@@ -11,6 +11,8 @@ const POOL_SIZE: Record<PoolKind, number> = { ingest: 3, read: 4 };
 const PROBE_WARN_MS = 5_000;
 const RECYCLE_AFTER_MS: Record<PoolKind, number> = { ingest: 30_000, read: 300_000 };
 const WATCH_EVERY_MS = 15_000;
+/** How often pools of events that are no longer live are evicted (#73). */
+const REAP_EVERY_MS = 60_000;
 
 interface PoolEntry { sql: Sql; kind: PoolKind; eventId: string; host: string; password: string; lastUsed: number; probeStarted: number | null }
 
@@ -28,9 +30,16 @@ interface PoolEntry { sql: Sql; kind: PoolKind; eventId: string; host: string; p
 export class EventDbs {
   masterKey: Buffer;
   pools = new Map<string, PoolEntry>();
-  stats = { recycled: 0, slowProbes: 0 };
+  stats = { recycled: 0, slowProbes: 0, evicted: 0 };
   log: (level: 'warn' | 'error', obj: Record<string, unknown>, msg: string) => void = () => {};
+  /**
+   * Current lifecycle state of events (control DB), for evicting pools of events that stopped being live
+   * without another request arriving to notice (#73). Missing ids are treated as gone.
+   */
+  stateOf: ((ids: string[]) => Promise<Map<string, EventState>>) | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private reaper: NodeJS.Timeout | null = null;
+  private evictListeners: ((eventId: string) => void)[] = [];
   constructor(masterKey: Buffer) {
     this.masterKey = masterKey;
   }
@@ -60,10 +69,28 @@ export class EventDbs {
     return entry.sql;
   }
 
+  /** Per-event state elsewhere in the API (counters, caches) registers here to be released with the pools. */
+  onEvict(fn: (eventId: string) => void): void { this.evictListeners.push(fn); }
+
   private watch(): void {
+    if (!this.reaper) {
+      this.reaper = setInterval(() => { void this.reap().catch((e) => this.log('warn', { err: (e as Error).message }, 'event pool eviction failed')); }, REAP_EVERY_MS);
+      this.reaper.unref();
+    }
     if (this.timer) return;
     this.timer = setInterval(() => { void this.probeAll(); }, WATCH_EVERY_MS);
     this.timer.unref();
+  }
+
+  /** Drops the pools (and registered per-event state) of events that are no longer live. Returns their ids. */
+  async reap(): Promise<string[]> {
+    if (!this.stateOf) return [];
+    const ids = [...new Set([...this.pools.values()].map((e) => e.eventId))];
+    if (!ids.length) return [];
+    const states = await this.stateOf(ids);
+    const gone = ids.filter((id) => { const s = states.get(id); return !s || !LIVE_STATES.includes(s); });
+    for (const id of gone) { await this.drop(id); this.stats.evicted++; }
+    return gone;
   }
 
   private async probeAll(): Promise<void> {
@@ -107,10 +134,12 @@ export class EventDbs {
       this.pools.delete(`${id}:${kind}`);
       await e.sql.end({ timeout: 1 }).catch(() => {});
     }
+    for (const fn of this.evictListeners) { try { fn(id); } catch { /* a listener must not block eviction */ } }
   }
 
   async closeAll(): Promise<void> {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    if (this.reaper) { clearInterval(this.reaper); this.reaper = null; }
     await Promise.all([...new Set([...this.pools.values()].map((e) => e.eventId))].map((id) => this.drop(id)));
   }
 }

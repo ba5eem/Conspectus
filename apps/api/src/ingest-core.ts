@@ -123,6 +123,7 @@ function noteAccepted(eventId: string, n: number): void {
   if (c && n) c.n += n;
 }
 export function forgetAccepted(eventId: string): void { acceptedCache.delete(eventId); }
+export const acceptedCacheSize = () => acceptedCache.size;
 export async function acceptedCount(eventId: string, db: Sql): Promise<number> {
   const c = acceptedCache.get(eventId);
   if (c && Date.now() - c.at < ACCEPTED_TTL_MS) return c.n;

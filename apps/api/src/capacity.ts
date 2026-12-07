@@ -64,6 +64,9 @@ async function platformLoad(ctx: Ctx) {
   return platformCache;
 }
 const eventCache = new Map<string, { at: number; backlog: number; bytes: number; bytesAt: number }>();
+/** Releases the cached load of an event whose environment is gone (#73). */
+export function forgetEventLoad(eventId: string): void { eventCache.delete(eventId); }
+export const eventLoadCacheSize = () => eventCache.size;
 async function eventLoad(ev: any, db: any) {
   const hit = eventCache.get(ev.id);
   if (hit && Date.now() - hit.at < 5000) return hit;

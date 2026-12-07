@@ -7,8 +7,9 @@ import ConspectusKit
 /// Shares this phone's location with one event at a time (I3, ADR 0041), only after the person opts in.
 ///
 /// While sharing, the app keeps receiving positions in the background (iOS shows its location indicator) and
-/// keeps one fix per reporting interval. Fixes queue on disk and are sent in batches, so a backlog from no
-/// signal is uploaded later. Sharing stops when the person stops it, when the event ends, or when the server
+/// keeps one fix per reporting interval. Every point is a real fix with its own measurement time (#59): when
+/// iOS sends no new fixes (a still phone, no signal), nothing is invented, so the map shows the last position
+/// as old. Fixes queue on disk and are sent in batches, so a backlog from no signal is uploaded later. Sharing stops when the person stops it, when the event ends, or when the server
 /// says it has stopped (the owner turned it off, the person was removed, signed out or deleted the account).
 @MainActor @Observable
 final class LocationSharer {
@@ -36,7 +37,6 @@ final class LocationSharer {
     private var updates: Task<Void, Never>?
     private var endTimer: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
-    private var lastFix: CLLocation?
     private var background: CLBackgroundActivitySession?
     private var session: CLServiceSession?
     private var throttle = SharingThrottle(interval: 30)
@@ -120,23 +120,45 @@ final class LocationSharer {
             do {
                 for try await update in CLLocationUpdate.liveUpdates(.fitness) {
                     guard let self, !Task.isCancelled else { return }
-                    if let loc = update.location { await self.received(loc) }
                     if update.authorizationDenied || update.authorizationDeniedGlobally {
-                        self.problem = .permissionDenied
+                        // Permission revoked: stop for real and say so, rather than looking like a quiet phone (#59).
+                        await self.halt(.stopped("Location access for Conspectus was turned off, so sharing stopped. Turn it back on in Settings to share again."))
+                        return
                     }
+                    if let loc = update.location { await self.received(loc) }
                 }
             } catch {}
+            // The stream ended or failed without being cancelled: no more measurements will arrive.
+            guard let self, !Task.isCancelled, self.active != nil else { return }
+            await self.halt(.stopped("Location updates stopped on this phone, so sharing stopped. Start sharing again to continue."))
         }
-        // iOS stops delivering updates while the phone is still. Re-send the last position each interval so a guest
-        // standing still keeps reporting (and the app notices promptly if sharing was stopped on the server).
+        // Heartbeat (#59): a liveness check, never a measurement. Positions are only ever real fixes with their own
+        // measurement time, so a phone that stops getting fixes shows its last position as old, not as current.
+        // Each interval it retries the queued backlog and asks the server whether sharing is still on, so the app
+        // notices promptly when sharing was stopped there (organiser, removal, sign-out elsewhere).
         heartbeat?.cancel()
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, let a = self.active else { return }
-                try? await Task.sleep(for: .seconds(a.interval))
-                guard !Task.isCancelled, let fix = self.lastFix else { continue }
-                if Date().timeIntervalSince(self.throttle.last ?? .distantPast) >= TimeInterval(a.interval) {
-                    await self.keep(lat: fix.coordinate.latitude, lon: fix.coordinate.longitude, accuracy: fix.horizontalAccuracy, at: Date())
+                guard let interval = self?.active?.interval else { return }
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled, let self, let a = self.active else { return }
+                if self.pending > 0 { await self.flush() }
+                guard self.active != nil else { return }
+                if Date().timeIntervalSince(self.lastSent ?? .distantPast) < TimeInterval(a.interval) { continue }
+                guard let api = self.api else { continue }
+                switch await LocationService(api: api()).liveness(a.eventId) {
+                case .stopped(let e):
+                    self.problem = .stopped(Self.stoppedText(e))
+                    self.end(clearQueue: true)
+                    return
+                case .sharing(let seconds) where seconds != a.interval:
+                    var next = a
+                    next.interval = seconds
+                    self.active = next
+                    self.throttle.interval = TimeInterval(seconds)
+                    self.save()
+                case .sharing, .unknown:
+                    break // unknown: offline or server trouble, keep sharing locally
                 }
             }
         }
@@ -153,10 +175,17 @@ final class LocationSharer {
         Task { await flush() }
     }
 
+    /// Stops sharing because this phone can no longer measure (permission revoked, location stream ended):
+    /// sends what is queued, tells the server, and shows why.
+    private func halt(_ reason: Problem) async {
+        guard active != nil else { return }
+        await stop()
+        problem = reason
+    }
+
     private func end(clearQueue: Bool) {
         updates?.cancel(); updates = nil
         heartbeat?.cancel(); heartbeat = nil
-        lastFix = nil
         endTimer?.cancel(); endTimer = nil
         background?.invalidate(); background = nil
         session?.invalidate(); session = nil
@@ -170,7 +199,6 @@ final class LocationSharer {
 
     private func received(_ loc: CLLocation) async {
         guard active != nil, loc.horizontalAccuracy >= 0, loc.horizontalAccuracy < 1000 else { return }
-        lastFix = loc
         await keep(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude, accuracy: loc.horizontalAccuracy, at: loc.timestamp)
     }
 

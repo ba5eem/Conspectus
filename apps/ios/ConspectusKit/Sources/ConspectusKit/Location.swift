@@ -53,6 +53,12 @@ public struct UploadResult: Decodable, Equatable, Sendable {
     public let intervalSeconds: Int
 }
 
+public enum Liveness: Equatable, Sendable {
+    case sharing(intervalSeconds: Int)
+    case stopped(APIError)
+    case unknown
+}
+
 public struct LocationService: Sendable {
     public let api: APIClient
     public init(api: APIClient) { self.api = api }
@@ -81,6 +87,19 @@ public struct LocationService: Sendable {
     }
 
     /// Errors after which the phone must stop sharing (rather than keep the point and retry later).
+    /// Whether sharing is still on, asked without sending any position (#59). Used as the heartbeat: a liveness
+    /// check is never recorded as a measurement. `.unknown` (offline, server trouble) keeps sharing locally.
+    public func liveness(_ eventId: String) async -> Liveness {
+        do {
+            let s = try await status(eventId)
+            return s.sharing ? .sharing(intervalSeconds: s.intervalSeconds) : .stopped(APIError(status: 409, code: "not_sharing"))
+        } catch let e as APIError where Self.isFinal(e) {
+            return .stopped(e)
+        } catch {
+            return .unknown
+        }
+    }
+
     public static func isFinal(_ e: APIError) -> Bool {
         e.status == 401 || e.status == 403 || e.status == 404 || e.status == 409
     }

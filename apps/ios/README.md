@@ -47,3 +47,17 @@ Same email code as the website. `POST /api/auth/verify` with `"client": "app"` r
 
 The home screen lists the events you can see (`GET /api/events`), grouped into live, upcoming and ended. Opening a live event shows a MapKit map with the event's devices (greyed when not reporting) and active geofences, a status banner (Live, Updating every few seconds, Offline with the age of the data), device details with readings labelled from the event's schema (message envelope and position fields hidden), and alerts. Updates arrive over the same live WebSocket as the website (`/api/events/:id/live`, bearer token) with polling every 5 s as the fallback; nothing runs in the background. If the invitation is removed the event shows "No longer available"; ended or not-yet-started events say so. The app never changes an event.
 
+
+## Location sharing semantics (#59, #76)
+
+- Every uploaded point is a real fix with its own measurement time. The heartbeat checks whether sharing is
+  still on (`LocationService.liveness`) and retries the queue. It never re-sends an old position as new, so a
+  still phone or one without signal shows its last position as old.
+- When location permission is revoked, or the location stream ends, sharing stops on the server and the share
+  bar says why.
+- On launch, only a definitive answer signs out (no token, or 401: `AuthService.checkSession`). Offline or
+  with the server in trouble, the app keeps the session, the saved share and the queued points. It shows the
+  last known account (or a "Can't reach Conspectus" screen) and retries. Queued points are cleared only on
+  explicit sign-out, account deletion, or a definitive invalidation.
+- Device validation is still to do: queue points offline, terminate, relaunch offline, reconnect, and check
+  that each point arrives once. Test a 401 and an explicit sign-out separately.

@@ -10,10 +10,37 @@ struct RootView: View {
         switch model.phase {
         case .loading:
             ZStack { Theme.bg.ignoresSafeArea(); Logo(size: 72) }
+        case .reconnecting:
+            ReconnectingView()
         case .signedOut:
             NavigationStack { WelcomeView() }
         case .signedIn(let user):
             HomeView(user: user)
+        }
+    }
+}
+
+/// Shown when a session is stored but the server can't be reached yet and no account is remembered (#76).
+/// Nothing on the phone is cleared meanwhile, including locations waiting to be sent.
+struct ReconnectingView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            Theme.bg.ignoresSafeArea()
+            VStack(spacing: 16) {
+                Logo(size: 72)
+                Text("Can't reach Conspectus")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                Text("You're still signed in, and anything waiting to be sent is kept on this phone. We'll keep trying.")
+                    .font(.body)
+                    .foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                Button("Try again") { model.retryNow() }
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding(32)
         }
     }
 }

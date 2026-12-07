@@ -30,6 +30,14 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// Fails every request as if there were no network.
+final class OfflineProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
 func stubbedClient(token: String? = nil) -> APIClient {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [StubProtocol.self]
@@ -71,6 +79,31 @@ struct AuthTests {
         StubProtocol.reset(["GET /api/auth/me": (401, #"{"error":"unauthenticated","message":"sign in required"}"#)])
         #expect(try await AuthService(api: api).me() == nil)
         #expect(api.tokens.load() == nil)
+    }
+
+    /// #76: only a definitive 401 (or no token) signs out; offline and server trouble keep the session.
+    @Test func sessionCheckKeepsTheTokenUnlessDefinitive() async {
+        let api = stubbedClient(token: "tok_1")
+        let auth = AuthService(api: api)
+        StubProtocol.reset(["GET /api/auth/me": (200, #"{"user":{"id":"u1","email":"a@b.co"}}"#)])
+        #expect(await auth.checkSession() == .signedIn(User(id: "u1", email: "a@b.co")))
+        for (status, body) in [(503, #"{"error":"unavailable"}"#), (502, "<html>bad gateway</html>"), (429, #"{"error":"rate_limited"}"#), (500, "")] {
+            StubProtocol.reset(["GET /api/auth/me": (status, body)])
+            #expect(await auth.checkSession() == .unverified, "HTTP \(status)")
+            #expect(api.tokens.load() == "tok_1")
+        }
+        StubProtocol.reset(["GET /api/auth/me": (401, #"{"error":"unauthenticated"}"#)])
+        #expect(await auth.checkSession() == .signedOut)
+        #expect(api.tokens.load() == nil)
+        #expect(await auth.checkSession() == .signedOut) // no token: no request needed
+    }
+
+    @Test func sessionCheckOfflineIsUnverified() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(server: .production, tokens: MemoryTokenStore("tok_1"), session: URLSession(configuration: config))
+        #expect(await AuthService(api: api).checkSession() == .unverified)
+        #expect(api.tokens.load() == "tok_1")
     }
 
     @Test func wrongCodeKeepsNoToken() async {

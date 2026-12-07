@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { client, destroyAll, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
+import { client, destroyAll, LIFECYCLE, lifecycleBudget, login, uniq, waitFor, waitForState, type Client } from '../helpers.ts';
 
 /** Event templates (ADR 0023): built-in starters, save an event as a template, create from it. */
 describe('event templates', () => {
   let c: Client;
   const mk = (extra: object) => c.post('/api/events', { name: 'tpl', slug: uniq('tpl'), startsAt: new Date(Date.now() + 2000), endsAt: new Date(Date.now() + 3600_000), preflightSeconds: 600, ...extra });
-  const applied = (id: string) => waitFor(async () => { const e = (await c.get(`/api/events/${id}`)).body.event; return e.template?.appliedAt ? e : null; }, 60_000, 500, 'template applied');
+  const applied = (id: string) => waitFor(async () => { const e = (await c.get(`/api/events/${id}`)).body.event; return e.template?.appliedAt ? e : null; }, LIFECYCLE.applyMs, 500, 'template applied');
+  const provisioned = (id: string) => waitForState(c, id, ['preflight', 'active'], LIFECYCLE.provisionMs);
+  const teardown = () => destroyAll(c, LIFECYCLE.teardownMs);
 
   beforeAll(async () => { c = client(await login('templates@example.test')); await destroyAll(c); });
   afterAll(async () => { await destroyAll(c); });
@@ -23,19 +25,19 @@ describe('event templates', () => {
     expect(r.status).toBe(201);
     expect(r.body.event.template).toEqual({ name: 'Drone search exercise', appliedAt: null });
     expect(r.body.event.mapCenter).toMatchObject({ lat: 45.4399, lon: 12.3263, zoom: 13 }); // from the template (Venice)
-    await waitForState(c, r.body.event.id, ['preflight', 'active']);
+    await provisioned(r.body.event.id);
     await applied(r.body.event.id);
     const schema = (await c.get(`/api/events/${r.body.event.id}/schema`)).body.schema;
     expect(schema.definition.fields.map((f: any) => f.name)).toEqual(expect.arrayContaining(['battery', 'altitude', 'mode']));
     expect((await c.get(`/api/events/${r.body.event.id}/geofences`)).body.geofences.map((g: any) => g.name)).toEqual(['No-fly zone']);
     expect((await c.get(`/api/events/${r.body.event.id}/rules`)).body.rules.map((x: any) => x.name)).toEqual(['Low battery']);
     expect((await c.get(`/api/events/${r.body.event.id}/devices`)).body.devices).toEqual([]); // devices are never templated
-    await destroyAll(c);
-  });
+    await teardown();
+  }, lifecycleBudget({ provisions: 1, applies: 1, teardowns: 1 }));
 
   it('saves an event as a template (with groups and group rules) and recreates it', async () => {
     const a = (await mk({ mapCenter: { lat: 1.5, lon: 2.5, zoom: 9 }, timezone: 'Europe/Berlin' })).body.event;
-    await waitForState(c, a.id, ['preflight', 'active']);
+    await provisioned(a.id);
     await c.put(`/api/events/${a.id}/schema`, { fields: [{ name: 'lat', type: 'number' }, { name: 'lon', type: 'number' }, { name: 'temp', type: 'number' }], mapping: { latitude: 'lat', longitude: 'lon' } });
     const g = (await c.post(`/api/events/${a.id}/groups`, { name: 'North', color: '#112233' })).body.group;
     await c.post(`/api/events/${a.id}/devices`, { deviceId: 'n1' });
@@ -52,18 +54,18 @@ describe('event templates', () => {
     expect(saved.status).toBe(201);
     expect(saved.body.template.contents).toMatchObject({ fields: 3, groups: 1, geofences: 1, rules: 1, timezone: 'Europe/Berlin', mapCenter: { lat: 1.5, lon: 2.5, zoom: 9 } });
     expect((await c.post(`/api/events/${a.id}/save-template`, { name: '' })).status).toBe(400);
-    await destroyAll(c);
+    await teardown();
 
     const b = (await mk({ templateId: saved.body.template.id })).body.event;
     expect(b.mapCenter).toMatchObject({ lat: 1.5, lon: 2.5 });
-    await waitForState(c, b.id, ['preflight', 'active']);
+    await provisioned(b.id);
     await applied(b.id);
     const groups = (await c.get(`/api/events/${b.id}/groups`)).body.groups;
     expect(groups).toEqual([expect.objectContaining({ name: 'North', color: '#112233', devices: [] })]);
     const rules = (await c.get(`/api/events/${b.id}/rules`)).body.rules;
     expect(rules.map((x: any) => [x.name, x.target?.group ?? null])).toEqual([['North hot', 'North']]);
     expect((await c.get(`/api/events/${b.id}/geofences`)).body.geofences.map((x: any) => x.name)).toEqual(['Camp']);
-  });
+  }, lifecycleBudget({ provisions: 2, applies: 1, teardowns: 1 }));
 
   it("templates are private to their owner; unknown templates are refused; owners can delete theirs", async () => {
     const mine = (await c.get('/api/templates')).body.templates.find((x: any) => !x.builtIn);

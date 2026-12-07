@@ -10,6 +10,18 @@ export const docker = new Docker({ socketPath: '/var/run/docker.sock' });
 
 export const uniq = (p: string) => `${p}-${randomBytes(3).toString('hex')}`;
 
+/**
+ * Per-step budgets for tests that span container lifecycle operations (#79). A test's own timeout must be
+ * the sum of the steps it waits for, so a slow step fails with its own message, not the runner's generic
+ * timeout. Cold provisioning has been measured at about 31 s on a slower cloud host.
+ */
+export const LIFECYCLE = { provisionMs: 90_000, applyMs: 60_000, teardownMs: 60_000, slackMs: 30_000 } as const;
+export const lifecycleBudget = (o: { provisions?: number; applies?: number; teardowns?: number }) =>
+  (o.provisions ?? 0) * LIFECYCLE.provisionMs + (o.applies ?? 0) * LIFECYCLE.applyMs + (o.teardowns ?? 0) * LIFECYCLE.teardownMs + LIFECYCLE.slackMs;
+
+/** Thrown from a waitFor condition to stop waiting at once (a definite failure, not "not yet"). */
+export class WaitAbort extends Error {}
+
 export async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeoutMs = 60_000, every = 500, what = 'condition'): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   let last: unknown;
@@ -18,6 +30,7 @@ export async function waitFor<T>(fn: () => Promise<T | null | undefined | false>
       const v = await fn();
       if (v) return v as T;
     } catch (e) {
+      if (e instanceof WaitAbort) throw new Error(`while waiting for ${what}: ${e.message}`);
       last = e;
     }
     await sleep(every);
@@ -101,19 +114,19 @@ export async function ingest(slug: string, token: string, body: unknown): Promis
 export async function waitForState(c: Client, id: string, states: string[], timeoutMs = 150_000): Promise<any> {
   return waitFor(async () => {
     const r = await c.get(`/api/events/${id}`);
-    if (r.body.event?.state === 'failed' && !states.includes('failed')) throw new Error(`event failed: ${r.body.event.lastError}`);
+    if (r.body.event?.state === 'failed' && !states.includes('failed')) throw new WaitAbort(`event failed: ${r.body.event.lastError}`);
     return states.includes(r.body.event?.state) ? r.body.event : null;
   }, timeoutMs, 500, `event ${id} to reach ${states.join('/')}`);
 }
 
 /** Destroys every non-destroyed event visible to this client and waits until gone. */
-export async function destroyAll(c: Client): Promise<void> {
+export async function destroyAll(c: Client, timeoutMs?: number): Promise<void> {
   const { body } = await c.get('/api/events');
   for (const e of body.events ?? []) {
     if (['destroyed', 'destroying'].includes(e.state)) continue;
     await c.post(`/api/events/${e.id}/destroy`, { confirmSlug: e.slug });
   }
-  for (const e of body.events ?? []) if (e.state !== 'destroyed') await waitForState(c, e.id, ['destroyed']);
+  for (const e of body.events ?? []) if (e.state !== 'destroyed') await waitForState(c, e.id, ['destroyed'], timeoutMs);
 }
 
 export async function dockerExists(kind: 'container' | 'network' | 'volume', name: string): Promise<boolean> {

@@ -34,6 +34,7 @@ import { registerDemo, startDemoManager } from './demo.ts';
 import { registerGroups } from './routes/groups.ts';
 import { registerTemplates } from './routes/templates.ts';
 import { startTemplateApplier } from './blueprint.ts';
+import { startAuthRetention } from './retention.ts';
 import { countIngest, getPlatformSettings } from './platform.ts';
 import { setIngestLimiter, setLimitsUrl, setIngestObserver } from './ingest-core.ts';
 import { registerCapacity, startWaitlistMatcher, tieredIngestLimiter } from './capacity.ts';
@@ -162,6 +163,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (process.env.WAITLIST_MATCHER !== 'false') app.addHook('onReady', async () => { stopWaitlist = startWaitlistMatcher(ctx, app.log); });
   let stopSim: (() => void) | null = null;
   if (process.env.SIM_RUNNER !== 'false') app.addHook('onReady', async () => { stopSim = startSimulationRunner(ctx, app.log); });
+  let stopRetention: (() => void) | null = null;
+  if (process.env.AUTH_RETENTION !== 'false') app.addHook('onReady', async () => { stopRetention = startAuthRetention(ctx, app.log); });
   let stopSampler: (() => void) | null = null;
   if (process.env.STATUS_SAMPLER !== 'false') app.addHook('onReady', async () => { stopSampler = startStatusSampler(ctx, app.log); });
 
@@ -239,6 +242,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     proxies.stop();
     metricsServer?.close();
     stopSampler?.();
+    stopRetention?.();
     stopDemo?.();
     stopSim?.();
     stopWaitlist?.();

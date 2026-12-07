@@ -212,7 +212,7 @@ function FeedbackAdmin({ setMsg }: { setMsg: (s: string) => void }) {
         <li key={f.id} className="small feedback-item">
           <div><span className="badge">{f.kind}</span> <strong>#{f.id}</strong> {f.email} · {fmt(f.createdAt)}{f.page && <> · <code>{f.page}</code></>}</div>
           <p>{f.message}</p>
-          {f.diagnostics && <details><summary>Diagnostics (consented)</summary><pre>{JSON.stringify(f.diagnostics, null, 2)}</pre></details>}
+          {f.diagnostics && <details><summary>Diagnostics (consented)</summary><pre tabIndex={0} role="region" aria-label="Diagnostics">{JSON.stringify(f.diagnostics, null, 2)}</pre></details>}
           <div className="row">
             <select value={f.status} onChange={(e) => update(f.id, { status: e.target.value })} aria-label="Status">{['new', 'triaged', 'planned', 'resolved', 'wontfix'].map((x) => <option key={x}>{x}</option>)}</select>
             <input placeholder="Category" defaultValue={f.category ?? ''} onBlur={(e) => e.target.value !== (f.category ?? '') && update(f.id, { category: e.target.value || null })} />

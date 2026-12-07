@@ -137,7 +137,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <div className="lp2-chips">{['HTTPS REST', 'MQTT over TLS', 'WebSockets', 'LoRaWAN', 'Python SDK', 'JavaScript SDK', 'ESP32', 'Raspberry Pi'].map((x) => <span key={x}>{x}</span>)}</div>
             <p><a href="/docs">Read the developer docs</a></p>
           </div>
-          <pre className="lp-code" aria-label="Example telemetry message">{`curl -X POST https://my-event.conspectus.cyclebyte.dev/api/v1/telemetry \\
+          <pre className="lp-code" tabIndex={0} role="region" aria-label="Example telemetry message">{`curl -X POST https://my-event.conspectus.cyclebyte.dev/api/v1/telemetry \\
   -H "Authorization: Bearer $DEVICE_TOKEN" \\
   -d '{"message_id":"drone-1-42","timestamp":"2026-12-07T10:30:00Z",
        "latitude":45.4344,"longitude":12.3388,"battery":78}'

@@ -43,7 +43,7 @@ export function FeedbackButton() {
                 <label>Message<textarea rows={5} value={message} maxLength={4000} onChange={(e) => setMessage(e.target.value)} placeholder="What happened, and what did you expect?" /></label>
                 <p className="muted small">Please don't paste research data, device tokens or other secrets.</p>
                 <label className="check small"><input type="checkbox" checked={withDiag} onChange={(e) => setWithDiag(e.target.checked)} data-testid="feedback-diag" /> Include technical diagnostics (shown below exactly as sent)</label>
-                {withDiag && <pre className="small" data-testid="feedback-preview">{JSON.stringify(diagnostics, null, 2)}</pre>}
+                {withDiag && <pre className="small" data-testid="feedback-preview" tabIndex={0} role="region" aria-label="Diagnostics preview">{JSON.stringify(diagnostics, null, 2)}</pre>}
                 {err && <p className="error small">{err}</p>}
               </>
             )}

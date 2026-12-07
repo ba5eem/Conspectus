@@ -47,6 +47,21 @@ test('navigation between pages stays in the app and updates the title', async ({
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/docs$/);
 });
 
+test('keyboard users can reach and scroll the landing-page telemetry example at phone width (#75)', async ({ page }) => {
+  await page.setViewportSize(SIZES.mobile);
+  await page.goto('/');
+  const code = page.getByRole('region', { name: 'Example telemetry message' });
+  await expect(code).toHaveAttribute('tabindex', '0');
+  expect(await code.evaluate((el: any) => el.scrollWidth > el.clientWidth)).toBe(true); // clipped at this width
+  await code.focus();
+  await expect(code).toBeFocused();
+  const outline = await code.evaluate((el: any) => (globalThis as any).getComputedStyle(el).outlineStyle);
+  expect(outline).not.toBe('none');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('End');
+  await expect.poll(() => code.evaluate((el: any) => el.scrollLeft)).toBeGreaterThan(0);
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`accessibility (${theme}): no serious or critical axe violations`, async ({ page }) => {
     await setTheme(page, theme);
